@@ -1,0 +1,52 @@
+import { flushSync } from "react-dom";
+
+/**
+ * 画面の切り替えの動き (View Transitions API)。動きの種類は html の data-transition に入れ、
+ * globals.css の「画面の切り替えの動き」がそれを見て動かし方を決める。
+ *
+ * - "next" / "prev": 次・前の期間へ (中身を横にずらしながら入れ替える)
+ * - "swap": 表示の種類を変える (少し縮めながら入れ替える)
+ * - "sidebar": サイドバーを開く・閉じる (サイドバーは横から出入りし、右側は広がる・縮む)
+ *
+ * API の無いブラウザー (古い WebView など)、動きを減らす設定 (OS の設定、設定画面の「動き」)
+ * のときは、そのまま切り替える。
+ */
+export type TransitionKind = "next" | "prev" | "swap" | "sidebar";
+
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (update: () => void) => {
+    finished: Promise<void>;
+  };
+};
+
+function motionOff(): boolean {
+  return (
+    document.documentElement.dataset.motion === "off" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+export function withTransition(kind: TransitionKind, update: () => void) {
+  if (typeof document === "undefined") {
+    update();
+    return;
+  }
+  const doc = document as ViewTransitionDocument;
+  if (!doc.startViewTransition || motionOff()) {
+    update();
+    return;
+  }
+  const root = document.documentElement;
+  root.dataset.transition = kind;
+  try {
+    const transition = doc.startViewTransition(() => {
+      flushSync(update);
+    });
+    transition.finished.finally(() => {
+      if (root.dataset.transition === kind) delete root.dataset.transition;
+    });
+  } catch {
+    delete root.dataset.transition;
+    update();
+  }
+}

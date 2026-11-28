@@ -82,7 +82,7 @@ import {
   type UnifiedState,
   type User,
 } from "@/lib/api";
-import { useCollapsedIds } from "@/lib/collapsed-ids";
+import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
 import {
   buildMailboxTree,
   type MailboxNode,
@@ -384,7 +384,9 @@ export function AccountSidebar({
   /** フォルダの一覧を表示している (下書きやスター付きなどではない)。 */
   const folderView =
     !draftsSelected && special === null && selectedUnifiedId === null;
-  const { collapsed, toggle } = useCollapsedIds("mail.sidebar-collapsed");
+  const { collapsed, toggle, opened } = useCollapsedIds(
+    "mail.sidebar-collapsed",
+  );
   const foldedCategories = useFoldedCategories();
   const viewKeys = useMemo(
     () => sidebarEntries(unified).visible.map((entry) => entry.key),
@@ -701,6 +703,7 @@ export function AccountSidebar({
       categoryActions={categoryActions}
       tree={trees.get(account.id) ?? []}
       collapsed={collapsed}
+      opened={opened}
       onToggle={toggle}
       accounts={accounts ?? []}
       selected={folderView && selectedAccountId === account.id}
@@ -1183,6 +1186,7 @@ function AccountItem({
   categoryActions,
   tree,
   collapsed,
+  opened,
   onToggle,
   selected,
   selectedMailboxId,
@@ -1205,6 +1209,8 @@ function AccountItem({
   categoryActions: CategoryActions;
   tree: MailboxNode[];
   collapsed: ReadonlySet<string>;
+  /** 最後に押して開いた項目 (useCollapsedIds)。 */
+  opened: string | null;
   onToggle: (id: string) => void;
   selected: boolean;
   selectedMailboxId: string | null;
@@ -1319,6 +1325,8 @@ function AccountItem({
           onMove={onMove}
           onKeyboardMove={onKeyboardMove}
           collapsed={collapsed}
+          opened={opened}
+          animate={opened === account.id}
           onToggle={onToggle}
           menuActions={menuActions}
           account={account}
@@ -1439,6 +1447,10 @@ type FolderListProps = {
   onMove: MoveHandler;
   onKeyboardMove: MoveHandler;
   collapsed: ReadonlySet<string>;
+  /** 最後に押して開いた項目 (useCollapsedIds)。 */
+  opened: string | null;
+  /** 押して開いたばかりの一覧なら true (動かして出す)。 */
+  animate?: boolean;
   onToggle: (id: string) => void;
   isSelected: (mailbox: MailboxSummary) => boolean;
   onSelect: (mailbox: MailboxSummary) => void;
@@ -1453,7 +1465,12 @@ function FolderList(props: FolderListProps) {
   const ids = props.nodes.map((node) => node.mailbox.id);
   return (
     <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-      <ul className="flex flex-col gap-0.5">
+      <ul
+        className={cn(
+          "flex flex-col gap-0.5",
+          props.animate && EXPAND_ANIMATION,
+        )}
+      >
         {props.nodes.map((node) => (
           <FolderItem key={node.mailbox.id} {...props} node={node} ids={ids} />
         ))}
@@ -1548,6 +1565,7 @@ function FolderItem({
       {open && (
         <FolderList
           {...props}
+          animate={props.opened === mailbox.id}
           nodes={node.children}
           depth={props.depth + 1}
           group={`${mailbox.accountId}:${mailbox.id}`}

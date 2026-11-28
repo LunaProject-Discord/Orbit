@@ -157,6 +157,7 @@ import {
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useSidebarDrawer } from "@/lib/use-sidebar-drawer";
 import { randomUuid } from "@/lib/uuid";
+import { withTransition } from "@/lib/view-transition";
 
 /** 一覧で前後それぞれに足せる期間の数 (1 回 AGENDA_DAYS 日、合わせて約 1 年)。 */
 const AGENDA_MAX_EXTRA = 12;
@@ -189,6 +190,12 @@ const SEARCH_INPUT_ID = "calendar-search-input";
 const BACK_PENDING_TIMEOUT_MS = 1000;
 /** 検索欄の入力が止まってから検索を始めるまでの時間 (Mail と同じ)。 */
 const SEARCH_DELAY_MS = 300;
+/**
+ * 予定の表示 (日・週・月など) の枠。前後の移動や表示の切り替えでは、この枠だけを動かして入れ替える
+ * (globals.css の「画面の切り替えの動き」の calendar-body)。
+ */
+const CONTENT_BOX =
+  "flex min-h-0 flex-1 flex-col [view-transition-name:calendar-body]";
 
 /** 検索を開いた履歴か (戻る操作で検索を閉じるために積む)。 */
 function isSearchEntry(): boolean {
@@ -282,9 +289,11 @@ export function CalendarApp({ user }: { user: User }) {
     setSidebarShown(!loadSidebarFolded());
   }, []);
   const toggleSidebar = () => {
-    setSidebarShown((current) => {
-      storeSidebarFolded(current);
-      return !current;
+    withTransition("sidebar", () => {
+      setSidebarShown((current) => {
+        storeSidebarFolded(current);
+        return !current;
+      });
     });
   };
   const asideRef = useRef<HTMLElement>(null);
@@ -642,14 +651,35 @@ export function CalendarApp({ user }: { user: User }) {
     return set;
   }, [items]);
 
-  const goTo = (next: Temporal.PlainDate, nextView?: CalendarView) => {
-    setSelected(null);
-    setDate(next);
-    if (nextView) setView(nextView);
+  /**
+   * その日 (と表示) へ移る。animate が true なら、前後の向きに合わせて中身をずらしながら入れ替える
+   * (指で払ったときは PeriodSwipe が動かしているので false)。
+   */
+  const goTo = (
+    next: Temporal.PlainDate,
+    nextView?: CalendarView,
+    animate = true,
+  ) => {
+    const update = () => {
+      setSelected(null);
+      setDate(next);
+      if (nextView) setView(nextView);
+    };
+    const order = Temporal.PlainDate.compare(next, date);
+    if (!animate || (order === 0 && (!nextView || nextView === view))) {
+      update();
+      return;
+    }
+    const kind =
+      nextView && nextView !== view ? "swap" : order > 0 ? "next" : "prev";
+    withTransition(kind, update);
   };
   const changeView = (next: CalendarView) => {
-    setSelected(null);
-    setView(next);
+    if (next === view) return;
+    withTransition("swap", () => {
+      setSelected(null);
+      setView(next);
+    });
   };
 
   const onSelect: SelectHandler = (item, anchor) => {
@@ -1283,7 +1313,9 @@ export function CalendarApp({ user }: { user: User }) {
         onSelectDay={(day) =>
           day.month === date.month ? setDate(day) : goTo(day)
         }
-        onShiftMonth={(direction) => goTo(shiftDate("month", date, direction))}
+        onShiftMonth={(direction) =>
+          goTo(shiftDate("month", date, direction), undefined, false)
+        }
       />
     )
   ) : shownView === "agenda" ? (
@@ -1314,7 +1346,9 @@ export function CalendarApp({ user }: { user: User }) {
       axis="x"
       className="flex-1"
       resetKey={`year:${date.year}`}
-      onShift={(direction) => goTo(shiftDate("year", date, direction))}
+      onShift={(direction) =>
+        goTo(shiftDate("year", date, direction), undefined, false)
+      }
     >
       <YearView
         year={date.with({ month: 1, day: 1 })}
@@ -1333,7 +1367,9 @@ export function CalendarApp({ user }: { user: User }) {
       axis="x"
       className="flex-1"
       resetKey={`${shownView}:${date.toString()}`}
-      onShift={(direction) => goTo(shiftDate(shownView, date, direction))}
+      onShift={(direction) =>
+        goTo(shiftDate(shownView, date, direction), undefined, false)
+      }
     >
       <TimeGrid
         days={daysBetween(dataRange.from, dataRange.to)}
@@ -1413,7 +1449,7 @@ export function CalendarApp({ user }: { user: User }) {
           "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform md:translate-x-0",
           // 広い画面で閉じたときは、帯を残さずに消す (ハンバーガーはヘッダーの左端に出す)。
           sidebarShown
-            ? "md:static md:z-auto md:w-(--sidebar-width)"
+            ? "md:static md:z-auto md:w-(--sidebar-width) md:[view-transition-name:app-sidebar]"
             : "md:hidden",
           sidebarOpen
             ? "translate-x-0"
@@ -1449,7 +1485,7 @@ export function CalendarApp({ user }: { user: User }) {
         </aside>
       )}
       {/* @container/pane: 検索欄の幅を、Mail と同じく置き場所の幅で決める (狭いと虫めがねだけ)。 */}
-      <main className="@container/pane relative flex min-w-0 flex-1 flex-col">
+      <main className="@container/pane relative flex min-w-0 flex-1 flex-col [view-transition-name:app-main]">
         <span
           ref={openAnchorRef}
           aria-hidden="true"
@@ -1608,7 +1644,9 @@ export function CalendarApp({ user }: { user: User }) {
           </>
         )}
         {results ? (
-          <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+          <div className={cn(CONTENT_BOX, "animate-in fade-in-0 duration-150")}>
+            {content}
+          </div>
         ) : (
           // 右クリック (スマホは長押し) のメニュー。予定の上では予定の操作、空いている所ではその日の操作。
           <CalendarContextMenu
@@ -1629,7 +1667,7 @@ export function CalendarApp({ user }: { user: User }) {
             onCreate={openCreate}
             onShowDay={shownView === "day" ? null : (day) => goTo(day, "day")}
           >
-            {content}
+            <div className={CONTENT_BOX}>{content}</div>
           </CalendarContextMenu>
         )}
         {!medium && (
