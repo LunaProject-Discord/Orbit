@@ -45,6 +45,7 @@ import {
   type SelectHandler,
 } from "@/components/calendar/types";
 import { YearView } from "@/components/calendar/year-view";
+import { useSidebarPeek } from "@/components/mail/sidebar-rail";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { NOTICE_MS, showNotice } from "@/components/mail/toasts";
 import { SearchField } from "@/components/search-field";
@@ -286,6 +287,9 @@ export function CalendarApp({ user }: { user: User }) {
     });
   };
   const asideRef = useRef<HTMLElement>(null);
+  /** 広い画面でサイドバーを閉じている間、左端にカーソルを寄せると一時的に出す (Mail と同じ)。 */
+  const peekRef = useRef<HTMLElement>(null);
+  const sidebarPeek = useSidebarPeek(peekRef, medium && !sidebarShown);
   const backdropRef = useRef<HTMLButtonElement>(null);
   // スマホ幅で引き出したサイドバー: 左端からのスワイプで開閉、Esc と戻る操作で閉じる (Mail と共通)。
   useSidebarDrawer({
@@ -1379,8 +1383,34 @@ export function CalendarApp({ user }: { user: User }) {
             : "invisible -translate-x-full md:visible",
         )}
       >
-        <div className="h-full border-r">{sidebar}</div>
+        {/* 広い画面で閉じている間は、下の左端の枠から出す (同じものを 2 つ描かない)。 */}
+        <div className="h-full border-r">
+          {medium && !sidebarShown ? null : sidebar}
+        </div>
       </aside>
+      {medium && !sidebarShown && (
+        // 左端の細い枠。カーソルを寄せるとサイドバーを重ねて出し、離れると戻す
+        // (Mail の折りたたんだサイドバーと同じ動き。useSidebarPeek)。
+        <aside
+          ref={peekRef}
+          aria-label="サイドバー"
+          className={cn(
+            "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 hidden md:block",
+            sidebarPeek ? "w-(--sidebar-width)" : "w-2",
+          )}
+        >
+          <div
+            inert={!sidebarPeek}
+            className={cn(
+              "absolute inset-y-0 left-0 w-(--sidebar-width) border-r bg-sidebar shadow-xl transition-[opacity,translate,visibility] duration-150",
+              !sidebarPeek &&
+                "pointer-events-none invisible -translate-x-2 opacity-0",
+            )}
+          >
+            {sidebar}
+          </div>
+        </aside>
+      )}
       {/* @container/pane: 検索欄の幅を、Mail と同じく置き場所の幅で決める (狭いと虫めがねだけ)。 */}
       <main className="@container/pane relative flex min-w-0 flex-1 flex-col">
         <span

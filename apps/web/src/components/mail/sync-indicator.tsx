@@ -12,11 +12,14 @@ import type { SyncStatus } from "@/lib/sync-status";
 export function SyncIndicator({
   status,
   short = false,
+  iconOnly = false,
   className,
 }: {
   status: SyncStatus;
   /** 狭い場所用に、短い文言だけを出す。 */
   short?: boolean;
+  /** 印だけを出す (折りたたんだサイドバーの帯)。文言は、乗せたときのヒントと読み上げで伝える。 */
+  iconOnly?: boolean;
   className?: string;
 }) {
   const Icon =
@@ -28,7 +31,10 @@ export function SyncIndicator({
           ? WifiOffIcon
           : CircleAlertIcon;
   return (
-    <Hint label={short ? status.label : null}>
+    <Hint
+      label={short || iconOnly ? status.label : null}
+      side={iconOnly ? "right" : undefined}
+    >
       <output
         // 状況が変わったときだけ、読み上げで知らせる。
         aria-live="polite"
@@ -46,7 +52,9 @@ export function SyncIndicator({
             status.tone === "error" && "text-destructive",
           )}
         />
-        <span className="truncate">{short ? status.short : status.label}</span>
+        <span className={iconOnly ? "sr-only" : "truncate"}>
+          {short ? status.short : status.label}
+        </span>
       </output>
     </Hint>
   );

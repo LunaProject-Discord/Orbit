@@ -3855,6 +3855,7 @@ const MailView = memo(function MailView({
             onSelectSpecial={handleSelectSidebarView}
             onCompose={canCompose ? handleNewMail : null}
             onToggleFold={toggleSidebarFolded}
+            syncStatus={syncStatus}
             inert={sidebarPeek}
           />
         )}
