@@ -21,7 +21,7 @@ Orbit のデスクトップ版 (`apps/desktop`、Windows / macOS / Linux) のビ
   | macOS | 「Orbit.app」が 1 つ。メールなどの切り替えはアプリの中で行う (macOS には引数付きのショートカットの決まった形が無いため) |
   | Linux | メニューに「Orbit」。右クリック (アクション) に「Orbit Mail」 |
 
-- アプリ本体のアイコンは Orbit 共通のもの、メールのウィンドウ (タスクバー) とショートカットはメールのアイコンです。アイコンとインストーラーの画像は `node apps/desktop/scripts/generate-assets.mjs` で `assets/brand/svg/` から作り直せます (Playwright の Chromium と ImageMagick が必要)。
+- アプリ本体のアイコンは Orbit 共通のもの、ウィンドウとショートカットはそのアプリ (メール・カレンダー) のアイコンです。Windows ではウィンドウとショートカットにアプリごとの AppUserModelID (メールは識別子、カレンダーは `識別子.calendar`) を付けるので、タスクバーのボタンもアプリごとに分かれます (`src-tauri/src/taskbar.rs`)。macOS の Dock と Linux のドックはアプリ (プロセス) ごとにまとめるので、1 つのまま (Orbit のアイコン) です。アイコンとインストーラーの画像は `node apps/desktop/scripts/generate-assets.mjs` で `assets/brand/svg/` から作り直せます (Playwright の Chromium と ImageMagick が必要)。
 
 ### 名前を Orbit Mail から Orbit に変えたときに保っていること
 

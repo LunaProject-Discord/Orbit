@@ -127,16 +127,52 @@ Var OrbitLegacyDir
 !macroend
 
 ; ---- ショートカット --------------------------------------------------------------------------------
-; ショートカットには、アプリ本体と同じ AppUserModelID (識別子) を付ける。Windows の通知とタスクバーの
-; まとまりは、この ID のショートカットの名前とアイコンを使う。
+; ショートカットには、そのアプリのウィンドウと同じ AppUserModelID を付ける。Windows の通知とタスクバーの
+; まとまりは、この ID のショートカットの名前とアイコンを使う。メールはアプリの識別子 (通知もこの ID)、
+; ほかのアプリは識別子の後ろに .calendar などを付ける (src/taskbar.rs の app_user_model_id と合わせる)。
+; 中身は Tauri の SetLnkAppUserModelId (includes/shell.nsh) と同じで、ID だけを変えられるようにしたもの。
+!macro ORBIT_SET_LNK_APP_ID LNK APP_ID
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("${LNK}", ${STGM_READWRITE})'
+      ${IUnknown::QueryInterface} $0 '("${IID_IPropertyStore}",.r2)'
+      ${If} $2 P<> 0
+        System::Call 'Oleaut32::SysAllocString(w "${APP_ID}") p.r3'
+        System::Call '*${SYSSTRUCT_PROPERTYKEY}(${PKEY_AppUserModel_ID})p.r4'
+        System::Call '*${SYSSTRUCT_PROPVARIANT}(${VT_BSTR},,&i${NSIS_PTR_SIZE} $3)p.r5'
+        ${IPropertyStore::SetValue} $2 '($4,$5)'
+
+        System::Call 'Oleaut32::SysFreeString(p r3)'
+        System::Free $4
+        System::Free $5
+        ${IPropertyStore::Commit} $2 ""
+        ${IUnknown::Release} $2 ""
+        ${IPersistFile::Save} $1 '("${LNK}",1)'
+      ${EndIf}
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+!macroend
+
+!macro ORBIT_LNK_APP_ID LNK ID
+  !if "${ID}" == "mail"
+    !insertmacro ORBIT_SET_LNK_APP_ID "${LNK}" "${BUNDLEID}"
+  !else
+    !insertmacro ORBIT_SET_LNK_APP_ID "${LNK}" "${BUNDLEID}.${ID}"
+  !endif
+!macroend
+
 !macro ORBIT_CREATE_START_MENU ID TITLE
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--app=${ID}" "$INSTDIR\icons\orbit-${ID}.ico" 0
-  !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${TITLE}.lnk"
+  !insertmacro ORBIT_LNK_APP_ID "$SMPROGRAMS\${TITLE}.lnk" "${ID}"
 !macroend
 
 !macro ORBIT_CREATE_DESKTOP ID TITLE
   CreateShortcut "$DESKTOP\${TITLE}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "--app=${ID}" "$INSTDIR\icons\orbit-${ID}.ico" 0
-  !insertmacro SetLnkAppUserModelId "$DESKTOP\${TITLE}.lnk"
+  !insertmacro ORBIT_LNK_APP_ID "$DESKTOP\${TITLE}.lnk" "${ID}"
 !macroend
 
 ; このインストール先の実行ファイルを指しているときだけ消す (ほかの場所の Orbit のものは残す)。

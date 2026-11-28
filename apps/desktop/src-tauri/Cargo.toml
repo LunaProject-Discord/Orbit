@@ -45,6 +45,13 @@ windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_UI_WindowsAndMessaging",
+  # タスクバーで、アプリごとにウィンドウを分ける (src/taskbar.rs)。
+  "Win32_Storage_EnhancedStorage",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
 ] }
 
 # キャッシュを使わない再読み込み (src/browser.rs)。版は Tauri (wry) が使っているものと合わせる。
