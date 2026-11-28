@@ -19,16 +19,6 @@ export type CalendarGroup = {
   mark?: { account: Account; accounts: readonly Account[] } | null;
 };
 
-const PROVIDER_LABEL: Record<Calendar["source"], string> = {
-  google: "Google",
-  microsoft: "Microsoft",
-  caldav: "CalDAV",
-  ics: "ICS",
-  local: "Orbit",
-  holidays: "",
-  birthdays: "",
-};
-
 function sortCalendars(calendars: Calendar[]): Calendar[] {
   return [...calendars].sort(
     (a, b) =>
@@ -72,17 +62,11 @@ export function groupCalendars(
     // カレンダーがまだ 1 つも無くても、同期に失敗していれば、その理由を見せるために出す。
     if (!list && !error) continue;
     byAccount.delete(account.id);
-    const source = list?.[0]?.source;
     groups.push({
       key: account.id,
       name: account.displayName || account.email,
-      // 名前が無い (アドレスを名前に出す) ときは、アドレスを 2 度出さない。
-      sub: [
-        account.displayName ? account.email : "",
-        source ? PROVIDER_LABEL[source] : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      // メールのサイドバーと同じく、名前があるときだけ下にアドレスを出す (サービスの名前は出さない)。
+      sub: account.displayName ? account.email : null,
       error,
       calendars: sortCalendars(list ?? []),
       mark: { account, accounts },

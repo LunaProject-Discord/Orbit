@@ -1,19 +1,22 @@
-//! ショートカットからの起動。
+//! ショートカットからの起動と、アプリ (Mail / Calendar / Contacts) のウィンドウ。
 //! デスクトップ版は「Orbit」という 1 つのアプリで、Orbit Mail / Calendar / Contacts のショートカットは
 //! どれも同じ実行ファイルを `--app=<名前>` 付きで起動する (Windows のインストーラーが作るショートカット、
 //! Linux の .desktop の「アクション」)。すでに起動していれば、単一インスタンスのプラグインが
 //! 引数をこちらへ渡すので、そのアプリのウィンドウを前に出す。
 //!
+//! アプリごとにウィンドウを分ける。メールはメインウィンドウ (main、トレイに残る)、カレンダーと
+//! 連絡先はそれぞれ専用のウィンドウ (calendar / contacts) で、画面のアプリの切り替え (open_app) も
+//! ここを通る。そのアプリのウィンドウがすでにあれば前に出し、無ければ新しく開く。
+//!
 //! 予定の通知を押したときも、ここ (open_event) を通ってカレンダーのウィンドウを出す。
-//! 段取り 10 でカレンダーを専用のウィンドウにするときは open_app だけを変えればよく、通知のコードは変えない。
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::reminder_xml::OpenEventTarget;
-use crate::{show_main_window, MAIN_WINDOW};
+use crate::{create_app_window, show_main_window, MAIN_WINDOW};
 
 /// 予定を開いてほしいときに画面へ送るイベント (apps/web の DESKTOP_CALENDAR_EVENTS.openEvent)。
 pub(crate) const OPEN_EVENT_EVENT: &str = "desktop://open-event";
@@ -33,7 +36,7 @@ pub enum OrbitApp {
 }
 
 impl OrbitApp {
-    fn parse(value: &str) -> Option<OrbitApp> {
+    pub(crate) fn parse(value: &str) -> Option<OrbitApp> {
         match value.trim().to_ascii_lowercase().as_str() {
             "mail" => Some(OrbitApp::Mail),
             "calendar" => Some(OrbitApp::Calendar),
@@ -41,7 +44,40 @@ impl OrbitApp {
             _ => None,
         }
     }
+
+    /// このアプリの画面を出すウィンドウの名前。メールはメインウィンドウ。
+    pub(crate) fn window_label(self) -> &'static str {
+        match self {
+            OrbitApp::Mail => MAIN_WINDOW,
+            OrbitApp::Calendar => CALENDAR_WINDOW,
+            OrbitApp::Contacts => CONTACTS_WINDOW,
+        }
+    }
+
+    /// 開いたときに出す画面のパス (apps/web の MAIL_PATH / CALENDAR_PATH)。
+    pub(crate) fn path(self) -> &'static str {
+        match self {
+            OrbitApp::Mail => "/mail",
+            OrbitApp::Calendar => "/calendar",
+            OrbitApp::Contacts => "/contacts",
+        }
+    }
+
+    /// ウィンドウの名前から、そのウィンドウのアプリを求める (アプリのウィンドウでなければ None)。
+    pub(crate) fn from_window_label(label: &str) -> Option<OrbitApp> {
+        match label {
+            MAIN_WINDOW => Some(OrbitApp::Mail),
+            CALENDAR_WINDOW => Some(OrbitApp::Calendar),
+            CONTACTS_WINDOW => Some(OrbitApp::Contacts),
+            _ => None,
+        }
+    }
 }
+
+/// カレンダーのウィンドウの名前。capabilities/default.json と合わせる。
+pub(crate) const CALENDAR_WINDOW: &str = "calendar";
+/// 連絡先のウィンドウの名前 (連絡先ができたら使う)。capabilities/default.json と合わせる。
+pub(crate) const CONTACTS_WINDOW: &str = "contacts";
 
 /// 起動の引数から、開くアプリを読む (`--app=mail` と `--app mail` の両方を受け付ける)。
 /// 指定が無い、または知らない名前なら None。
@@ -65,16 +101,46 @@ where
     None
 }
 
-/// アプリのウィンドウを前に出し、そのウィンドウの名前を返す。
+/// アプリのウィンドウを前に出し、そのウィンドウの名前を返す。まだ開いていなければ新しく開く。
+/// 連絡先はまだ無いので、メールのウィンドウを出す。
 pub fn open_app(app: &AppHandle, target: OrbitApp) -> &'static str {
-    match target {
-        OrbitApp::Mail => show_main_window(app),
-        // カレンダーと連絡先はまだ無い。できたら、それぞれのウィンドウを開く
-        // (それまではショートカットも作らない。windows/installer.nsi の ORBIT_APPS)。
-        // いまはメインウィンドウを出し、予定を開くときは画面がカレンダーへ移る。
-        OrbitApp::Calendar | OrbitApp::Contacts => show_main_window(app),
+    let target = match target {
+        OrbitApp::Contacts => OrbitApp::Mail,
+        other => other,
+    };
+    let label = target.window_label();
+    if app.get_webview_window(label).is_some() {
+        if target == OrbitApp::Mail {
+            show_main_window(app);
+        } else if let Some(window) = app.get_webview_window(label) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        return label;
     }
-    MAIN_WINDOW
+    match create_app_window(app, target, true) {
+        Ok(window) => {
+            let _ = window.set_focus();
+        }
+        Err(error) => eprintln!("{} のウィンドウを開けませんでした: {error}", target.path()),
+    }
+    label
+}
+
+/// 画面のアプリの切り替え (メニューの Mail / Calendar) から呼ぶ。今のウィンドウは切り替えずに、
+/// そのアプリのウィンドウを前に出す (無ければ新しく開く)。
+/// 画面側は、呼べなかったとき (古い版、null) と見分けるために true を受け取り、false なら
+/// 今のウィンドウで切り替える。
+#[tauri::command]
+pub(crate) fn open_app_window(app: AppHandle, name: String) -> bool {
+    match OrbitApp::parse(&name) {
+        Some(OrbitApp::Contacts) | None => false,
+        Some(target) => {
+            open_app(&app, target);
+            true
+        }
+    }
 }
 
 /// 予定の通知が押された: カレンダーのウィンドウを出し、その予定を開くよう画面へ伝える。

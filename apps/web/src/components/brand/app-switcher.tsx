@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MAIL_PATH, navigateApp } from "@/lib/app-navigation";
 import { CALENDAR_PATH } from "@/lib/calendar/route";
+import { invokeDesktop, isDesktopApp } from "@/lib/desktop/app";
 
 const APPS: {
   product: OrbitProduct;
@@ -33,6 +34,21 @@ const APPS: {
   // 連絡先はまだ無い。
   { product: "contacts", label: "Contacts", sub: "準備中", path: null },
 ];
+
+/**
+ * アプリを切り替える。デスクトップ版では今のウィンドウはそのままにして、そのアプリのウィンドウを
+ * 前に出す (無ければ新しく開く。apps/desktop の open_app_window)。頼めなければ (古い版のアプリ、
+ * ブラウザー) 今のウィンドウで切り替える。
+ */
+async function switchApp(product: OrbitProduct, path: string) {
+  if (isDesktopApp()) {
+    const opened = await invokeDesktop<boolean>("open_app_window", {
+      name: product,
+    });
+    if (opened === true) return;
+  }
+  navigateApp(path);
+}
 
 /**
  * ロゴと下向きの矢印を 1 つのボタンにして、押すとアプリ (メール・カレンダー・連絡先) を
@@ -55,23 +71,23 @@ export function AppSwitcher({
       <DropdownMenuTrigger
         aria-label="アプリを切り替える"
         className={cn(
-          "flex h-9 items-center gap-1 rounded-md pr-1.5 pl-2 max-md:[html:not([data-desktop=macos])_&]:gap-1.5 max-md:[html:not([data-desktop=macos])_&]:pr-2 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent",
+          "flex h-9 items-center gap-1 rounded-md pr-1.5 pl-2 [html:not([data-desktop=macos])_&]:gap-1.5 [html:not([data-desktop=macos])_&]:pr-2 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent",
           className,
         )}
       >
-        {/* スマホの引き出し (md 未満) では 2 段だと小さすぎるので、従来の 1 行のロゴにする。 */}
-        {/* macOS のデスクトップ版は左に信号ボタンが入り 1 行だと収まらないので、幅によらず 2 段。 */}
+        {/* 従来の 1 行のロゴ。サイドバー (256px) にも収まる。 */}
+        {/* macOS のデスクトップ版だけは左に信号ボタンが入り 1 行だと収まらないので、2 段にする。 */}
         <OrbitLogo
           product={current}
           className={cn(
-            "hidden max-md:[html:not([data-desktop=macos])_&]:inline-flex",
+            "hidden [html:not([data-desktop=macos])_&]:inline-flex",
             logoClassName,
           )}
         />
         <OrbitStackedLogo
           product={current}
           className={cn(
-            "max-md:[html:not([data-desktop=macos])_&]:hidden",
+            "[html:not([data-desktop=macos])_&]:hidden",
             logoClassName,
           )}
         />
@@ -84,9 +100,10 @@ export function AppSwitcher({
             disabled={app.path === null}
             className="gap-3 py-2"
             onClick={() => {
-              if (!app.path || app.product === current) return;
+              const path = app.path;
+              if (!path || app.product === current) return;
               onNavigate?.();
-              navigateApp(app.path);
+              void switchApp(app.product, path);
             }}
           >
             <OrbitAppIcon product={app.product} className="size-8" />

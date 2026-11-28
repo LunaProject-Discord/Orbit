@@ -51,10 +51,10 @@ Var OrbitLegacyDir
 !define /ifndef PBM_SETBKCOLOR 0x2001
 
 ; ショートカットを置くアプリ。どれも同じ実行ファイルを --app=<ID> 付きで起動する (src/launch.rs)。
-; カレンダーと連絡先は、アプリにできたらここへ足す (アイコンは icons/apps/ に用意してある)。
+; 連絡先は、アプリにできたらここへ足す (アイコンは icons/apps/ に用意してある)。
 !macro ORBIT_APPS MACRO
   !insertmacro ${MACRO} "mail" "Orbit Mail"
-  ; !insertmacro ${MACRO} "calendar" "Orbit Calendar"
+  !insertmacro ${MACRO} "calendar" "Orbit Calendar"
   ; !insertmacro ${MACRO} "contacts" "Orbit Contacts"
 !macroend
 

@@ -130,8 +130,10 @@ import {
   type CalendarEventTarget,
   isCalendarPath,
   OPEN_CALENDAR_EVENT,
+  openCalendarEvent,
   parseCalendarEventRoute,
   parseCalendarRoute,
+  toCalendarEventTarget,
 } from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
 import {
@@ -139,6 +141,7 @@ import {
   type EventSearchSort,
   nextEventSearchSort,
 } from "@/lib/calendar/search-sort";
+import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
 import { listAccounts, useOnline } from "@/lib/offline";
 import { usePreferences } from "@/lib/preferences";
@@ -363,6 +366,28 @@ export function CalendarApp({ user }: { user: User }) {
     return () => {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener(OPEN_CALENDAR_EVENT, onOpenEvent);
+    };
+  }, []);
+
+  // デスクトップ版で予定の通知が押された。カレンダーは専用のウィンドウなので、このウィンドウで
+  // 受け取って開く (届けるウィンドウはアプリ側が決める。apps/desktop の launch.rs)。
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    void import("@/lib/desktop/reminders").then(
+      ({ listenDesktopOpenEvent }) => {
+        if (cancelled) return;
+        stop = listenDesktopOpenEvent((target) =>
+          openCalendarEvent(
+            toCalendarEventTarget(target.eventId, target.recurrenceId),
+          ),
+        );
+      },
+    );
+    return () => {
+      cancelled = true;
+      stop?.();
     };
   }, []);
 

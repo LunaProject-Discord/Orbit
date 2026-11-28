@@ -218,19 +218,50 @@ async fn open_window(app: AppHandle, path: String) -> Result<bool, String> {
         return Err("開けないパスです。".into());
     }
     let label = free_window_label(&app).ok_or("これ以上ウィンドウを開けません。")?;
-    let window = create_window(&app, &label, Some(&path)).map_err(|error| error.to_string())?;
+    let window = create_window(
+        &app,
+        &label,
+        Some(&path),
+        true,
+        launch::OrbitApp::Mail,
+        true,
+    )
+    .map_err(|error| error.to_string())?;
     let _ = window.set_focus();
     // 画面側は、呼べなかったとき (null) と見分けるために true を受け取る。
     Ok(true)
 }
 
-fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
-    create_window(app, MAIN_WINDOW, None).map(|_| ())
+/// アプリ (メール・カレンダー) のウィンドウを作る。メールはメインウィンドウ (src/launch.rs)。
+/// visible が false なら隠したまま作る (カレンダーのショートカットから起動したときのメール)。
+pub(crate) fn create_app_window(
+    app: &AppHandle,
+    target: launch::OrbitApp,
+    visible: bool,
+) -> tauri::Result<WebviewWindow> {
+    let path = match target {
+        launch::OrbitApp::Mail => None,
+        other => Some(other.path()),
+    };
+    let window = create_window(app, target.window_label(), path, false, target, visible)?;
+    if !visible {
+        // 前回の位置と大きさを戻すときに、表示の状態まで戻されることがあるので、改めて隠す。
+        window.hide()?;
+    }
+    Ok(window)
 }
 
 /// ウィンドウを作る。見た目と動きは、メインウィンドウの設定 (tauri.conf.json) にそろえる。
-/// path を渡すと、その画面を開く (追加のウィンドウ)。
-fn create_window(app: &AppHandle, label: &str, path: Option<&str>) -> tauri::Result<WebviewWindow> {
+/// path を渡すと、その画面を開く。popup は 1 つのことだけを出す追加のウィンドウ (メールや作成画面)
+/// で、少し小さく開く。product はタスクバーなどに出すアイコンのアプリ。
+fn create_window(
+    app: &AppHandle,
+    label: &str,
+    path: Option<&str>,
+    popup: bool,
+    product: launch::OrbitApp,
+    visible: bool,
+) -> tauri::Result<WebviewWindow> {
     let mut config = app
         .config()
         .app
@@ -240,8 +271,14 @@ fn create_window(app: &AppHandle, label: &str, path: Option<&str>) -> tauri::Res
         .cloned()
         .expect("tauri.conf.json に main ウィンドウの設定がありません");
     config.label = label.to_owned();
+    config.visible = visible;
+    if product == launch::OrbitApp::Calendar {
+        config.title = "Orbit Calendar".into();
+    }
     if let Some(path) = path {
         config.url = WebviewUrl::App(path.trim_start_matches('/').into());
+    }
+    if let Some(path) = path.filter(|_| popup) {
         // メインウィンドウより少し小さく開き、重なっても見分けやすくする。
         config.width = 1000.0;
         config.height = 720.0;
@@ -290,10 +327,8 @@ fn create_window(app: &AppHandle, label: &str, path: Option<&str>) -> tauri::Res
         // この設定が効くのは Windows のみ (macOS / Linux は Tauri が対応していない。入力欄の autocomplete="off" で止める)。
         .general_autofill_enabled(false)
         // タスクバーなどに出すウィンドウのアイコン。アプリ本体のアイコンは Orbit 共通のものなので、
-        // メールのウィンドウにはメールのアイコンを付ける。
-        .icon(Image::from_bytes(include_bytes!(
-            "../icons/apps/orbit-mail.png"
-        ))?)?
+        // ウィンドウにはそのアプリ (メール・カレンダー) のアイコンを付ける。
+        .icon(Image::from_bytes(window_icon(product))?)?
         // アプリの画面の外へは移動させず、外部の URL はブラウザーで開く
         // (Google / Microsoft のログイン画面もここを通る)。
         .on_navigation(move |url| {
@@ -310,6 +345,15 @@ fn create_window(app: &AppHandle, label: &str, path: Option<&str>) -> tauri::Res
         .build()?;
     browser::disable_browser_keys(&window);
     Ok(window)
+}
+
+/// ウィンドウのアイコン (PNG)。
+fn window_icon(product: launch::OrbitApp) -> &'static [u8] {
+    match product {
+        launch::OrbitApp::Calendar => include_bytes!("../icons/apps/orbit-calendar.png"),
+        launch::OrbitApp::Contacts => include_bytes!("../icons/apps/orbit-contacts.png"),
+        launch::OrbitApp::Mail => include_bytes!("../icons/apps/orbit-mail.png"),
+    }
 }
 
 pub fn run() {
@@ -335,6 +379,7 @@ pub fn run() {
             reminders::clear_reminders,
             reminders::notify_calendar,
             launch::take_pending_open_event,
+            launch::open_app_window,
             set_unread_count,
             open_window,
             browser::force_reload,
@@ -363,7 +408,19 @@ pub fn run() {
             updater::setup(&handle)?;
             // 予定のリマインダーのタイマー (src/reminders.rs)。コマンドより先に状態を置く。
             reminders::start(&handle);
-            create_main_window(&handle)?;
+            // ショートカット (--app=calendar など) から起動されたら、そのアプリのウィンドウを開く。
+            // メールのウィンドウ (メイン) は、新着メールと予定の通知を受け持つので、隠して作っておく
+            // (トレイから出せる)。
+            let requested = launch::requested_app(std::env::args());
+            match requested {
+                Some(launch::OrbitApp::Calendar) => {
+                    create_app_window(&handle, launch::OrbitApp::Mail, false)?;
+                    launch::open_app(&handle, launch::OrbitApp::Calendar);
+                }
+                _ => {
+                    create_app_window(&handle, launch::OrbitApp::Mail, true)?;
+                }
+            }
             tray::setup(&handle)?;
 
             // インストーラーを通さずに動かしているとき (開発中、Linux の AppImage) も、
@@ -429,6 +486,27 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() != MAIN_WINDOW {
+                // カレンダーのウィンドウを閉じて、ほかに見えているアプリのウィンドウが無く、
+                // 「閉じてもトレイに残す」が切ってあれば終了する (隠れたメインウィンドウだけを残さない)。
+                if matches!(event, WindowEvent::Destroyed)
+                    && launch::OrbitApp::from_window_label(window.label()).is_some()
+                {
+                    let app = window.app_handle();
+                    let keep_running = app
+                        .state::<AppState>()
+                        .settings
+                        .lock()
+                        .map(|s| s.close_to_tray)
+                        .unwrap_or(true);
+                    let others_visible = app.webview_windows().iter().any(|(label, other)| {
+                        label != window.label()
+                            && launch::OrbitApp::from_window_label(label).is_some()
+                            && other.is_visible().unwrap_or(false)
+                    });
+                    if !keep_running && !others_visible {
+                        quit(app);
+                    }
+                }
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {

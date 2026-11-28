@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 /**
  * サイドバーで折りたたんだ項目 (アカウント・フォルダ・カレンダーのまとまり) の ID。
@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
  */
 export function useCollapsedIds(key: string) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
+  // 描く前に読む (useEffect だと、最初の 1 回だけすべて開いた一覧が見えてしまう)。
+  useLayoutEffect(() => {
     try {
       const saved: unknown = JSON.parse(
         window.localStorage.getItem(key) ?? "[]",
