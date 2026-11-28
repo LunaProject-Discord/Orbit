@@ -1390,7 +1390,9 @@ export function CalendarApp({ user }: { user: User }) {
   );
 
   return (
-    <div className="flex h-[calc(100dvh-var(--titlebar-height))] shrink-0 overflow-hidden">
+    // はみ出しは overflow-clip で切る。overflow-hidden だと、拡大して中身が幅に収まらないとき
+    // フォーカスなどで横にずれ、サイドバー (ロゴ) の左側が見切れる。
+    <div className="flex h-[calc(100dvh-var(--titlebar-height))] shrink-0 overflow-clip">
       {/* 狭い画面では、サイドバーを左から重ねて出す (Mail と同じ作り)。 */}
       {/* 閉じている間も置いておく (スワイプで開く途中に、開き具合に合わせて暗くするため)。 */}
       <button

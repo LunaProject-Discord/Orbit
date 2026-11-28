@@ -3797,7 +3797,9 @@ const MailView = memo(function MailView({
     // 高さは画面に固定し、一覧と本文をそれぞれの枠の中でスクロールさせる。
     // body は縦並びの flex なので、ここに flex-1 を付けると高さの指定が効かず、
     // メールの件数に合わせてページ全体が伸びてしまう。
-    <div className="flex h-[calc(100dvh-var(--titlebar-height))] shrink-0 overflow-hidden">
+    // はみ出しは overflow-clip で切る。overflow-hidden だと、拡大して中身が幅に収まらないとき
+    // フォーカスなどで横にずれ、サイドバー (ロゴ) の左側が見切れる。
+    <div className="flex h-[calc(100dvh-var(--titlebar-height))] shrink-0 overflow-clip">
       {/* 閉じている間も置いておく (スワイプで開く途中に、開き具合に合わせて暗くするため)。 */}
       <button
         ref={backdropRef}
