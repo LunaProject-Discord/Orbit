@@ -6,13 +6,20 @@ import type { Occurrence } from "@/lib/calendar/api";
  * 週は日曜から始める。
  */
 
-export type CalendarView = "day" | "3day" | "week" | "month" | "agenda";
+export type CalendarView =
+  | "day"
+  | "3day"
+  | "week"
+  | "month"
+  | "year"
+  | "agenda";
 
 export const CALENDAR_VIEWS: readonly CalendarView[] = [
   "day",
   "3day",
   "week",
   "month",
+  "year",
   "agenda",
 ];
 
@@ -53,6 +60,10 @@ export function viewRange(
       const weeks = Math.ceil(from.until(last).days / 7);
       return { from, to: from.add({ days: weeks * 7 }) };
     }
+    case "year": {
+      const from = date.with({ month: 1, day: 1 });
+      return { from, to: from.add({ years: 1 }) };
+    }
     case "agenda":
       return { from: date, to: date.add({ days: AGENDA_DAYS }) };
   }
@@ -73,6 +84,8 @@ export function shiftDate(
       return date.add({ weeks: direction });
     case "month":
       return date.with({ day: 1 }).add({ months: direction });
+    case "year":
+      return date.with({ month: 1, day: 1 }).add({ years: direction });
     case "agenda":
       return date.add({ days: AGENDA_DAYS * direction });
   }
@@ -134,6 +147,7 @@ export function viewTitle(
   today?: Temporal.PlainDate,
 ): string {
   if (view === "day") return dayTitle.format(toDate(date));
+  if (view === "year") return `${date.year}年`;
   if (view === "agenda") {
     const last = viewRange(view, date).to.subtract({ days: 1 });
     const label = (day: Temporal.PlainDate) =>
