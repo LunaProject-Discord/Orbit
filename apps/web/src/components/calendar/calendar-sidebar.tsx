@@ -52,6 +52,7 @@ import {
   overlayCalendar,
   saveCalendarNotify,
 } from "@/lib/calendar/notification-settings";
+import { useCollapsedIds } from "@/lib/collapsed-ids";
 import type { SyncStatus } from "@/lib/sync-status";
 
 /** オフライン中に押せないボタンに添える説明。 */
@@ -117,14 +118,10 @@ export function CalendarSidebar({
   onCalendarUpdated?: (calendar: Calendar) => void;
 }) {
   const notify = useCalendarNotifyState(onCalendarUpdated);
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const toggleGroup = (key: string) =>
-    setFolded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  // 折りたたんだアカウント (まとまり) は、メールと同じく端末ごとに覚えておく。
+  const { collapsed: folded, toggle: toggleGroup } = useCollapsedIds(
+    "calendar.sidebar-collapsed",
+  );
   return (
     <div className="relative flex h-full flex-col bg-sidebar text-sidebar-foreground">
       {/* 余白と並びはメールのサイドバー (account-sidebar.tsx) と同じにする。 */}

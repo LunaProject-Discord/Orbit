@@ -154,6 +154,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
+    window.localStorage.clear();
   });
 
   afterEach(() => {
@@ -209,5 +210,58 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     expect(name.getAttribute("aria-expanded")).toBe("false");
     act(() => name.click());
     expect(rows()).toBe(1);
+  });
+
+  it("折りたたんだアカウントを端末に覚え、開き直しても維持する", () => {
+    const today = Temporal.PlainDate.from("2026-11-27");
+    const sidebar = (
+      <CalendarSidebar
+        user={{ id: "u1", email: "aoi@example.com", name: "あおい" }}
+        groups={[
+          {
+            key: "acc-1",
+            name: "仕事",
+            sub: "aoi@work.example.co.jp · Google",
+            error: null,
+            calendars: [calendar({ id: "c1", name: "予定" })],
+          },
+        ]}
+        colorOf={() => "#4f46e5"}
+        today={today}
+        selected={today}
+        selectedRange={{ from: today, to: today }}
+        busyDays={new Set()}
+        canCreate
+        onSelectDate={() => {}}
+        onCreateEvent={() => {}}
+        onToggleCalendar={() => {}}
+        onAddCalendar={() => {}}
+        onRefreshCalendar={() => {}}
+        onRemoveCalendar={() => {}}
+        onOpenSettings={() => {}}
+        onToggleSidebar={null}
+      />
+    );
+    const rows = () => container.querySelectorAll('[role="checkbox"]').length;
+    act(() => root.render(sidebar));
+    expect(rows()).toBe(1);
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="仕事 のカレンダーを折りたたむ"]',
+        )
+        ?.click(),
+    );
+    expect(rows()).toBe(0);
+    expect(
+      JSON.parse(
+        window.localStorage.getItem("calendar.sidebar-collapsed") ?? "[]",
+      ),
+    ).toEqual(["acc-1"]);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => root.render(sidebar));
+    expect(rows()).toBe(0);
   });
 });
