@@ -13,7 +13,7 @@ import {
   VideoIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { PendingBadge } from "@/components/calendar/pending-badge";
 import {
   RsvpButtons,
@@ -442,6 +442,51 @@ function DetailBody({
 }
 
 /**
+ * 予定の見えている部分を基準にする。期間の長い終日の帯や、前後の期間まで描いた表示 (横にずらす
+ * ための帯) では、予定の要素が画面の外まで伸びているので、そのままだと詳細が画面の端に寄る。
+ * はみ出しを隠している親 (overflow が visible 以外) の枠で切り取った範囲を返す。
+ */
+/** これより幅の広い予定は、詳細を横ではなく下に出す (px)。1 日の列 (週の表示) より十分に広い幅。 */
+const WIDE_ANCHOR_PX = 320;
+
+function clippedAnchor(element: HTMLElement) {
+  return {
+    contextElement: element,
+    getBoundingClientRect: () => {
+      const rect = element.getBoundingClientRect();
+      let left = rect.left;
+      let right = rect.right;
+      let top = rect.top;
+      let bottom = rect.bottom;
+      for (
+        let parent = element.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        const style = getComputedStyle(parent);
+        const clip = parent.getBoundingClientRect();
+        if (style.overflowX !== "visible") {
+          left = Math.max(left, clip.left);
+          right = Math.min(right, clip.right);
+        }
+        if (style.overflowY !== "visible") {
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+        }
+      }
+      // まったく見えていなければ (切り取ると幅が無くなる)、元の位置のまま。
+      if (right <= left || bottom <= top) return rect;
+      return DOMRect.fromRect({
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+      });
+    },
+  };
+}
+
+/**
  * 予定の詳細。広い画面では予定の横に出し、狭い画面では下から出るシートにする。
  */
 export function EventDetail({
@@ -453,6 +498,16 @@ export function EventDetail({
   item: DisplayItem | null;
   anchor: HTMLElement | null;
 }) {
+  const visibleAnchor = useMemo(
+    () => (anchor ? clippedAnchor(anchor) : null),
+    [anchor],
+  );
+  // 横に長い予定 (何日にもわたる終日の帯など) は、横に出す余地が無いので下に出す。
+  const side =
+    visibleAnchor &&
+    visibleAnchor.getBoundingClientRect().width > WIDE_ANCHOR_PX
+      ? "bottom"
+      : "right";
   return (
     <Popover
       open={item !== null}
@@ -462,8 +517,8 @@ export function EventDetail({
     >
       {item && (
         <PopoverContent
-          anchor={anchor}
-          side="right"
+          anchor={visibleAnchor}
+          side={side}
           align="start"
           sideOffset={8}
           className="w-[380px] max-w-[calc(100vw-2rem)] p-4"
