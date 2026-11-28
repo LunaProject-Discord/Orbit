@@ -82,6 +82,7 @@ import {
   type UnifiedState,
   type User,
 } from "@/lib/api";
+import { useCollapsedIds } from "@/lib/collapsed-ids";
 import {
   buildMailboxTree,
   type MailboxNode,
@@ -111,38 +112,6 @@ const statusLabel: Partial<Record<Account["status"], string>> = {
   error: "同期でエラーが発生しています",
   disabled: "同期を停止しています",
 };
-
-const COLLAPSED_KEY = "mail.sidebar-collapsed";
-
-/** 折りたたんだアカウントとフォルダの ID。端末ごとに覚えておく。 */
-function useCollapsed() {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(
-        window.localStorage.getItem(COLLAPSED_KEY) ?? "[]",
-      );
-      if (Array.isArray(saved)) {
-        setCollapsed(new Set(saved.filter((id) => typeof id === "string")));
-      }
-    } catch {
-      // 読めなければ、すべて開いた状態で始める。
-    }
-  }, []);
-  const toggle = (id: string) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      try {
-        window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-      } catch {
-        // 保存できなくても、このページを開いている間は有効。
-      }
-      return next;
-    });
-  };
-  return { collapsed, toggle };
-}
 
 /**
  * 並び替えられる項目に持たせる情報。同じ group の中で順番を入れ替えられる。
@@ -415,7 +384,7 @@ export function AccountSidebar({
   /** フォルダの一覧を表示している (下書きやスター付きなどではない)。 */
   const folderView =
     !draftsSelected && special === null && selectedUnifiedId === null;
-  const { collapsed, toggle } = useCollapsed();
+  const { collapsed, toggle } = useCollapsedIds("mail.sidebar-collapsed");
   const foldedCategories = useFoldedCategories();
   const viewKeys = useMemo(
     () => sidebarEntries(unified).visible.map((entry) => entry.key),
