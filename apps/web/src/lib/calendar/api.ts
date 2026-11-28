@@ -70,9 +70,11 @@ export type Calendar = {
   notifyDefault?: boolean;
   /**
    * 誕生日のカレンダー (アカウントの誕生日を含む)。画面では 1 つの「誕生日」にまとめる
-   * (lib/calendar/birthdays.ts)。古いサーバーと古い控えには無い。
+   * (lib/calendar/merged-calendars.ts)。古いサーバーと古い控えには無い。
    */
   birthdays?: boolean;
+  /** 祝日のカレンダー (アカウントの祝日を含む)。画面では 1 つの「祝日」にまとめる。 */
+  holidays?: boolean;
   /** 既定の通知 (defaultReminders) を Orbit で変えられるか。古いサーバーには無い。 */
   defaultRemindersEditable?: boolean;
   updatedAt: string;

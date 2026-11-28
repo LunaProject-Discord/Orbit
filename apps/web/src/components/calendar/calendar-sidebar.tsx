@@ -45,9 +45,9 @@ import {
   calendarNotifySupported,
   type Reminder,
 } from "@/lib/calendar/api";
-import { birthdayMembers } from "@/lib/calendar/birthdays";
 import type { CalendarGroup } from "@/lib/calendar/groups";
 import { imipConfigurable } from "@/lib/calendar/imip";
+import { mergedMembers } from "@/lib/calendar/merged-calendars";
 import {
   CalendarNotifyUnsupportedError,
   overlayCalendar,
@@ -558,9 +558,9 @@ function useCalendarNotifyState(
     toggle: (calendar: Calendar, on: boolean) => {
       // 押してすぐ画面に反映し、保存できなければ元に戻す。
       withPending(calendar.id, { notify: on });
-      // まとめた「誕生日」は、中身のカレンダーをすべて同じ設定にする。
+      // まとめた「誕生日」「祝日」は、中身のカレンダーをすべて同じ設定にする。
       Promise.all(
-        birthdayMembers(calendar).map((member) =>
+        mergedMembers(calendar).map((member) =>
           saveCalendarNotify(member, { notify: on }),
         ),
       )
