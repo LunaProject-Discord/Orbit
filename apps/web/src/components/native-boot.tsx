@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
 import { useEffect } from "react";
+import { useTheme } from "@/components/theme-provider";
 import {
   handlesExternalLinks,
   interceptExternalLinks,

@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.net.Uri;
 import androidx.activity.result.ActivityResult;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -48,6 +50,55 @@ public class AppShellPlugin extends Plugin {
             AppCompatDelegate.setDefaultNightMode(nightMode);
             call.resolve();
         });
+    }
+
+    /**
+     * 端末 (OS) がダークか。アプリの中で選んだテーマ (setDefaultNightMode) はこのアプリの画面の
+     * 設定だけを変え、システムのリソースの設定には及ばないので、OS 側の値をそのまま読める。
+     */
+    private static boolean isSystemDark() {
+        int night = Resources.getSystem().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return night == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** 最後に画面へ伝えた値。同じ値を何度も伝えない。 */
+    private Boolean lastSystemDark = null;
+
+    /**
+     * 画面のテーマを「システム」にしているときに使う、端末 (OS) のライト / ダーク。
+     * Activity は uiMode の変化で作り直さない (configChanges) ため、WebView の prefers-color-scheme は
+     * 起動中に OS 側を切り替えても変わらないことがある。そこで画面へは直接伝える。
+     */
+    @PluginMethod
+    public void getSystemTheme(PluginCall call) {
+        boolean dark = isSystemDark();
+        lastSystemDark = dark;
+        JSObject result = new JSObject();
+        result.put("dark", dark);
+        call.resolve(result);
+    }
+
+    private void notifySystemTheme() {
+        boolean dark = isSystemDark();
+        if (lastSystemDark != null && lastSystemDark == dark) return;
+        lastSystemDark = dark;
+        JSObject data = new JSObject();
+        data.put("dark", dark);
+        notifyListeners("systemThemeChange", data);
+    }
+
+    /** OS のダークテーマを切り替えたとき (起動中)。 */
+    @Override
+    protected void handleOnConfigurationChanged(Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        notifySystemTheme();
+    }
+
+    /** 裏にいる間に切り替わっていたとき (時刻で切り替わる設定など)。 */
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        notifySystemTheme();
     }
 
     /**

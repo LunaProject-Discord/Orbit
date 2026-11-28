@@ -31,7 +31,6 @@ import {
   TypeIcon,
   XIcon,
 } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useEffect, useId, useState } from "react";
 import { AboutSettings } from "@/components/mail/about-settings";
 import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
@@ -46,6 +45,7 @@ import { SecuritySettings } from "@/components/mail/security-settings";
 import { PopNotice, popDeleteOptions } from "@/components/mail/server-settings";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { showNotice } from "@/components/mail/toasts";
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,

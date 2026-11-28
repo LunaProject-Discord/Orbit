@@ -24,7 +24,7 @@ export function isNativeApp(): boolean {
 
 export type ThemeMode = "light" | "dark" | "system";
 
-/** next-themes の theme の値を、端末へ伝える 3 つの値にそろえる。 */
+/** 画面のテーマの値を、端末へ伝える 3 つの値にそろえる。 */
 export function toThemeMode(theme: string | undefined): ThemeMode {
   return theme === "light" || theme === "dark" ? theme : "system";
 }
@@ -51,6 +51,12 @@ export async function hideSplash(): Promise<void> {
 
 type AppShell = {
   setTheme(options: { mode: ThemeMode }): Promise<void>;
+  /** 端末 (OS) がダークか。アプリの中で選んだテーマには左右されない。 */
+  getSystemTheme(): Promise<{ dark: unknown }>;
+  addListener(
+    event: "systemThemeChange",
+    listener: (data: { dark: unknown }) => void,
+  ): Promise<{ remove(): Promise<void> }>;
   isPushConfigured(): Promise<{ configured: boolean }>;
   /** 端末に入っているフォント (apps/mobile の FontCatalog)。形は lib/local-fonts.ts で確かめる。 */
   listFonts(): Promise<{ fonts: unknown }>;
@@ -108,6 +114,40 @@ export async function applyNativeTheme(mode: ThemeMode): Promise<void> {
   } catch {
     // 伝えられなくても、バーの色が端末の設定のままになるだけ。
   }
+}
+
+/**
+ * 端末 (OS) のライト / ダークを受け取る。起動時の値と、その後に OS 側で切り替わるたびに呼ぶ。
+ * Android の WebView は、起動中に OS 側を切り替えても prefers-color-scheme が変わらないことがあるため、
+ * 端末側から直接伝える。スマホアプリでなければ何もしない。戻り値の関数で解除する。
+ */
+export function listenNativeSystemDark(
+  listener: (dark: boolean) => void,
+): () => void {
+  if (!isNativeApp()) return () => {};
+  let cancelled = false;
+  let remove: (() => void) | null = null;
+  const receive = (data: { dark: unknown }) => {
+    if (!cancelled && typeof data?.dark === "boolean") listener(data.dark);
+  };
+  void (async () => {
+    try {
+      const { AppShell } = await loadAppShell();
+      const handle = await AppShell.addListener("systemThemeChange", receive);
+      if (cancelled) {
+        void handle.remove();
+        return;
+      }
+      remove = () => void handle.remove();
+      receive(await AppShell.getSystemTheme());
+    } catch {
+      // 古いアプリ本体では受け取れないので、prefers-color-scheme の値のままにする。
+    }
+  })();
+  return () => {
+    cancelled = true;
+    remove?.();
+  };
 }
 
 /**

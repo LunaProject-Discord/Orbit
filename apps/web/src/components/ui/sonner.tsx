@@ -6,8 +6,8 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useTheme } from "@/components/theme-provider";
 import { Spinner } from "@/components/ui/spinner";
 
 /**
@@ -15,11 +15,11 @@ import { Spinner } from "@/components/ui/spinner";
  * 出す側は components/mail/toasts.tsx の関数を使う。
  */
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme();
+  const { resolvedTheme = "light" } = useTheme();
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={resolvedTheme}
       className="toaster group"
       position="bottom-center"
       // 知らせが重なったときも、畳まずにすべて読めるようにする。

@@ -20,6 +20,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DESKTOP_SCROLLBARS_SCRIPT } from "@/lib/scrollbar-hover";
+import { THEME_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "Orbit",
@@ -39,13 +40,18 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // next-themes が描画前に html の class を書き換えるため、差分の警告を抑える。
+    // THEME_SCRIPT が描画前に html の class を書き換えるため、差分の警告を抑える。
     <html
       lang="ja"
       className="h-full font-sans antialiased"
       suppressHydrationWarning
     >
       <head>
+        {/* テーマの色は、描画前に決める (後から変えると一瞬ライトで描かれてしまう)。 */}
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: 自前の固定の文字列だけを入れる。
+          dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
+        />
         {/* スクロールバーの種類は、描画前に決める (後から変えると幅が変わって中身がずれる)。 */}
         <script
           // biome-ignore lint/security/noDangerouslySetInnerHtml: 自前の固定の文字列だけを入れる。
