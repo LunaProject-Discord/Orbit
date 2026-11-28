@@ -18,6 +18,7 @@ import {
 } from "@/components/calendar/add-calendar-dialog";
 import { AgendaList } from "@/components/calendar/agenda-list";
 import { AgendaScroller } from "@/components/calendar/agenda-scroller";
+import { CalendarContextMenu } from "@/components/calendar/calendar-context-menu";
 import { CalendarSidebar } from "@/components/calendar/calendar-sidebar";
 import { calendarColor } from "@/components/calendar/colors";
 import {
@@ -891,6 +892,38 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
 
+  /** カレンダーの表示をまとめて変える (まとめた「誕生日」「祝日」は中身ごと)。 */
+  const setCalendarsVisible = (
+    targets: readonly Calendar[],
+    visible: boolean,
+  ) => {
+    try {
+      for (const target of targets) {
+        for (const member of mergedMembers(target)) {
+          if (member.visible !== visible) {
+            client?.updateCalendar(member.id, { visible });
+          }
+        }
+      }
+    } catch {
+      showNotice("表示を切り替えられませんでした。");
+    }
+  };
+  /** そのカレンダーだけを表示し、ほかのカレンダーを隠す。 */
+  const showOnlyCalendar = (calendar: Calendar) => {
+    const keep = new Set(mergedMembers(calendar).map((member) => member.id));
+    try {
+      for (const other of calendars ?? []) {
+        const visible = keep.has(other.id);
+        if (other.visible !== visible) {
+          client?.updateCalendar(other.id, { visible });
+        }
+      }
+    } catch {
+      showNotice("表示を切り替えられませんでした。");
+    }
+  };
+
   const addCalendar = async (input: AddCalendarInput) => {
     setAddBusy(true);
     setAddError(null);
@@ -1337,6 +1370,8 @@ export function CalendarApp({ user }: { user: User }) {
       }}
       onCreateEvent={() => openCreate(date, nextHour(now))}
       onToggleCalendar={toggleCalendar}
+      onShowOnly={showOnlyCalendar}
+      onSetVisible={setCalendarsVisible}
       onAddCalendar={() => {
         setSidebarOpen(false);
         setAddError(null);
@@ -1570,7 +1605,31 @@ export function CalendarApp({ user }: { user: User }) {
             </div>
           </>
         )}
-        <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+        {results ? (
+          <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+        ) : (
+          // 右クリック (スマホは長押し) のメニュー。予定の上では予定の操作、空いている所ではその日の操作。
+          <CalendarContextMenu
+            findItem={(key) => items.find((item) => item.key === key)}
+            canRespond={(item) =>
+              !item.readOnly &&
+              item.event.status !== "cancelled" &&
+              canRespondTo(
+                item.event,
+                calendarIndex.get(item.event.calendarId)?.calendar,
+                accounts,
+              )
+            }
+            onOpen={onSelect}
+            onEdit={openEdit}
+            onDelete={requestDelete}
+            onRespond={respond}
+            onCreate={openCreate}
+            onShowDay={shownView === "day" ? null : (day) => goTo(day, "day")}
+          >
+            {content}
+          </CalendarContextMenu>
+        )}
         {!medium && (
           <Button
             aria-label="予定を作成"

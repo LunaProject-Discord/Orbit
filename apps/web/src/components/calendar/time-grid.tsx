@@ -239,6 +239,7 @@ export function TimeGrid({
                   <button
                     key={bar.id}
                     type="button"
+                    data-calendar-item={bar.item.key}
                     onClick={(event) => onSelect(bar.item, event.currentTarget)}
                     className={cn(
                       "mx-1 flex min-w-0 items-center gap-1 rounded-md px-2 text-left font-medium text-white text-xs",
@@ -298,6 +299,8 @@ export function TimeGrid({
                 return (
                   <div
                     key={day.toString()}
+                    data-calendar-day={day.toString()}
+                    data-calendar-hour={HOUR}
                     className={cn(
                       "relative min-w-0 flex-1 border-l",
                       (weekday === 0 ||
@@ -339,6 +342,7 @@ export function TimeGrid({
                         <button
                           key={entry.id}
                           type="button"
+                          data-calendar-item={item.key}
                           onClick={(event) =>
                             onSelect(item, event.currentTarget)
                           }
