@@ -64,8 +64,15 @@ function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding ?? popupCollisionPadding()}
         anchor={anchor}
-        // デスクトップ版のタイトルバー (z-[60]) より手前に出す。
-        className={cn("isolate z-[70]", sheetPositioner)}
+        // 画面に固定して置く。absolute だと、開いたままスクロールして基準の要素が画面の外へ出たとき
+        // 吹き出しもページの外にはみ出し、ページ全体のスクロールバーが余分に出る。
+        positionMethod="fixed"
+        // デスクトップ版のタイトルバー (z-[60]) より手前に出す。基準の要素がスクロールで
+        // 見えなくなったら隠す (スマホのシートは画面の下に固定なので隠さない)。
+        className={cn(
+          "isolate z-[70] sm:data-anchor-hidden:invisible",
+          sheetPositioner,
+        )}
       >
         <PopoverPrimitive.Popup
           data-slot="popover-content"
