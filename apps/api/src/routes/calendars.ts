@@ -3,6 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import {
   ATTENDEE_EDITABLE_FIELDS,
   CALENDAR_WRITEBACK_SOURCES,
+  calendarIsQuiet,
   calendarNotifies,
   calendarNotifyDefault,
   changedEventFields,
@@ -21,6 +22,7 @@ import {
   type InviteRole,
   inviteRole,
   isBirthdaysCalendar,
+  isHolidaysCalendar,
   isSendableAccount,
   loadSubscription,
   MY_RESPONSE_FIELD,
@@ -505,9 +507,11 @@ function publicCalendar(
     /** 予定の通知が効くか (calendars.notify が null なら種類ごとの既定)。 */
     notify: calendarNotifies(row),
     /** notify を null にしたときの値 (種類ごとの既定)。 */
-    notifyDefault: calendarNotifyDefault(row.source, isBirthdaysCalendar(row)),
+    notifyDefault: calendarNotifyDefault(row.source, calendarIsQuiet(row)),
     /** 誕生日のカレンダー (画面では 1 つの「誕生日」にまとめて出す)。 */
     birthdays: isBirthdaysCalendar(row),
+    /** 祝日のカレンダー (画面では 1 つの「祝日」にまとめて出す)。 */
+    holidays: isHolidaysCalendar(row),
     lastSyncedAt: row.lastSyncedAt,
     lastError: row.lastError,
     updatedAt: row.updatedAt,

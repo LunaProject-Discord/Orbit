@@ -74,12 +74,6 @@ import {
   updateCalendar,
 } from "@/lib/calendar/api";
 import {
-  birthdayMembers,
-  dedupeBirthdays,
-  isBirthdays,
-  mergeBirthdays,
-} from "@/lib/calendar/birthdays";
-import {
   calendarSyncStatus,
   conflictActionLabel,
   conflictMessage,
@@ -107,6 +101,13 @@ import {
   shiftMasterTime,
 } from "@/lib/calendar/event-form";
 import { groupCalendars } from "@/lib/calendar/groups";
+import {
+  dedupeMerged,
+  mergeCalendars,
+  mergeColorSource,
+  mergedMembers,
+  mergeKindOf,
+} from "@/lib/calendar/merged-calendars";
 import {
   type CalendarClient,
   type ConflictAction,
@@ -370,16 +371,31 @@ export function CalendarApp({ user }: { user: User }) {
     [agendaKey],
   );
   /** 予定を読む期間。一覧では、前後に足した分も含める。 */
-  const dataRange = useMemo(
-    () =>
-      shownView === "agenda"
-        ? {
-            from: range.from.subtract({ days: AGENDA_DAYS * extra.before }),
-            to: range.to.add({ days: AGENDA_DAYS * extra.after }),
-          }
-        : range,
-    [shownView, range, extra.before, extra.after],
-  );
+  /** 日・3 日・週で、前後に描いておく隣の期間の日数 (スワイプ中に途切れずに見せる)。 */
+  const pad =
+    shownView === "agenda" || shownView === "month"
+      ? 0
+      : range.from.until(range.to).days;
+  const dataRange = useMemo(() => {
+    if (shownView === "agenda") {
+      return {
+        from: range.from.subtract({ days: AGENDA_DAYS * extra.before }),
+        to: range.to.add({ days: AGENDA_DAYS * extra.after }),
+      };
+    }
+    if (shownView === "month" && !medium) {
+      // スマホの月は、前後の月も描いておく (縦に払う途中に見せる)。
+      const first = date.with({ day: 1 });
+      return {
+        from: viewRange("month", first.subtract({ months: 1 })).from,
+        to: viewRange("month", first.add({ months: 1 })).to,
+      };
+    }
+    return {
+      from: range.from.subtract({ days: pad }),
+      to: range.to.add({ days: pad }),
+    };
+  }, [shownView, range, extra.before, extra.after, medium, date, pad]);
 
   // 読み書きは端末の控え (CalendarClient) を通す。サーバーとの同期、SSE、
   // 送信待ちは client が受け持つ (ここで SSE を張ると接続が 2 本になる)。
@@ -465,20 +481,14 @@ export function CalendarApp({ user }: { user: User }) {
     }
     return map;
   }, [calendars]);
-  // 誕生日のカレンダーは 1 つの「誕生日」にまとめて出す (色もまとめた先の 1 色)。
-  const mergedBirthdays = useMemo(
-    () => mergeBirthdays(calendars ?? []),
-    [calendars],
-  );
+  // 誕生日・祝日のカレンダーは 1 つずつにまとめて出す (色もまとめた先の 1 色)。
+  const merged = useMemo(() => mergeCalendars(calendars ?? []), [calendars]);
   const colorOf = useCallback(
     (calendar: Calendar) => {
-      const target =
-        mergedBirthdays && isBirthdays(calendar)
-          ? (birthdayMembers(mergedBirthdays)[0] ?? calendar)
-          : calendar;
+      const target = mergeColorSource(calendar, merged);
       return calendarColor(target, calendarIndex.get(target.id)?.index ?? 0);
     },
-    [calendarIndex, mergedBirthdays],
+    [calendarIndex, merged],
   );
   const groups = useMemo(
     () => groupCalendars(calendars ?? [], accounts),
@@ -521,11 +531,11 @@ export function CalendarApp({ user }: { user: User }) {
         readOnly: entry?.calendar.readOnly ?? true,
       });
     }
-    // 複数のサービスにある同じ人の誕生日は 1 つにする。
-    return dedupeBirthdays(result, (item) => {
+    // 複数のサービスにある同じ誕生日・祝日は 1 つにする。
+    return dedupeMerged(result, (item) => {
       const calendar = calendarIndex.get(item.event.calendarId)?.calendar;
       return {
-        birthday: calendar ? isBirthdays(calendar) : false,
+        kind: calendar ? mergeKindOf(calendar) : null,
         title: itemTitle(item),
         day: item.local.firstDay.toString(),
       };
@@ -818,8 +828,8 @@ export function CalendarApp({ user }: { user: User }) {
 
   const toggleCalendar = (calendar: Calendar) => {
     try {
-      // まとめた「誕生日」は、中身のカレンダーをすべて同じ表示にする。
-      for (const member of birthdayMembers(calendar)) {
+      // まとめた「誕生日」「祝日」は、中身のカレンダーをすべて同じ表示にする。
+      for (const member of mergedMembers(calendar)) {
         client?.updateCalendar(member.id, { visible: !calendar.visible });
       }
     } catch {
@@ -1153,7 +1163,6 @@ export function CalendarApp({ user }: { user: User }) {
       <MobileMonth
         month={date.with({ day: 1 })}
         selected={date}
-        days={days}
         items={items}
         today={today}
         holidays={holidays}
@@ -1196,7 +1205,8 @@ export function CalendarApp({ user }: { user: User }) {
       onShift={(direction) => goTo(shiftDate(shownView, date, direction))}
     >
       <TimeGrid
-        days={days}
+        days={daysBetween(dataRange.from, dataRange.to)}
+        pad={pad}
         items={items}
         timeZone={timeZone}
         today={today}

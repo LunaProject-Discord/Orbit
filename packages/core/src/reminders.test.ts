@@ -8,6 +8,7 @@ import {
   clampReminderMinutes,
   deviceCoversReminder,
   isBirthdaysCalendar,
+  isHolidaysCalendar,
   isReminderLate,
   type PlannedReminder,
   type PlanRemindersInput,
@@ -535,6 +536,33 @@ describe("calendarNotifies", () => {
     expect(isBirthdaysCalendar({ source: "google", providerState: {} })).toBe(
       false,
     );
+  });
+
+  it("アカウントの祝日のカレンダーも、既定はオフ", () => {
+    const google = {
+      source: "google",
+      remoteId: "ja.japanese#holiday@group.v.calendar.google.com",
+      name: "日本の祝日",
+    };
+    expect(isHolidaysCalendar(google)).toBe(true);
+    expect(calendarNotifies({ ...google, notify: null })).toBe(false);
+    expect(
+      isHolidaysCalendar({
+        source: "microsoft",
+        remoteId: "AAMk",
+        name: "日本 の休日",
+      }),
+    ).toBe(true);
+    expect(
+      isHolidaysCalendar({
+        source: "google",
+        remoteId: "aoi@example.com",
+        name: "祝日メモ",
+      }),
+    ).toBe(false);
+    expect(
+      calendarNotifies({ source: "microsoft", notify: null, holidays: true }),
+    ).toBe(false);
   });
 
   it("通知に関わる値が変わったときだけ指紋が変わる", () => {

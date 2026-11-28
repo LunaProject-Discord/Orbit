@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Account } from "@/lib/api";
 import type { Calendar } from "@/lib/calendar/api";
-import {
-  birthdayMembers,
-  dedupeBirthdays,
-  MERGED_BIRTHDAYS_ID,
-  mergeBirthdays,
-} from "@/lib/calendar/birthdays";
 import { groupCalendars } from "@/lib/calendar/groups";
+import {
+  dedupeMerged,
+  MERGED_BIRTHDAYS_ID,
+  MERGED_HOLIDAYS_ID,
+  mergeCalendars,
+  mergedMembers,
+} from "@/lib/calendar/merged-calendars";
 
 function calendar(id: string, patch: Partial<Calendar> = {}): Calendar {
   return {
@@ -32,6 +33,40 @@ const account = {
   calendarEnabled: true,
   calendarError: null,
 } as Account;
+
+describe("祝日のカレンダーをまとめる", () => {
+  it("Orbit の祝日を先にし、Google・Outlook の祝日と 1 つの「祝日」にする", () => {
+    const google = calendar("g-holidays", {
+      name: "日本の祝日",
+      holidays: true,
+    });
+    const outlook = calendar("ms-holidays", {
+      accountId: "a2",
+      source: "microsoft",
+      name: "日本 の休日",
+      holidays: true,
+      visible: false,
+    });
+    const orbit = calendar("orbit-holidays", {
+      accountId: null,
+      source: "holidays",
+      name: "日本の祝日",
+    });
+    const groups = groupCalendars([google, outlook, orbit], [account]);
+    expect(groups.map((group) => group.key)).toEqual(["other"]);
+    const [merged] = groups[0]?.calendars ?? [];
+    expect([merged?.id, merged?.name, merged?.source]).toEqual([
+      MERGED_HOLIDAYS_ID,
+      "祝日",
+      "holidays",
+    ]);
+    expect(mergedMembers(merged as Calendar).map((c) => c.id)).toEqual([
+      "orbit-holidays",
+      "g-holidays",
+      "ms-holidays",
+    ]);
+  });
+});
 
 describe("誕生日のカレンダーをまとめる", () => {
   const google = calendar("g-birthdays", {
@@ -60,7 +95,7 @@ describe("誕生日のカレンダーをまとめる", () => {
       [MERGED_BIRTHDAYS_ID, "誕生日"],
     ]);
     const merged = other[0] as Calendar;
-    expect(birthdayMembers(merged).map((c) => c.id)).toEqual([
+    expect(mergedMembers(merged).map((c) => c.id)).toEqual([
       "g-birthdays",
       "ms-birthdays",
     ]);
@@ -71,23 +106,25 @@ describe("誕生日のカレンダーをまとめる", () => {
   });
 
   it("誕生日のカレンダーが無ければまとめない", () => {
-    expect(mergeBirthdays([work])).toBeNull();
-    expect(birthdayMembers(work)).toEqual([work]);
+    expect(mergeCalendars([work])).toEqual([]);
+    expect(mergedMembers(work)).toEqual([work]);
   });
 
   it("同じ日に同じ名前の誕生日は 1 つにする (ほかの予定はそのまま)", () => {
     const items = [
-      { birthday: true, title: "田中 太郎の誕生日", day: "2026-12-01" },
-      { birthday: true, title: "田中太郎の誕生日", day: "2026-12-01" },
-      { birthday: true, title: "田中太郎の誕生日", day: "2027-12-01" },
-      { birthday: false, title: "会議", day: "2026-12-01" },
-      { birthday: false, title: "会議", day: "2026-12-01" },
-    ];
-    expect(dedupeBirthdays(items, (item) => item)).toEqual([
+      { kind: "birthdays", title: "田中 太郎の誕生日", day: "2026-12-01" },
+      { kind: "birthdays", title: "田中太郎の誕生日", day: "2026-12-01" },
+      { kind: "birthdays", title: "田中太郎の誕生日", day: "2027-12-01" },
+      { kind: "holidays", title: "田中太郎の誕生日", day: "2026-12-01" },
+      { kind: null, title: "会議", day: "2026-12-01" },
+      { kind: null, title: "会議", day: "2026-12-01" },
+    ] as const;
+    expect(dedupeMerged(items, (item) => item)).toEqual([
       items[0],
       items[2],
       items[3],
       items[4],
+      items[5],
     ]);
   });
 });

@@ -257,15 +257,39 @@ export function isBirthdaysCalendar(calendar: {
   );
 }
 
+/** Google の祝日のカレンダー (「日本の祝日」など) の ID。 */
+const GOOGLE_HOLIDAYS_ID = /#holiday@group\.v\.calendar\.google\.com$/;
+/**
+ * Outlook の祝日のカレンダーの名前。Graph のカレンダーには種類の項目が無いので名前で見分ける
+ * (確認済み: 「日本 の休日」。英語の表示では "Holidays in Japan" などの推測)。
+ */
+const MICROSOFT_HOLIDAY_NAMES = /(祝日|休日|holidays?)/i;
+
+/**
+ * 祝日のカレンダーか。Orbit の祝日 (source holidays) と、サービスのアカウントの祝日の
+ * カレンダー (Google の …#holiday@group.v.calendar.google.com、Outlook の「日本 の休日」など)。
+ */
+export function isHolidaysCalendar(calendar: {
+  source: string;
+  remoteId?: string | null;
+  name?: string | null;
+}): boolean {
+  if (calendar.source === "holidays") return true;
+  if (calendar.source === "google") {
+    return GOOGLE_HOLIDAYS_ID.test(calendar.remoteId ?? "");
+  }
+  if (calendar.source === "microsoft") {
+    return MICROSOFT_HOLIDAY_NAMES.test(calendar.name ?? "");
+  }
+  return false;
+}
+
 /**
  * カレンダーの種類ごとの、通知の既定 (calendars.notify が null のときの値)。
- * アカウントの誕生日のカレンダーも、誕生日としてオフにする。
+ * アカウントの誕生日・祝日のカレンダーも、誕生日・祝日としてオフにする (quiet)。
  */
-export function calendarNotifyDefault(
-  source: string,
-  birthdays = false,
-): boolean {
-  return !birthdays && !QUIET_SOURCES.has(source);
+export function calendarNotifyDefault(source: string, quiet = false): boolean {
+  return !quiet && !QUIET_SOURCES.has(source);
 }
 
 /** カレンダーの通知が効くか。calendars.notify が null なら種類ごとの既定。 */
@@ -273,15 +297,31 @@ export function calendarNotifies(calendar: {
   source: string;
   notify: boolean | null | undefined;
   providerState?: unknown;
+  remoteId?: string | null;
+  name?: string | null;
   /** 端末の控えのように providerState を持たないときの、誕生日のカレンダーか。 */
   birthdays?: boolean;
+  /** 同じく、祝日のカレンダーか。 */
+  holidays?: boolean;
 }): boolean {
   return typeof calendar.notify === "boolean"
     ? calendar.notify
-    : calendarNotifyDefault(
-        calendar.source,
-        calendar.birthdays ?? isBirthdaysCalendar(calendar),
-      );
+    : calendarNotifyDefault(calendar.source, calendarIsQuiet(calendar));
+}
+
+/** 通知の既定をオフにする、誕生日・祝日のカレンダーか。 */
+export function calendarIsQuiet(calendar: {
+  source: string;
+  providerState?: unknown;
+  remoteId?: string | null;
+  name?: string | null;
+  birthdays?: boolean;
+  holidays?: boolean;
+}): boolean {
+  return (
+    (calendar.birthdays ?? isBirthdaysCalendar(calendar)) ||
+    (calendar.holidays ?? isHolidaysCalendar(calendar))
+  );
 }
 
 /**
