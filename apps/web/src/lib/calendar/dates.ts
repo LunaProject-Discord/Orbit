@@ -127,24 +127,34 @@ function toDate(date: Temporal.PlainDate): Date {
   return new Date(Date.UTC(date.year, date.month - 1, date.day, 12));
 }
 
-/** 上の帯に出す見出し。 */
+/** 上の帯に出す見出し。today を渡すと、一覧の期間は今年以外の日にだけ年を付ける。 */
 export function viewTitle(
   view: CalendarView,
   date: Temporal.PlainDate,
+  today?: Temporal.PlainDate,
 ): string {
   if (view === "day") return dayTitle.format(toDate(date));
   if (view === "agenda") {
-    const { to } = viewRange(view, date);
-    return `${formatMonthDay(date)}〜${formatMonthDay(to.subtract({ days: 1 }))}`;
+    const last = viewRange(view, date).to.subtract({ days: 1 });
+    const label = (day: Temporal.PlainDate) =>
+      today && day.year !== today.year
+        ? `${day.year}年${formatMonthDay(day)}`
+        : formatMonthDay(day);
+    return `${label(date)}〜${label(last)}`;
   }
   const target =
     view === "month" ? date.with({ day: 1 }) : viewRange(view, date).from;
   return monthTitle.format(toDate(target));
 }
 
-/** 狭い画面の見出し (「11月」など)。 */
-export function shortMonthTitle(date: Temporal.PlainDate): string {
-  return `${date.month}月`;
+/** 狭い画面の見出し (「11月」など)。今年以外なら年も付ける (「2027年1月」)。 */
+export function shortMonthTitle(
+  date: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+): string {
+  return date.year === today.year
+    ? `${date.month}月`
+    : `${date.year}年${date.month}月`;
 }
 
 export function formatMonthDay(date: Temporal.PlainDate): string {
