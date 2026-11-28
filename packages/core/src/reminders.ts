@@ -239,19 +239,49 @@ export function negativeReminders<T extends { minutes: number }>(
 /** 通知を既定でオフにするカレンダーの種類 (購読・祝日・誕生日)。 */
 const QUIET_SOURCES = new Set(["ics", "holidays", "birthdays"]);
 
-/** カレンダーの種類ごとの、通知の既定 (calendars.notify が null のときの値)。 */
-export function calendarNotifyDefault(source: string): boolean {
-  return !QUIET_SOURCES.has(source);
+/**
+ * 誕生日のカレンダーか。Orbit がまとめるもの (source birthdays) と、サービスのアカウントの
+ * 誕生日のカレンダー (Google の orbit:birthdays、Outlook の Birthdays。同期で
+ * providerState.kind に "birthdays" を残す) の両方。
+ */
+export function isBirthdaysCalendar(calendar: {
+  source: string;
+  providerState?: unknown;
+}): boolean {
+  if (calendar.source === "birthdays") return true;
+  const state = calendar.providerState;
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as { kind?: unknown }).kind === "birthdays"
+  );
+}
+
+/**
+ * カレンダーの種類ごとの、通知の既定 (calendars.notify が null のときの値)。
+ * アカウントの誕生日のカレンダーも、誕生日としてオフにする。
+ */
+export function calendarNotifyDefault(
+  source: string,
+  birthdays = false,
+): boolean {
+  return !birthdays && !QUIET_SOURCES.has(source);
 }
 
 /** カレンダーの通知が効くか。calendars.notify が null なら種類ごとの既定。 */
 export function calendarNotifies(calendar: {
   source: string;
   notify: boolean | null | undefined;
+  providerState?: unknown;
+  /** 端末の控えのように providerState を持たないときの、誕生日のカレンダーか。 */
+  birthdays?: boolean;
 }): boolean {
   return typeof calendar.notify === "boolean"
     ? calendar.notify
-    : calendarNotifyDefault(calendar.source);
+    : calendarNotifyDefault(
+        calendar.source,
+        calendar.birthdays ?? isBirthdaysCalendar(calendar),
+      );
 }
 
 /**

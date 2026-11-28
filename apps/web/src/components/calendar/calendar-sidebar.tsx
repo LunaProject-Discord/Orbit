@@ -45,6 +45,7 @@ import {
   calendarNotifySupported,
   type Reminder,
 } from "@/lib/calendar/api";
+import { birthdayMembers } from "@/lib/calendar/birthdays";
 import type { CalendarGroup } from "@/lib/calendar/groups";
 import { imipConfigurable } from "@/lib/calendar/imip";
 import {
@@ -557,8 +558,15 @@ function useCalendarNotifyState(
     toggle: (calendar: Calendar, on: boolean) => {
       // 押してすぐ画面に反映し、保存できなければ元に戻す。
       withPending(calendar.id, { notify: on });
-      saveCalendarNotify(calendar, { notify: on })
-        .then(remember)
+      // まとめた「誕生日」は、中身のカレンダーをすべて同じ設定にする。
+      Promise.all(
+        birthdayMembers(calendar).map((member) =>
+          saveCalendarNotify(member, { notify: on }),
+        ),
+      )
+        .then((list) => {
+          for (const saved of list) remember(saved);
+        })
         .catch((error) =>
           showNotice(
             error instanceof CalendarNotifyUnsupportedError

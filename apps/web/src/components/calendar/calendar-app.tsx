@@ -39,7 +39,11 @@ import {
 } from "@/components/calendar/scope-dialog";
 import { SearchResults } from "@/components/calendar/search-results";
 import { TimeGrid } from "@/components/calendar/time-grid";
-import type { DisplayItem, SelectHandler } from "@/components/calendar/types";
+import {
+  type DisplayItem,
+  itemTitle,
+  type SelectHandler,
+} from "@/components/calendar/types";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { NOTICE_MS, showNotice } from "@/components/mail/toasts";
 import { SearchField } from "@/components/search-field";
@@ -69,6 +73,12 @@ import {
   subscribeCalendar,
   updateCalendar,
 } from "@/lib/calendar/api";
+import {
+  birthdayMembers,
+  dedupeBirthdays,
+  isBirthdays,
+  mergeBirthdays,
+} from "@/lib/calendar/birthdays";
 import {
   calendarSyncStatus,
   conflictActionLabel,
@@ -455,10 +465,20 @@ export function CalendarApp({ user }: { user: User }) {
     }
     return map;
   }, [calendars]);
+  // 誕生日のカレンダーは 1 つの「誕生日」にまとめて出す (色もまとめた先の 1 色)。
+  const mergedBirthdays = useMemo(
+    () => mergeBirthdays(calendars ?? []),
+    [calendars],
+  );
   const colorOf = useCallback(
-    (calendar: Calendar) =>
-      calendarColor(calendar, calendarIndex.get(calendar.id)?.index ?? 0),
-    [calendarIndex],
+    (calendar: Calendar) => {
+      const target =
+        mergedBirthdays && isBirthdays(calendar)
+          ? (birthdayMembers(mergedBirthdays)[0] ?? calendar)
+          : calendar;
+      return calendarColor(target, calendarIndex.get(target.id)?.index ?? 0);
+    },
+    [calendarIndex, mergedBirthdays],
   );
   const groups = useMemo(
     () => groupCalendars(calendars ?? [], accounts),
@@ -488,7 +508,7 @@ export function CalendarApp({ user }: { user: User }) {
         key: `${occurrence.eventId}:${occurrence.recurrenceId ?? ""}`,
         local,
         event,
-        color: calendarColor(entry?.calendar, entry?.index ?? 0),
+        color: entry ? colorOf(entry.calendar) : calendarColor(undefined, 0),
         pending: event.attendees.some(
           (attendee) => attendee.self && attendee.status === "needs_action",
         ),
@@ -501,8 +521,16 @@ export function CalendarApp({ user }: { user: User }) {
         readOnly: entry?.calendar.readOnly ?? true,
       });
     }
-    return result;
-  }, [data, eventsById, calendarIndex, timeZone]);
+    // 複数のサービスにある同じ人の誕生日は 1 つにする。
+    return dedupeBirthdays(result, (item) => {
+      const calendar = calendarIndex.get(item.event.calendarId)?.calendar;
+      return {
+        birthday: calendar ? isBirthdays(calendar) : false,
+        title: itemTitle(item),
+        day: item.local.firstDay.toString(),
+      };
+    });
+  }, [data, eventsById, calendarIndex, timeZone, colorOf]);
 
   // 移った日の回が表示に出たら、詳細を開く。
   useEffect(() => {
@@ -790,7 +818,10 @@ export function CalendarApp({ user }: { user: User }) {
 
   const toggleCalendar = (calendar: Calendar) => {
     try {
-      client?.updateCalendar(calendar.id, { visible: !calendar.visible });
+      // まとめた「誕生日」は、中身のカレンダーをすべて同じ表示にする。
+      for (const member of birthdayMembers(calendar)) {
+        client?.updateCalendar(member.id, { visible: !calendar.visible });
+      }
     } catch {
       showNotice("表示を切り替えられませんでした。");
     }

@@ -174,6 +174,7 @@ export function calendarNotifyOf(calendar: Calendar): boolean {
   return calendarNotifies({
     source: calendar.source,
     notify: typeof notify === "boolean" ? notify : null,
+    birthdays: calendar.birthdays === true,
   });
 }
 
