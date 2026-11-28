@@ -57,6 +57,8 @@ describe("サイドバーのカレンダーごとの通知", () => {
           onSelectDate={() => {}}
           onCreateEvent={() => {}}
           onToggleCalendar={() => {}}
+          onShowOnly={() => {}}
+          onSetVisible={() => {}}
           onAddCalendar={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
@@ -186,6 +188,8 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
           onSelectDate={() => {}}
           onCreateEvent={() => {}}
           onToggleCalendar={() => {}}
+          onShowOnly={() => {}}
+          onSetVisible={() => {}}
           onAddCalendar={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
@@ -235,6 +239,8 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
         onSelectDate={() => {}}
         onCreateEvent={() => {}}
         onToggleCalendar={() => {}}
+        onShowOnly={() => {}}
+        onSetVisible={() => {}}
         onAddCalendar={() => {}}
         onRefreshCalendar={() => {}}
         onRemoveCalendar={() => {}}

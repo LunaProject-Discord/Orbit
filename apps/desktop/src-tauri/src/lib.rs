@@ -10,6 +10,7 @@ mod reminder_xml;
 mod reminders;
 mod settings;
 mod system_menu;
+mod taskbar;
 mod title_bar;
 #[cfg(windows)]
 mod toast;
@@ -344,6 +345,8 @@ fn create_window(
         })
         .build()?;
     browser::disable_browser_keys(&window);
+    // Windows のタスクバーで、アプリごとに別のボタン (そのアプリのアイコン) にする。
+    taskbar::assign(app, &window, product);
     Ok(window)
 }
 

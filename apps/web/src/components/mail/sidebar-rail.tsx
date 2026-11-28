@@ -20,6 +20,7 @@ import {
   type FlyoutSelection,
   useFlyoutCollapsed,
 } from "@/components/mail/rail-flyout";
+import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { BuiltinMark, UnifiedMark } from "@/components/mail/unified-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +50,7 @@ import {
   PEEK_OPEN_DELAY,
   SIDEBAR_FOLD_KEY_LABEL,
 } from "@/lib/sidebar-fold";
+import type { SyncStatus } from "@/lib/sync-status";
 import { builtinLabel, builtinStyle, type SidebarEntry } from "@/lib/unified";
 
 /**
@@ -106,6 +108,8 @@ type RailProps = {
   onSelectUnified: (id: string) => void;
   onCompose: ComposeHandler | null;
   onToggleFold: () => void;
+  /** 同期の状況。設定の上に印だけを出す。 */
+  syncStatus?: SyncStatus;
   /** サイドバーが上に重なっている間は true。隠れている帯を操作や読み上げの対象から外す。 */
   inert: boolean;
   className?: string;
@@ -151,6 +155,7 @@ export function SidebarRail({
   onSelectUnified,
   onCompose,
   onToggleFold,
+  syncStatus,
   inert,
   className,
 }: RailProps) {
@@ -436,7 +441,15 @@ export function SidebarRail({
           );
         })}
       </nav>
-      <div className="shrink-0 py-2">
+      <div className="flex shrink-0 flex-col items-center py-2">
+        {syncStatus && (
+          // サイドバーの下の「同期済み」などと同じ。帯では印だけを出す。
+          <SyncIndicator
+            status={syncStatus}
+            iconOnly
+            className="h-8 justify-center"
+          />
+        )}
         <RailItem
           label="設定"
           selected={special === "settings"}

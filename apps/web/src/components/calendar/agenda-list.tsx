@@ -112,6 +112,7 @@ export function AgendaList({
         return (
           <div
             key={day.toString()}
+            data-calendar-day={day.toString()}
             className={cn(
               "flex border-b py-3",
               compact ? "flex-col gap-1 px-4" : "gap-6",
@@ -143,6 +144,7 @@ export function AgendaList({
                 <button
                   key={item.key}
                   type="button"
+                  data-calendar-item={item.key}
                   onClick={(event) => onSelect(item, event.currentTarget)}
                   className={cn(
                     "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm hover:bg-muted",

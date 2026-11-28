@@ -456,6 +456,119 @@ html[data-motion="off"] *::after {
 }
 
 /*
+ * 画面の切り替えの動き (View Transitions API、lib/view-transition.ts)。動かすのは名前を付けた部分だけで、
+ * ほかはそのまま (ページ全体の root は動かさない)。種類は html の data-transition。
+ * - calendar-body: 予定の表示。次・前へは横にずらし、表示の種類を変えたときは少し縮めて入れ替える。
+ * - app-sidebar / app-main: サイドバーの開閉。サイドバーは横から出入りし、右側は広がる・縮む。
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(*) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes orbit-vt-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+@keyframes orbit-vt-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+@keyframes orbit-vt-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+@keyframes orbit-vt-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+@keyframes orbit-vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes orbit-vt-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes orbit-vt-sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes orbit-vt-sidebar-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+html[data-transition="next"]::view-transition-old(calendar-body) {
+  animation: orbit-vt-out-left 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+html[data-transition="next"]::view-transition-new(calendar-body) {
+  animation: orbit-vt-in-right 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+html[data-transition="prev"]::view-transition-old(calendar-body) {
+  animation: orbit-vt-out-right 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+html[data-transition="prev"]::view-transition-new(calendar-body) {
+  animation: orbit-vt-in-left 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+html[data-transition="swap"]::view-transition-old(calendar-body) {
+  animation: orbit-vt-fade-out 120ms ease-out both;
+}
+html[data-transition="swap"]::view-transition-new(calendar-body) {
+  animation: orbit-vt-zoom-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+/* サイドバーの開閉では、予定の表示は右側の一部として一緒に動かす (別に入れ替えない)。 */
+html[data-transition="sidebar"] .\[view-transition-name\:calendar-body\] {
+  view-transition-name: none;
+}
+/* サイドバーだけが出入りするとき (Calendar) は横から。帯と入れ替わるとき (Mail) は形を変えながら重ねる。 */
+::view-transition-new(app-sidebar):only-child {
+  animation: orbit-vt-sidebar-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+::view-transition-old(app-sidebar):only-child {
+  animation: orbit-vt-sidebar-out 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+::view-transition-group(app-sidebar) {
+  overflow: clip;
+}
+/* サイドバーの開閉以外 (前後の移動など) では、サイドバーは入れ替えの動きを付けずにすぐ変える。 */
+html:not([data-transition="sidebar"])::view-transition-old(app-sidebar) {
+  display: none;
+}
+html:not([data-transition="sidebar"])::view-transition-new(app-sidebar) {
+  animation: none;
+}
+/* 右側は、新しい形の絵を左上に固定したまま、枠の大きさだけを変える (中身は伸び縮みさせない)。 */
+::view-transition-old(app-main) {
+  display: none;
+}
+::view-transition-new(app-main) {
+  animation: none;
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+}
+::view-transition-group(app-main) {
+  overflow: clip;
+}
+
+/*
  * スマホ幅では、メニュー・ピッカー・選択肢・一部のダイアログを、画面の下から出るシートにする。
  * どのシートも data-menu-sheet を付け、見た目 (角丸、つまみ、余白、影、高さ、動き、見出し、
  * 項目の行) はここだけで決める。位置の指定は部品側 (menu-sheet.tsx) が行う。

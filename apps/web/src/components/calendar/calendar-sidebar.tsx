@@ -8,9 +8,13 @@ import {
   CalendarDaysIcon,
   CalendarIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   CircleAlertIcon,
   EllipsisIcon,
+  EyeIcon,
+  EyeOffIcon,
   MenuIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -29,6 +33,14 @@ import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { showNotice } from "@/components/mail/toasts";
 import { SidebarAddButton } from "@/components/sidebar-add-button";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -53,11 +65,30 @@ import {
   overlayCalendar,
   saveCalendarNotify,
 } from "@/lib/calendar/notification-settings";
-import { useCollapsedIds } from "@/lib/collapsed-ids";
+import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
 import type { SyncStatus } from "@/lib/sync-status";
 
 /** オフライン中に押せないボタンに添える説明。 */
 const NEEDS_CONNECTION = "接続していないときは使えません";
+
+/** カレンダーのメニューの部品 (「…」のメニューと右クリックのメニューで同じ項目を出すため)。 */
+type MenuParts = {
+  Item: typeof DropdownMenuItem | typeof ContextMenuItem;
+  CheckboxItem:
+    | typeof DropdownMenuCheckboxItem
+    | typeof ContextMenuCheckboxItem;
+  Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator;
+};
+const DROPDOWN_PARTS: MenuParts = {
+  Item: DropdownMenuItem,
+  CheckboxItem: DropdownMenuCheckboxItem,
+  Separator: DropdownMenuSeparator,
+};
+const CONTEXT_PARTS: MenuParts = {
+  Item: ContextMenuItem,
+  CheckboxItem: ContextMenuCheckboxItem,
+  Separator: ContextMenuSeparator,
+};
 
 export function CalendarSidebar({
   user,
@@ -73,6 +104,8 @@ export function CalendarSidebar({
   onSelectDate,
   onCreateEvent,
   onToggleCalendar,
+  onShowOnly,
+  onSetVisible,
   onAddCalendar,
   onRefreshCalendar,
   onRemoveCalendar,
@@ -100,6 +133,10 @@ export function CalendarSidebar({
   onSelectDate: (date: Temporal.PlainDate) => void;
   onCreateEvent: () => void;
   onToggleCalendar: (calendar: Calendar) => void;
+  /** そのカレンダーだけを表示し、ほかを隠す。 */
+  onShowOnly: (calendar: Calendar) => void;
+  /** まとまり (アカウント) のカレンダーをまとめて表示する / 隠す。 */
+  onSetVisible: (calendars: readonly Calendar[], visible: boolean) => void;
   onAddCalendar: () => void;
   /** 購読を今すぐ取得し直す。 */
   onRefreshCalendar: (calendar: Calendar) => void;
@@ -120,9 +157,11 @@ export function CalendarSidebar({
 }) {
   const notify = useCalendarNotifyState(onCalendarUpdated);
   // 折りたたんだアカウント (まとまり) は、メールと同じく端末ごとに覚えておく。
-  const { collapsed: folded, toggle: toggleGroup } = useCollapsedIds(
-    "calendar.sidebar-collapsed",
-  );
+  const {
+    collapsed: folded,
+    toggle: toggleGroup,
+    opened: openedGroup,
+  } = useCollapsedIds("calendar.sidebar-collapsed");
   return (
     <div className="relative flex h-full flex-col bg-sidebar text-sidebar-foreground">
       {/* 余白と並びはメールのサイドバー (account-sidebar.tsx) と同じにする。 */}
@@ -208,29 +247,59 @@ export function CalendarSidebar({
             );
             return (
               <div key={group.key} className="relative mt-2 first:mt-0">
-                <div className="flex items-start">
-                  <GroupToggle
-                    open={!isFolded}
-                    label={`${group.name} のカレンダー`}
-                    onClick={foldable ? toggle : null}
+                <ContextMenu>
+                  <ContextMenuTrigger
+                    render={<div className="flex items-start" />}
                   >
-                    {mark}
-                  </GroupToggle>
-                  {foldable ? (
-                    <button
-                      type="button"
-                      aria-expanded={!isFolded}
-                      onClick={toggle}
-                      className={cn(GROUP_LABEL, GROUP_LABEL_ACTIVE)}
+                    <GroupToggle
+                      open={!isFolded}
+                      label={`${group.name} のカレンダー`}
+                      onClick={foldable ? toggle : null}
                     >
-                      {label}
-                    </button>
-                  ) : (
-                    <div className={GROUP_LABEL}>{label}</div>
+                      {mark}
+                    </GroupToggle>
+                    {foldable ? (
+                      <button
+                        type="button"
+                        aria-expanded={!isFolded}
+                        onClick={toggle}
+                        className={cn(GROUP_LABEL, GROUP_LABEL_ACTIVE)}
+                      >
+                        {label}
+                      </button>
+                    ) : (
+                      <div className={GROUP_LABEL}>{label}</div>
+                    )}
+                  </ContextMenuTrigger>
+                  {foldable && (
+                    <ContextMenuContent className="w-56">
+                      <ContextMenuItem
+                        onClick={() => onSetVisible(group.calendars, true)}
+                      >
+                        <EyeIcon />
+                        すべて表示
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        onClick={() => onSetVisible(group.calendars, false)}
+                      >
+                        <EyeOffIcon />
+                        すべて非表示
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onClick={toggle}>
+                        {isFolded ? <ChevronDownIcon /> : <ChevronUpIcon />}
+                        {isFolded ? "開く" : "折りたたむ"}
+                      </ContextMenuItem>
+                    </ContextMenuContent>
                   )}
-                </div>
+                </ContextMenu>
                 {!isFolded && foldable && (
-                  <div className="flex flex-col gap-0.5">
+                  <div
+                    className={cn(
+                      "flex flex-col gap-0.5",
+                      openedGroup === group.key && EXPAND_ANIMATION,
+                    )}
+                  >
                     {group.calendars.map((listed) => {
                       const calendar = notify.view(listed);
                       const color = colorOf(calendar);
@@ -248,157 +317,163 @@ export function CalendarSidebar({
                       const muted =
                         calendar.notify === false &&
                         calendar.notifyDefault !== false;
+                      // 「…」のメニューと右クリック (長押し) のメニューで同じ項目を出す。
+                      const menuItems = (M: MenuParts) => (
+                        <>
+                          {notifySetting && (
+                            <M.CheckboxItem
+                              checked={calendar.notify === true}
+                              disabled={!online}
+                              title={online ? undefined : NEEDS_CONNECTION}
+                              onCheckedChange={(checked) =>
+                                notify.toggle(calendar, checked)
+                              }
+                            >
+                              <BellIcon />
+                              通知
+                            </M.CheckboxItem>
+                          )}
+                          {reminderSetting && (
+                            <M.Item
+                              disabled={!online}
+                              title={online ? undefined : NEEDS_CONNECTION}
+                              onClick={() => notify.openDefaults(calendar)}
+                            >
+                              <BellRingIcon />
+                              既定の通知…
+                            </M.Item>
+                          )}
+                          {notifySetting &&
+                            (subscription || senderSetting || removable) && (
+                              <M.Separator />
+                            )}
+                          {subscription && (
+                            <M.Item
+                              disabled={!online}
+                              title={online ? undefined : NEEDS_CONNECTION}
+                              onClick={() => onRefreshCalendar(calendar)}
+                            >
+                              <RefreshCwIcon />
+                              今すぐ更新
+                            </M.Item>
+                          )}
+                          {senderSetting && (
+                            <M.Item
+                              disabled={!online}
+                              title={online ? undefined : NEEDS_CONNECTION}
+                              onClick={() => onChooseSender?.(calendar)}
+                            >
+                              <SendIcon />
+                              招待メールの送信元
+                            </M.Item>
+                          )}
+                          {removable && (
+                            <M.Item
+                              variant="destructive"
+                              disabled={!online}
+                              title={online ? undefined : NEEDS_CONNECTION}
+                              onClick={() => onRemoveCalendar(calendar)}
+                            >
+                              <Trash2Icon />
+                              {subscription ? "購読をやめる" : "削除"}
+                            </M.Item>
+                          )}
+                        </>
+                      );
                       return (
                         // 字下げはメールのアカウントの中のフォルダと同じ (色の四角は x40、名前は x64)。
-                        <div
-                          key={calendar.id}
-                          className="flex items-center pl-1.5"
-                        >
-                          <span
-                            className="size-5 shrink-0"
-                            aria-hidden="true"
-                          />
-                          <div className="group/calendar relative flex min-w-0 flex-1 items-center rounded-md transition-colors hover:bg-sidebar-accent has-[[aria-expanded=true]]:bg-sidebar-accent">
-                            {/* biome-ignore lint/a11y/useSemanticElements: 色付きの四角を出すため、ボタンにチェックボックスの役割を持たせる */}
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={calendar.visible}
-                              onClick={() => onToggleCalendar(calendar)}
-                              className={cn(
-                                "flex min-w-0 flex-1 touch-manipulation select-none items-center gap-2 rounded-md py-1.5 pr-2 pl-1.5 text-left text-sm pointer-coarse:min-h-11 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                                menu && "pr-9 pointer-coarse:pr-11",
-                              )}
-                            >
-                              <span
-                                className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border-2"
-                                style={{
-                                  borderColor: color,
-                                  background: calendar.visible
-                                    ? color
-                                    : "transparent",
-                                }}
+                        <ContextMenu key={calendar.id}>
+                          <ContextMenuTrigger
+                            render={
+                              <div className="flex items-center pl-1.5" />
+                            }
+                          >
+                            <span
+                              className="size-5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <div className="group/calendar relative flex min-w-0 flex-1 items-center rounded-md transition-colors hover:bg-sidebar-accent has-[[aria-expanded=true]]:bg-sidebar-accent">
+                              {/* biome-ignore lint/a11y/useSemanticElements: 色付きの四角を出すため、ボタンにチェックボックスの役割を持たせる */}
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={calendar.visible}
+                                onClick={() => onToggleCalendar(calendar)}
+                                className={cn(
+                                  "flex min-w-0 flex-1 touch-manipulation select-none items-center gap-2 rounded-md py-1.5 pr-2 pl-1.5 text-left text-sm pointer-coarse:min-h-11 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                                  menu && "pr-9 pointer-coarse:pr-11",
+                                )}
                               >
-                                {calendar.visible && (
-                                  <CheckIcon
-                                    className="size-3 text-white"
-                                    strokeWidth={3}
+                                <span
+                                  className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border-2"
+                                  style={{
+                                    borderColor: color,
+                                    background: calendar.visible
+                                      ? color
+                                      : "transparent",
+                                  }}
+                                >
+                                  {calendar.visible && (
+                                    <CheckIcon
+                                      className="size-3 text-white"
+                                      strokeWidth={3}
+                                    />
+                                  )}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "min-w-0 flex-1 truncate",
+                                    !calendar.visible &&
+                                      "text-muted-foreground",
+                                  )}
+                                >
+                                  {calendar.name}
+                                </span>
+                                {muted && (
+                                  <BellOffIcon
+                                    role="img"
+                                    aria-label="通知オフ"
+                                    className="size-3.5 shrink-0 text-muted-foreground"
                                   />
                                 )}
-                              </span>
-                              <span
-                                className={cn(
-                                  "min-w-0 flex-1 truncate",
-                                  !calendar.visible && "text-muted-foreground",
+                                {subscription && calendar.lastError && (
+                                  <CircleAlertIcon
+                                    className="size-4 shrink-0 text-destructive"
+                                    aria-label={calendar.lastError}
+                                  >
+                                    <title>{calendar.lastError}</title>
+                                  </CircleAlertIcon>
                                 )}
-                              >
-                                {calendar.name}
-                              </span>
-                              {muted && (
-                                <BellOffIcon
-                                  role="img"
-                                  aria-label="通知オフ"
-                                  className="size-3.5 shrink-0 text-muted-foreground"
-                                />
+                              </button>
+                              {menu && (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger
+                                    aria-label={`「${calendar.name}」のメニュー`}
+                                    className="absolute right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 group-hover/calendar:opacity-100 aria-expanded:opacity-100 pointer-coarse:size-9 [@media(hover:none)]:opacity-100"
+                                  >
+                                    <EllipsisIcon className="size-4" />
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    align="end"
+                                    className="w-52"
+                                  >
+                                    {menuItems(DROPDOWN_PARTS)}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
                               )}
-                              {subscription && calendar.lastError && (
-                                <CircleAlertIcon
-                                  className="size-4 shrink-0 text-destructive"
-                                  aria-label={calendar.lastError}
-                                >
-                                  <title>{calendar.lastError}</title>
-                                </CircleAlertIcon>
-                              )}
-                            </button>
-                            {menu && (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger
-                                  aria-label={`「${calendar.name}」のメニュー`}
-                                  className="absolute right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 group-hover/calendar:opacity-100 aria-expanded:opacity-100 pointer-coarse:size-9 [@media(hover:none)]:opacity-100"
-                                >
-                                  <EllipsisIcon className="size-4" />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent
-                                  align="end"
-                                  className="w-52"
-                                >
-                                  {notifySetting && (
-                                    <DropdownMenuCheckboxItem
-                                      checked={calendar.notify === true}
-                                      disabled={!online}
-                                      title={
-                                        online ? undefined : NEEDS_CONNECTION
-                                      }
-                                      onCheckedChange={(checked) =>
-                                        notify.toggle(calendar, checked)
-                                      }
-                                    >
-                                      <BellIcon />
-                                      通知
-                                    </DropdownMenuCheckboxItem>
-                                  )}
-                                  {reminderSetting && (
-                                    <DropdownMenuItem
-                                      disabled={!online}
-                                      title={
-                                        online ? undefined : NEEDS_CONNECTION
-                                      }
-                                      onClick={() =>
-                                        notify.openDefaults(calendar)
-                                      }
-                                    >
-                                      <BellRingIcon />
-                                      既定の通知…
-                                    </DropdownMenuItem>
-                                  )}
-                                  {notifySetting &&
-                                    (subscription ||
-                                      senderSetting ||
-                                      removable) && <DropdownMenuSeparator />}
-                                  {subscription && (
-                                    <DropdownMenuItem
-                                      disabled={!online}
-                                      title={
-                                        online ? undefined : NEEDS_CONNECTION
-                                      }
-                                      onClick={() =>
-                                        onRefreshCalendar(calendar)
-                                      }
-                                    >
-                                      <RefreshCwIcon />
-                                      今すぐ更新
-                                    </DropdownMenuItem>
-                                  )}
-                                  {senderSetting && (
-                                    <DropdownMenuItem
-                                      disabled={!online}
-                                      title={
-                                        online ? undefined : NEEDS_CONNECTION
-                                      }
-                                      onClick={() => onChooseSender?.(calendar)}
-                                    >
-                                      <SendIcon />
-                                      招待メールの送信元
-                                    </DropdownMenuItem>
-                                  )}
-                                  {removable && (
-                                    <DropdownMenuItem
-                                      variant="destructive"
-                                      disabled={!online}
-                                      title={
-                                        online ? undefined : NEEDS_CONNECTION
-                                      }
-                                      onClick={() => onRemoveCalendar(calendar)}
-                                    >
-                                      <Trash2Icon />
-                                      {subscription ? "購読をやめる" : "削除"}
-                                    </DropdownMenuItem>
-                                  )}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </div>
-                        </div>
+                            </div>
+                          </ContextMenuTrigger>
+                          <ContextMenuContent className="w-56">
+                            <ContextMenuItem
+                              onClick={() => onShowOnly(calendar)}
+                            >
+                              <EyeIcon />
+                              このカレンダーだけ表示
+                            </ContextMenuItem>
+                            {menu && <ContextMenuSeparator />}
+                            {menuItems(CONTEXT_PARTS)}
+                          </ContextMenuContent>
+                        </ContextMenu>
                       );
                     })}
                   </div>

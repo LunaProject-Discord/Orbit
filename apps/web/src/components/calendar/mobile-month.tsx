@@ -112,6 +112,7 @@ export function MobileMonth({
           <button
             key={key}
             type="button"
+            data-calendar-day={key}
             onClick={() => onSelectDay(day)}
             aria-label={`${day.month}月${day.day}日`}
             className="flex h-12 flex-col items-center gap-1 pt-1"

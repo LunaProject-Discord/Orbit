@@ -137,6 +137,7 @@ function YearMonth({
             <button
               key={key}
               type="button"
+              data-calendar-day={key}
               onClick={() => onSelectDay(day)}
               aria-label={`${day.month}月${day.day}日`}
               aria-current={isToday ? "date" : undefined}

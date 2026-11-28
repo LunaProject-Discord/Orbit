@@ -235,18 +235,15 @@ export function FlyoutAccount({
   onSelect: (accountId: string, mailboxId: string | null) => void;
 }) {
   const name = account.displayName || account.email;
-  const open = tree.length > 0 && !collapsed.has(account.id);
+  // アカウント自体は折りたたまず、いつもフォルダを出す (ポップアップは開いて見るためのもので、
+  // 毎回開き直す手間を省く)。中のフォルダの開閉は、サイドバーと同じく覚えておく。
+  const open = tree.length > 0;
   const problem = problemLabel[account.status];
   const here =
     selection.folderView && selection.selectedAccountId === account.id;
   return (
     <section aria-label={name} className="flex flex-col gap-0.5">
       <div className="flex items-center">
-        <FlyoutToggle
-          open={open}
-          label={`${name} のフォルダ`}
-          onClick={tree.length > 0 ? () => onToggle(account.id) : null}
-        />
         <FlyoutRow
           icon={
             problem ? (

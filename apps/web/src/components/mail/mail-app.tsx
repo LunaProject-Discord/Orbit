@@ -324,6 +324,7 @@ import { adjustUnifiedCounts, overlayUnifiedRows } from "@/lib/unified-match";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useSidebarDrawer } from "@/lib/use-sidebar-drawer";
 import { randomUuid } from "@/lib/uuid";
+import { withTransition } from "@/lib/view-transition";
 import {
   canOpenWindows,
   openWindow,
@@ -601,7 +602,8 @@ const MailView = memo(function MailView({
   }, []);
   const toggleSidebarFolded = () => {
     storeSidebarFolded(!sidebarFolded);
-    setSidebarFolded(!sidebarFolded);
+    // 帯とサイドバーを入れ替える動き (Calendar のサイドバーの開閉と同じ。lib/view-transition.ts)。
+    withTransition("sidebar", () => setSidebarFolded(!sidebarFolded));
   };
   const asideRef = useRef<HTMLElement>(null);
   const sidebarPeek = useSidebarPeek(asideRef, sidebarFolded);
@@ -3797,7 +3799,9 @@ const MailView = memo(function MailView({
     // 高さは画面に固定し、一覧と本文をそれぞれの枠の中でスクロールさせる。
     // body は縦並びの flex なので、ここに flex-1 を付けると高さの指定が効かず、
     // メールの件数に合わせてページ全体が伸びてしまう。
-    <div className="flex h-[calc(100dvh-var(--titlebar-height))] shrink-0 overflow-hidden">
+    // はみ出しは overflow-clip で切る。overflow-hidden だと、拡大して中身が幅に収まらないとき
+    // フォーカスなどで横にずれ、サイドバー (ロゴ) の左側が見切れる。
+    <div className="flex h-[calc(100dvh-var(--titlebar-height))] shrink-0 overflow-clip">
       {/* 閉じている間も置いておく (スワイプで開く途中に、開き具合に合わせて暗くするため)。 */}
       <button
         ref={backdropRef}
@@ -3815,7 +3819,7 @@ const MailView = memo(function MailView({
         ref={asideRef}
         id="mail-sidebar"
         className={cn(
-          "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform md:translate-x-0",
+          "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform md:translate-x-0 md:[view-transition-name:app-sidebar]",
           // 折りたたみ中は細い帯の幅だけを確保し、サイドバーは一覧の上に重ねて出す。
           sidebarFolded
             ? // relative では top がずらす量になるので、タイトルバーの分を 0 に戻す (デスクトップ版で帯が下がっていた)。
@@ -3855,6 +3859,7 @@ const MailView = memo(function MailView({
             onSelectSpecial={handleSelectSidebarView}
             onCompose={canCompose ? handleNewMail : null}
             onToggleFold={toggleSidebarFolded}
+            syncStatus={syncStatus}
             inert={sidebarPeek}
           />
         )}
@@ -3981,7 +3986,7 @@ const MailView = memo(function MailView({
       </aside>
 
       <main
-        className="flex min-h-0 min-w-0 flex-1"
+        className="flex min-h-0 min-w-0 flex-1 [view-transition-name:app-main]"
         // 作成専用のウィンドウでは、作成画面がこの上を覆うので、ここの上部の行はタイトルバーにしない
         // (細いタイトルバーを出す)。
         data-titlebar-off={standaloneCompose ? "" : undefined}

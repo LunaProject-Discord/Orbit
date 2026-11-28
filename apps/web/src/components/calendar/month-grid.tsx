@@ -138,6 +138,7 @@ export function MonthGrid({
                 return (
                   <div
                     key={day.toString()}
+                    data-calendar-day={day.toString()}
                     className={cn(
                       "min-w-0 overflow-hidden border-l p-1 first:border-l-0",
                       (weekday === 0 || weekday === 6 || holiday) &&
@@ -170,6 +171,7 @@ export function MonthGrid({
                         <button
                           key={item.key}
                           type="button"
+                          data-calendar-item={item.key}
                           onClick={(event) =>
                             onSelect(item, event.currentTarget)
                           }
@@ -230,6 +232,7 @@ export function MonthGrid({
                   <button
                     key={bar.id}
                     type="button"
+                    data-calendar-item={bar.item.key}
                     onClick={(event) => onSelect(bar.item, event.currentTarget)}
                     className={cn(
                       "absolute flex items-center gap-0.5 truncate rounded px-1.5 text-left font-medium text-white text-xs",
