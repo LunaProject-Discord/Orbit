@@ -44,6 +44,7 @@ import {
   itemTitle,
   type SelectHandler,
 } from "@/components/calendar/types";
+import { YearView } from "@/components/calendar/year-view";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { NOTICE_MS, showNotice } from "@/components/mail/toasts";
 import { SearchField } from "@/components/search-field";
@@ -154,12 +155,15 @@ const DESKTOP_VIEWS: { value: CalendarView; label: string }[] = [
   { value: "day", label: "日" },
   { value: "week", label: "週" },
   { value: "month", label: "月" },
+  { value: "year", label: "年" },
   { value: "agenda", label: "予定一覧" },
 ];
 const MOBILE_VIEWS: { value: CalendarView; label: string }[] = [
   { value: "day", label: "日" },
   { value: "3day", label: "3 日" },
+  { value: "week", label: "週" },
   { value: "month", label: "月" },
+  { value: "year", label: "年" },
   { value: "agenda", label: "一覧" },
 ];
 
@@ -203,11 +207,10 @@ export function CalendarApp({ user }: { user: User }) {
   const [date, setDate] = useState<Temporal.PlainDate>(
     () => initialRoute.date ?? todayIn(timeZone),
   );
-  // 広い画面では 3 日を週に、狭い画面では週を 3 日にして見せる。
+  // 広い画面には 3 日が無いので、週にして見せる (狭い画面では週も選べる)。
   const shownView: CalendarView = (() => {
     const chosen = view ?? (medium ? "week" : "3day");
     if (medium && chosen === "3day") return "week";
-    if (!medium && chosen === "week") return "3day";
     return chosen;
   })();
 
@@ -370,17 +373,24 @@ export function CalendarApp({ user }: { user: User }) {
       }),
     [agendaKey],
   );
-  /** 予定を読む期間。一覧では、前後に足した分も含める。 */
   /** 日・3 日・週で、前後に描いておく隣の期間の日数 (スワイプ中に途切れずに見せる)。 */
   const pad =
-    shownView === "agenda" || shownView === "month"
+    shownView === "agenda" || shownView === "month" || shownView === "year"
       ? 0
       : range.from.until(range.to).days;
+  /** 予定を読む期間。一覧では前後に足した分も、スワイプできる表示では前後の期間も含める。 */
   const dataRange = useMemo(() => {
     if (shownView === "agenda") {
       return {
         from: range.from.subtract({ days: AGENDA_DAYS * extra.before }),
         to: range.to.add({ days: AGENDA_DAYS * extra.after }),
+      };
+    }
+    if (shownView === "year") {
+      // 前後の年も描いておく (横に払う途中に見せる)。
+      return {
+        from: range.from.subtract({ years: 1 }),
+        to: range.to.add({ years: 1 }),
       };
     }
     if (shownView === "month" && !medium) {
@@ -1196,6 +1206,25 @@ export function CalendarApp({ user }: { user: User }) {
         onSelect={onSelect}
       />
     </AgendaScroller>
+  ) : shownView === "year" ? (
+    // 年も、横に払って前後の年へ移る。
+    <PeriodSwipe
+      axis="x"
+      className="flex-1"
+      resetKey={`year:${date.year}`}
+      onShift={(direction) => goTo(shiftDate("year", date, direction))}
+    >
+      <YearView
+        year={date.with({ month: 1, day: 1 })}
+        today={today}
+        holidays={holidays}
+        busyDays={busyDays}
+        compact={!medium}
+        pad
+        onSelectDay={(day) => goTo(day, "day")}
+        onSelectMonth={(month) => goTo(month, "month")}
+      />
+    </PeriodSwipe>
   ) : (
     // 日・3 日・週は、横に払って前後の期間へ移る。
     <PeriodSwipe
@@ -1403,10 +1432,12 @@ export function CalendarApp({ user }: { user: User }) {
                 <MenuIcon />
               </Button>
               <h1 className="min-w-0 shrink truncate font-semibold text-lg">
-                {shortMonthTitle(
-                  shownView === "month" ? date : range.from,
-                  today,
-                )}
+                {shownView === "year"
+                  ? viewTitle("year", date)
+                  : shortMonthTitle(
+                      shownView === "month" ? date : range.from,
+                      today,
+                    )}
               </h1>
               <div className="min-w-0 flex-1" />
               <SyncIndicator status={syncStatus} short className="shrink-0" />
