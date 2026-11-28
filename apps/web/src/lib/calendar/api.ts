@@ -68,6 +68,11 @@ export type Calendar = {
   notify?: boolean;
   /** 種類ごとの既定 (ics・holidays・birthdays はオフ、ほかはオン)。古いサーバーには無い。 */
   notifyDefault?: boolean;
+  /**
+   * 誕生日のカレンダー (アカウントの誕生日を含む)。画面では 1 つの「誕生日」にまとめる
+   * (lib/calendar/birthdays.ts)。古いサーバーと古い控えには無い。
+   */
+  birthdays?: boolean;
   /** 既定の通知 (defaultReminders) を Orbit で変えられるか。古いサーバーには無い。 */
   defaultRemindersEditable?: boolean;
   updatedAt: string;

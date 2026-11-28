@@ -1,5 +1,6 @@
 import type { Account } from "@/lib/api";
 import type { Calendar } from "@/lib/calendar/api";
+import { isBirthdays, mergeBirthdays } from "@/lib/calendar/birthdays";
 import { sortAccounts } from "@/lib/mailboxes";
 
 /** サイドバーのカレンダーのまとまり (アカウントごと、Orbit 内、購読、その他)。 */
@@ -50,7 +51,11 @@ export function groupCalendars(
   const local: Calendar[] = [];
   const subscribed: Calendar[] = [];
   const other: Calendar[] = [];
+  // 誕生日のカレンダー (アカウントのものを含む) は「その他」の「誕生日」1 つにまとめる。
+  const birthdays = mergeBirthdays(calendars);
+  if (birthdays) other.push(birthdays);
   for (const calendar of calendars) {
+    if (isBirthdays(calendar)) continue;
     if (calendar.accountId) {
       const list = byAccount.get(calendar.accountId) ?? [];
       list.push(calendar);

@@ -7,6 +7,7 @@ import {
   clampReminderCoverUntil,
   clampReminderMinutes,
   deviceCoversReminder,
+  isBirthdaysCalendar,
   isReminderLate,
   type PlannedReminder,
   type PlanRemindersInput,
@@ -511,6 +512,29 @@ describe("calendarNotifies", () => {
     );
     expect(calendarNotifies({ source: "birthdays", notify: true })).toBe(true);
     expect(calendarNotifies({ source: "local", notify: false })).toBe(false);
+  });
+
+  it("アカウントの誕生日のカレンダーも、既定はオフ", () => {
+    expect(
+      calendarNotifies({
+        source: "google",
+        notify: null,
+        providerState: { kind: "birthdays" },
+      }),
+    ).toBe(false);
+    expect(
+      calendarNotifies({ source: "microsoft", notify: null, birthdays: true }),
+    ).toBe(false);
+    expect(
+      calendarNotifies({
+        source: "google",
+        notify: true,
+        providerState: { kind: "birthdays" },
+      }),
+    ).toBe(true);
+    expect(isBirthdaysCalendar({ source: "google", providerState: {} })).toBe(
+      false,
+    );
   });
 
   it("通知に関わる値が変わったときだけ指紋が変わる", () => {
