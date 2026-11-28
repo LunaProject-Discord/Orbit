@@ -4,6 +4,7 @@ import {
   formatTimeRange,
   minutesOnDay,
   shiftDate,
+  shortMonthTitle,
   showsInAllDayRow,
   toLocal,
   viewRange,
@@ -58,7 +59,26 @@ describe("shiftDate", () => {
   });
 });
 
+describe("shortMonthTitle", () => {
+  it("今年以外のときだけ年を付ける", () => {
+    const today = d("2026-11-29");
+    expect(shortMonthTitle(d("2026-12-01"), today)).toBe("12月");
+    expect(shortMonthTitle(d("2027-01-01"), today)).toBe("2027年1月");
+    expect(shortMonthTitle(d("2025-12-31"), today)).toBe("2025年12月");
+  });
+});
+
 describe("viewTitle", () => {
+  it("一覧の期間は、今年以外の日にだけ年を付ける", () => {
+    const today = d("2026-11-29");
+    expect(viewTitle("agenda", d("2026-11-01"), today)).toBe(
+      "11月1日〜11月30日",
+    );
+    expect(viewTitle("agenda", d("2026-12-15"), today)).toBe(
+      "12月15日〜2027年1月13日",
+    );
+  });
+
   it("日本語の見出し", () => {
     expect(viewTitle("week", d("2026-11-27"))).toBe("2026年11月");
     expect(viewTitle("day", d("2026-11-27"))).toBe("2026年11月27日(金)");

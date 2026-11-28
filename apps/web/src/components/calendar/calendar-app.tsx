@@ -1328,7 +1328,7 @@ export function CalendarApp({ user }: { user: User }) {
               <ChevronRightIcon />
             </ToolbarButton>
             <h1 className="ml-1 min-w-0 shrink truncate font-semibold text-lg">
-              {results ? "検索結果" : viewTitle(shownView, date)}
+              {results ? "検索結果" : viewTitle(shownView, date, today)}
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!showSidebar && (
@@ -1403,7 +1403,10 @@ export function CalendarApp({ user }: { user: User }) {
                 <MenuIcon />
               </Button>
               <h1 className="min-w-0 shrink truncate font-semibold text-lg">
-                {shortMonthTitle(shownView === "month" ? date : range.from)}
+                {shortMonthTitle(
+                  shownView === "month" ? date : range.from,
+                  today,
+                )}
               </h1>
               <div className="min-w-0 flex-1" />
               <SyncIndicator status={syncStatus} short className="shrink-0" />

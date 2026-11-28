@@ -5,13 +5,16 @@ import type { Temporal } from "temporal-polyfill";
 
 /** いちばん下からこれ以内まで来たら、後ろの期間を足す (px)。 */
 const NEAR_END_PX = 600;
+/** いちばん上からこれ以内まで来たら、前の期間を足す (px)。 */
+const NEAR_START_PX = 600;
 /** いちばん上でさらに上へ引いた量がこれを超えたら、前の期間を足す (px)。 */
 const PULL_PX = 24;
 
 /**
- * 予定一覧のスクロールする枠。下の端に近づくと後ろの期間を、上の端でさらに上へ
- * スクロールしようとすると前の期間を足し (onExtend)、縦にスクロールし続けられるようにする。
- * 前に足したときは、見ていた位置がずれないようにスクロール位置を直す。
+ * 予定一覧のスクロールする枠。下の端に近づくと後ろの期間を、上の端に近づくと前の期間を
+ * 足し (onExtend)、どちらへも縦にスクロールし続けられるようにする。前に足したときは、
+ * 見ていた位置がずれないようにスクロール位置を合わせる (開いた直後も、上に前の期間を足して
+ * 最初の日の位置から見せる)。
  */
 export function AgendaScroller({
   from,
@@ -38,6 +41,7 @@ export function AgendaScroller({
 
   const nearEnd = (el: HTMLElement) =>
     el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END_PX;
+  const nearStart = (el: HTMLElement) => el.scrollTop < NEAR_START_PX;
 
   const extend = (side: "before" | "after") => {
     const el = ref.current;
@@ -56,10 +60,15 @@ export function AgendaScroller({
     waiting.current = false;
     if (!el) return;
     if (anchor.current !== null) {
-      el.scrollTop = el.scrollHeight - anchor.current;
+      // ブラウザーのスクロールの固定 (overflow-anchor) が効いていれば、位置はもう合っている。
+      // 合っていないときだけ直す (直すと慣性のスクロールが止まる端末がある)。
+      const expected = el.scrollHeight - anchor.current;
+      if (Math.abs(el.scrollTop - expected) > 1) el.scrollTop = expected;
       anchor.current = null;
     }
+    // 端に近ければ、先に足しておく (端で止まってから足すと引っかかって見える)。
     if (nearEnd(el)) extend("after");
+    else if (nearStart(el)) extend("before");
   }, [fromKey, toKey]);
 
   return (
@@ -69,6 +78,7 @@ export function AgendaScroller({
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       onScroll={(event) => {
         if (nearEnd(event.currentTarget)) extend("after");
+        else if (nearStart(event.currentTarget)) extend("before");
       }}
       onWheel={(event) => {
         if (event.deltaY < 0 && event.currentTarget.scrollTop <= 0) {
