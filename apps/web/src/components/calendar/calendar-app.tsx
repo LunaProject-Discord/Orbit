@@ -17,6 +17,7 @@ import {
   type AddCalendarInput,
 } from "@/components/calendar/add-calendar-dialog";
 import { AgendaList } from "@/components/calendar/agenda-list";
+import { AgendaScroller } from "@/components/calendar/agenda-scroller";
 import { CalendarSidebar } from "@/components/calendar/calendar-sidebar";
 import { calendarColor } from "@/components/calendar/colors";
 import {
@@ -30,6 +31,7 @@ import { EventEditor } from "@/components/calendar/event-editor";
 import { ImipSenderDialog } from "@/components/calendar/imip-sender-dialog";
 import { MobileMonth } from "@/components/calendar/mobile-month";
 import { MonthGrid } from "@/components/calendar/month-grid";
+import { PeriodSwipe } from "@/components/calendar/period-swipe";
 import type { RsvpChoice } from "@/components/calendar/rsvp-buttons";
 import {
   type ChangeScope,
@@ -75,6 +77,7 @@ import {
   pendingState,
 } from "@/lib/calendar/conflict-labels";
 import {
+  AGENDA_DAYS,
   type CalendarView,
   daysBetween,
   localTimeZone,
@@ -132,6 +135,9 @@ import {
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useSidebarDrawer } from "@/lib/use-sidebar-drawer";
 import { randomUuid } from "@/lib/uuid";
+
+/** 一覧で前後それぞれに足せる期間の数 (1 回 AGENDA_DAYS 日、合わせて約 1 年)。 */
+const AGENDA_MAX_EXTRA = 12;
 
 const DESKTOP_VIEWS: { value: CalendarView; label: string }[] = [
   { value: "day", label: "日" },
@@ -332,16 +338,48 @@ export function CalendarApp({ user }: { user: User }) {
   }, []);
 
   const range = useMemo(() => viewRange(shownView, date), [shownView, date]);
+  // 一覧で前後に足した期間の数。表示する期間 (date・表示の種類) が変わったら 0 に戻す。
+  const agendaKey = `${shownView}:${date.toString()}`;
+  const [agendaExtra, setAgendaExtra] = useState({
+    key: agendaKey,
+    before: 0,
+    after: 0,
+  });
+  const extra =
+    agendaExtra.key === agendaKey ? agendaExtra : { before: 0, after: 0 };
+  const extendAgenda = useCallback(
+    (side: "before" | "after") =>
+      setAgendaExtra((current) => {
+        const base =
+          current.key === agendaKey
+            ? current
+            : { key: agendaKey, before: 0, after: 0 };
+        if (base[side] >= AGENDA_MAX_EXTRA) return current;
+        return { ...base, [side]: base[side] + 1 };
+      }),
+    [agendaKey],
+  );
+  /** 予定を読む期間。一覧では、前後に足した分も含める。 */
+  const dataRange = useMemo(
+    () =>
+      shownView === "agenda"
+        ? {
+            from: range.from.subtract({ days: AGENDA_DAYS * extra.before }),
+            to: range.to.add({ days: AGENDA_DAYS * extra.after }),
+          }
+        : range,
+    [shownView, range, extra.before, extra.after],
+  );
 
   // 読み書きは端末の控え (CalendarClient) を通す。サーバーとの同期、SSE、
   // 送信待ちは client が受け持つ (ここで SSE を張ると接続が 2 本になる)。
   const rangeQuery = useMemo(
     () => ({
-      from: range.from.toString(),
-      to: range.to.toString(),
+      from: dataRange.from.toString(),
+      to: dataRange.to.toString(),
       timeZone,
     }),
-    [range, timeZone],
+    [dataRange, timeZone],
   );
   const { client, calendars, data, queue, conflicts, storageFailed } =
     useCalendarData(rangeQuery);
@@ -1093,35 +1131,53 @@ export function CalendarApp({ user }: { user: User }) {
         onSelectDay={(day) =>
           day.month === date.month ? setDate(day) : goTo(day)
         }
+        onShiftMonth={(direction) => goTo(shiftDate("month", date, direction))}
       />
     )
   ) : shownView === "agenda" ? (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    // 一覧は縦にスクロールし続けられる (端に近づいたら前後の期間を足す)。
+    <AgendaScroller
+      from={dataRange.from}
+      to={dataRange.to}
+      canExtend={{
+        before: extra.before < AGENDA_MAX_EXTRA,
+        after: extra.after < AGENDA_MAX_EXTRA,
+      }}
+      onExtend={extendAgenda}
+    >
       <AgendaList
         compact={!medium}
         items={items}
-        from={range.from}
-        to={range.to}
+        from={dataRange.from}
+        to={dataRange.to}
         today={today}
         holidays={holidays}
         selectedKey={selectedItem?.key ?? null}
         onSelect={onSelect}
       />
-    </div>
+    </AgendaScroller>
   ) : (
-    <TimeGrid
-      days={days}
-      items={items}
-      timeZone={timeZone}
-      today={today}
-      now={now}
-      holidays={holidays}
-      selectedKey={selectedItem?.key ?? null}
-      compact={!medium}
-      onSelect={onSelect}
-      onCreateAt={(day, minutes) => openCreate(day, minutes)}
-      onSelectDay={(day) => goTo(day, "day")}
-    />
+    // 日・3 日・週は、横に払って前後の期間へ移る。
+    <PeriodSwipe
+      axis="x"
+      className="flex-1"
+      resetKey={`${shownView}:${date.toString()}`}
+      onShift={(direction) => goTo(shiftDate(shownView, date, direction))}
+    >
+      <TimeGrid
+        days={days}
+        items={items}
+        timeZone={timeZone}
+        today={today}
+        now={now}
+        holidays={holidays}
+        selectedKey={selectedItem?.key ?? null}
+        compact={!medium}
+        onSelect={onSelect}
+        onCreateAt={(day, minutes) => openCreate(day, minutes)}
+        onSelectDay={(day) => goTo(day, "day")}
+      />
+    </PeriodSwipe>
   );
 
   const sidebar = (
@@ -1344,12 +1400,7 @@ export function CalendarApp({ user }: { user: User }) {
             </div>
           </>
         )}
-        <div
-          className="flex min-h-0 flex-1 flex-col"
-          // スワイプで前後の期間へ動かすのは、アプリ版で足す。
-        >
-          {content}
-        </div>
+        <div className="flex min-h-0 flex-1 flex-col">{content}</div>
         {!medium && (
           <Button
             aria-label="予定を作成"
