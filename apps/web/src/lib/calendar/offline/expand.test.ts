@@ -91,7 +91,7 @@ describe("expandRange (API の GET /events と同じ手順)", () => {
 });
 
 describe("searchLocal", () => {
-  it("題名・場所・メモに全角半角と大小を無視して、すべての語を含むものを新しい順に", () => {
+  it("題名・場所・メモに全角半角と大小を無視して、すべての語を含むものを古い順に", () => {
     const a = event({ id: "a", summary: "ＡＢＣ 定例", location: "会議室" });
     const b = event({
       id: "b",
@@ -101,9 +101,14 @@ describe("searchLocal", () => {
     });
     const c = event({ id: "c", summary: "abc" });
     expect(searchLocal([a, b, c], "abc 会議室").map((e) => e.id)).toEqual([
-      "b",
       "a",
+      "b",
     ]);
+    expect(
+      searchLocal([a, b, c], "abc 会議室", { key: "date", order: "desc" }).map(
+        (e) => e.id,
+      ),
+    ).toEqual(["b", "a"]);
     expect(searchLocal([a], "  ")).toEqual([]);
   });
 });

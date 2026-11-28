@@ -322,10 +322,16 @@ export async function listEvents(
 
 export async function searchEvents(
   q: string,
+  sort?: { key: "date" | "title"; order: "asc" | "desc" },
   signal?: AbortSignal,
 ): Promise<CalendarEvent[]> {
+  const params = new URLSearchParams({ q });
+  if (sort) {
+    params.set("sort", sort.key);
+    params.set("order", sort.order);
+  }
   const response = await apiFetch(
-    `/v1/calendars/events/search?q=${encodeURIComponent(q)}`,
+    `/v1/calendars/events/search?${params.toString()}`,
     { signal },
   );
   return ((await response.json()) as { events: CalendarEvent[] }).events;

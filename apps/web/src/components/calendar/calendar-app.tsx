@@ -134,6 +134,11 @@ import {
   parseCalendarRoute,
 } from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
+import {
+  DEFAULT_EVENT_SEARCH_SORT,
+  type EventSearchSort,
+  nextEventSearchSort,
+} from "@/lib/calendar/search-sort";
 import { setAppBackHandler } from "@/lib/native/app";
 import { listAccounts, useOnline } from "@/lib/offline";
 import { usePreferences } from "@/lib/preferences";
@@ -177,6 +182,8 @@ const CONFLICT_TOAST = "calendar-conflict";
 const SEARCH_INPUT_ID = "calendar-search-input";
 /** 検索を閉じるために履歴を戻したあと、戻れたか (popstate) を待つ長さ (ミリ秒)。Mail と同じ。 */
 const BACK_PENDING_TIMEOUT_MS = 1000;
+/** 検索欄の入力が止まってから検索を始めるまでの時間 (Mail と同じ)。 */
+const SEARCH_DELAY_MS = 300;
 
 /** 検索を開いた履歴か (戻る操作で検索を閉じるために積む)。 */
 function isSearchEntry(): boolean {
@@ -244,6 +251,14 @@ export function CalendarApp({ user }: { user: User }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CalendarEvent[] | null>(null);
+  /** 検索結果の並び順 (既定は古い順)。 */
+  const [searchSort, setSearchSort] = useState<EventSearchSort>(
+    DEFAULT_EVENT_SEARCH_SORT,
+  );
+  const searchSortRef = useRef(searchSort);
+  searchSortRef.current = searchSort;
+  /** 検索ごとに増やし、古い応答で新しい結果を上書きしないようにする。 */
+  const searchRequest = useRef(0);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [conflictBusy, setConflictBusy] = useState<ConflictBusy>(null);
   const online = useOnline();
@@ -949,6 +964,7 @@ export function CalendarApp({ user }: { user: User }) {
 
   const runSearch = async (text: string) => {
     const trimmed = text.trim();
+    const request = ++searchRequest.current;
     if (!trimmed) {
       setResults(null);
       return;
@@ -956,14 +972,34 @@ export function CalendarApp({ user }: { user: User }) {
     if (!client) return;
     try {
       // サーバーに届かなければ、client が端末の控えから探す。
-      const found = await client.search(trimmed);
+      const found = await client.search(trimmed, searchSortRef.current);
+      if (request !== searchRequest.current) return;
       setResults(found);
       // 広い画面の検索も、戻る操作で閉じられるよう履歴に積む (スマホは開いたときに積んである)。
       pushSearchEntry();
     } catch {
+      if (request !== searchRequest.current) return;
       showNotice("検索できませんでした。");
     }
   };
+  const runSearchRef = useRef(runSearch);
+  runSearchRef.current = runSearch;
+  // 検索欄の入力が止まったら検索する (Mail と同じ)。並び順を変えたときは、すぐに探し直す。
+  const searchedSortRef = useRef(searchSort);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: client は用意できたときに探し直すきっかけとして使う
+  useEffect(() => {
+    const sortChanged = searchedSortRef.current !== searchSort;
+    searchedSortRef.current = searchSort;
+    if (!query.trim()) {
+      searchRequest.current += 1;
+      return;
+    }
+    const timer = setTimeout(
+      () => void runSearchRef.current(query),
+      sortChanged ? 0 : SEARCH_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [query, searchSort, client]);
   /** 検索を開いたことを履歴に積む (戻る操作で閉じられるよう。Mail の検索画面と同じ)。 */
   const pushSearchEntry = () => {
     if (isSearchEntry()) return;
@@ -1151,6 +1187,10 @@ export function CalendarApp({ user }: { user: User }) {
       events={results}
       calendars={calendarIndex}
       timeZone={timeZone}
+      sort={searchSort}
+      onSort={(key) =>
+        setSearchSort((current) => nextEventSearchSort(current, key))
+      }
       onOpen={(event, day) => {
         closeSearch();
         goTo(day, "day");
