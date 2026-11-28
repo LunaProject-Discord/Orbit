@@ -465,7 +465,28 @@ const syncQuery = z.object({
 const searchQuery = z.object({
   q: z.string().trim().min(1).max(200),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  /** 並べる基準 (開始日時かタイトル)。 */
+  sort: z.enum(["date", "title"]).default("date"),
+  /** 向き。指定がなければ新しい順 (古いクライアント向け)。 */
+  order: z.enum(["asc", "desc"]).default("desc"),
 });
+
+/**
+ * 検索結果の並び。タイトルは小文字にして文字コード順 (画面の並びと同じ)、同じタイトルは
+ * 開始日時の古い順。
+ */
+function searchOrder(sort: "date" | "title", order: "asc" | "desc") {
+  const direction = order === "asc" ? asc : desc;
+  const start = sql`coalesce(${events.startAt}, ${events.startDate}::timestamptz)`;
+  if (sort === "title") {
+    return [
+      direction(sql`lower(coalesce(${events.summary}, '')) collate "C"`),
+      asc(start),
+      asc(events.id),
+    ];
+  }
+  return [direction(start), direction(events.id)];
+}
 
 /** 画面に返すカレンダー。同期の位置や変更通知の ID は返さない。 */
 function publicCalendar(
@@ -1606,9 +1627,12 @@ export function calendarRoutes({
     });
   });
 
-  /** タイトル・場所・メモで探す (空白で区切った語をすべて含む予定)。新しい順。 */
+  /**
+   * タイトル・場所・メモで探す (空白で区切った語をすべて含む予定)。
+   * sort / order の順に並べ (既定は新しい順)、先頭から limit 件を返す。
+   */
   app.get("/events/search", zValidator("query", searchQuery), async (c) => {
-    const { q, limit } = c.req.valid("query");
+    const { q, limit, sort, order } = c.req.valid("query");
     const userId = c.var.user.id;
     const terms = q.split(/\s+/).filter(Boolean).slice(0, 10);
     const conditions = terms.map((term) => {
@@ -1625,12 +1649,7 @@ export function calendarRoutes({
       .select()
       .from(events)
       .where(and(eq(events.userId, userId), ...conditions))
-      .orderBy(
-        desc(
-          sql`coalesce(${events.startAt}, ${events.startDate}::timestamptz)`,
-        ),
-        desc(events.id),
-      )
+      .orderBy(...searchOrder(sort, order))
       .limit(limit);
     return c.json({ events: await publicEvents(db, rows) });
   });

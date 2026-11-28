@@ -705,6 +705,53 @@ describe.skipIf(!adminUrl)("予定の API", () => {
     expect(await search("abc", otherApp)).toEqual([]);
   });
 
+  it("検索結果を日時・タイトルの順に並べ替えられる (指定がなければ新しい順)", async () => {
+    for (const [summary, day] of [
+      ["並び替え b", "10"],
+      ["並び替え A", "12"],
+      ["並び替え c", "11"],
+    ] as const) {
+      await call("POST", "/events", {
+        calendarId,
+        summary,
+        time: {
+          allDay: true,
+          startDate: `2026-12-${day}`,
+          endDate: `2026-12-${Number(day) + 1}`,
+        },
+      });
+    }
+    const search = async (query: string) =>
+      (
+        (
+          await call(
+            "GET",
+            `/events/search?q=${encodeURIComponent("並び替え")}${query}`,
+          )
+        ).body.events as EventJson[]
+      ).map((e) => e.summary);
+    expect(await search("")).toEqual([
+      "並び替え A",
+      "並び替え c",
+      "並び替え b",
+    ]);
+    expect(await search("&sort=date&order=asc")).toEqual([
+      "並び替え b",
+      "並び替え c",
+      "並び替え A",
+    ]);
+    expect(await search("&sort=title&order=asc")).toEqual([
+      "並び替え A",
+      "並び替え b",
+      "並び替え c",
+    ]);
+    expect(await search("&sort=title&order=desc")).toEqual([
+      "並び替え c",
+      "並び替え b",
+      "並び替え A",
+    ]);
+  });
+
   it("差分同期で、変わった予定と消えた予定を返す", async () => {
     const start = await call("GET", "/sync?since=0&limit=1000");
     expect(start.status).toBe(200);

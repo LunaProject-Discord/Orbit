@@ -63,6 +63,7 @@ import type {
   PendingUndo,
   QueuedOp,
 } from "@/lib/calendar/offline/types";
+import type { EventSearchSort } from "@/lib/calendar/search-sort";
 import type { LocalStore, WriteOp } from "@/lib/offline/store";
 import { randomUuid } from "@/lib/uuid";
 
@@ -547,12 +548,12 @@ export class OfflineCalendarClient implements CalendarClient {
     return this.conflictList;
   }
 
-  async search(q: string): Promise<CalendarEvent[]> {
+  async search(q: string, sort?: EventSearchSort): Promise<CalendarEvent[]> {
     try {
-      return await this.api.searchEvents(q);
+      return await this.api.searchEvents(q, sort);
     } catch (error) {
       if (!(error instanceof NetworkError)) throw error;
-      return searchLocal(this.view().events.values(), q);
+      return searchLocal(this.view().events.values(), q, sort);
     }
   }
 

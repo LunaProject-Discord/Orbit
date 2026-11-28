@@ -306,9 +306,9 @@ export class FakeCalendarServer {
         this.guard("events");
         return expandRange(this.events.values(), range);
       },
-      searchEvents: async (q) => {
+      searchEvents: async (q, sort) => {
         this.guard("search");
-        return searchLocal(this.events.values(), q);
+        return searchLocal(this.events.values(), q, sort);
       },
       syncCalendars: async (since) => {
         this.guard(`sync ${since}`);

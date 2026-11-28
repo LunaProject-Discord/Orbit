@@ -7,6 +7,7 @@ import type {
   EventTimeInput,
   InviteFailure,
 } from "@/lib/calendar/api";
+import type { EventSearchSort } from "@/lib/calendar/search-sort";
 
 /**
  * カレンダーのオフライン対応 (端末の保存と同期) の、画面から見た形。
@@ -216,7 +217,8 @@ export type CalendarClient = {
   discard(opId: string): void;
   resolveConflict(id: string, action: ConflictAction): Promise<void>;
   /** 予定を探す。サーバーに届かなければ、端末の控えから探す。 */
-  search(q: string): Promise<CalendarEvent[]>;
+  /** sort を省くと古い順。 */
+  search(q: string, sort?: EventSearchSort): Promise<CalendarEvent[]>;
   /**
    * 端末の保存先に書けなかった変更があるか (容量不足など)。true の間は、送信待ちが
    * このウィンドウのメモリーにしか無い (閉じると失われる)。書けたら false に戻る。
