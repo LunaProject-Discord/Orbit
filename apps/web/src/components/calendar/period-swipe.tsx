@@ -1,7 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { startsDrawerOpen } from "@/lib/drawer-swipe";
 import {
   insideSidewaysScroller,
@@ -15,6 +21,13 @@ const SETTLE_MS = 180;
 /** 画面の右端から始めた横の動きは、端末の「戻る」などの操作に任せる (px)。 */
 const EDGE_PX = 20;
 
+/**
+ * 中身の動く部分に付ける class。PeriodSwipe が離したあとに動かしている間だけ、transform を
+ * なめらかに変える。
+ */
+export const PAN_TRANSITION =
+  "[[data-settling]_&]:transition-transform [[data-settling]_&]:duration-180 [[data-settling]_&]:ease-out";
+
 function motionOff(): boolean {
   return (
     document.documentElement.dataset.motion === "off" ||
@@ -24,9 +37,17 @@ function motionOff(): boolean {
 
 /**
  * 指でずらして前後の期間へ移る枠。axis が "x" なら横 (左へ払うと次、右へ払うと前)、
- * "y" なら縦 (上へ払うと次、下へ払うと前)。中身を指に合わせて動かし、十分にずらして離すと
- * 画面の外へ送り出して onShift を呼ぶ。resetKey が変わったら、新しい期間を反対側から入れる。
- * 決めた向きと違う動き (横の枠での縦のスクロールなど) は、そのままブラウザーに任せる。
+ * "y" なら縦 (上へ払うと次、下へ払うと前)。決めた向きと違う動き (横の枠での縦のスクロール
+ * など) は、そのままブラウザーに任せる。
+ *
+ * 前後の期間は中身が描いておく (連続して見えるように)。この枠は、指でずらした量を CSS 変数
+ * --pan (px) に入れるだけで、中身はそれを transform に足して動かす。動かしている途中
+ * (離したあと) は枠に data-settling が付くので、そのときだけ transition を効かせる
+ * (PAN_TRANSITION)。十分にずらして離すと、隣の期間がちょうど収まる位置まで動かしてから
+ * onShift を呼び、期間が変わったら (resetKey) --pan を 0 に戻す。
+ *
+ * 隣の期間までの距離は、中身の印から測る。次へは [data-pan-current] (今の期間) の大きさ、
+ * 前へは [data-pan-prev] (前の期間) があればその大きさ、無ければ今の期間と同じ。
  */
 export function PeriodSwipe({
   axis,
@@ -46,27 +67,33 @@ export function PeriodSwipe({
   const contentRef = useRef<HTMLDivElement>(null);
   const latest = useRef({ axis, onShift });
   latest.current = { axis, onShift };
-  /** スワイプで移ったときに、新しい期間が入ってくる向き (1 = 次へ進んだ)。 */
-  const entering = useRef<1 | -1 | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const size = () => {
-    const root = rootRef.current;
-    if (!root) return 0;
-    return latest.current.axis === "x" ? root.offsetWidth : root.offsetHeight;
+  /** 隣の期間までの距離 (px)。 */
+  const distance = (direction: 1 | -1) => {
+    const content = contentRef.current;
+    if (!content) return 0;
+    const measure = (selector: string) => {
+      const element = content.querySelector<HTMLElement>(selector);
+      if (!element) return null;
+      return latest.current.axis === "x"
+        ? element.offsetWidth
+        : element.offsetHeight;
+    };
+    const current =
+      measure("[data-pan-current]") ??
+      (latest.current.axis === "x"
+        ? content.offsetWidth
+        : content.offsetHeight);
+    return direction === 1 ? current : (measure("[data-pan-prev]") ?? current);
   };
 
   const place = (offset: number, animate: boolean) => {
     const content = contentRef.current;
     if (!content) return;
-    content.style.transition =
-      animate && !motionOff() ? `transform ${SETTLE_MS}ms ease-out` : "";
-    content.style.transform =
-      offset === 0
-        ? ""
-        : latest.current.axis === "x"
-          ? `translateX(${offset}px)`
-          : `translateY(${offset}px)`;
+    if (animate && !motionOff()) content.dataset.settling = "";
+    else delete content.dataset.settling;
+    content.style.setProperty("--pan", `${offset}px`);
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: place と size は ref だけを読む
@@ -132,7 +159,9 @@ export function PeriodSwipe({
       }
       if (!gesture.locked) return;
       if (event.cancelable) event.preventDefault();
-      const offset = latest.current.axis === "x" ? dx : dy;
+      // 隣の期間より先へはずらさない。
+      const raw = latest.current.axis === "x" ? dx : dy;
+      const offset = Math.max(-distance(1), Math.min(distance(-1), raw));
       const elapsed = event.timeStamp - gesture.lastTime;
       if (elapsed > 0) {
         gesture.velocity = (offset - gesture.last) / elapsed;
@@ -147,9 +176,9 @@ export function PeriodSwipe({
       const done = gesture;
       gesture = null;
       if (!done?.locked) return;
-      const full = size();
-      if (!shouldCommit(done.offset, full, done.velocity)) {
+      if (!shouldCommit(done.offset, distance(1), done.velocity)) {
         place(0, true);
+        settleLater(() => {});
         return;
       }
       const direction: 1 | -1 = done.offset < 0 ? 1 : -1;
@@ -158,24 +187,40 @@ export function PeriodSwipe({
         latest.current.onShift(direction);
         return;
       }
-      // 画面の外まで送り出してから移る。
-      place(direction === 1 ? -full : full, true);
+      // 隣の期間がちょうど収まる位置まで動かしてから移る。
+      place(direction === 1 ? -distance(1) : distance(-1), true);
+      settleLater(() => latest.current.onShift(direction));
+    };
+
+    /** 途中で取り消された (OS がジェスチャーを取ったなど) ときは、元の位置へ戻すだけ。 */
+    const onCancel = () => {
+      const done = gesture;
+      gesture = null;
+      if (!done?.locked) return;
+      place(0, true);
+      settleLater(() => {});
+    };
+
+    /** 動き終わったら、data-settling を外して then を呼ぶ。 */
+    const settleLater = (then: () => void) => {
+      if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         timer.current = null;
-        entering.current = direction;
-        latest.current.onShift(direction);
+        const content = contentRef.current;
+        if (content) delete content.dataset.settling;
+        then();
       }, SETTLE_MS);
     };
 
     root.addEventListener("touchstart", onStart, { passive: true });
     root.addEventListener("touchmove", onMove, { passive: false });
     root.addEventListener("touchend", onEnd);
-    root.addEventListener("touchcancel", onEnd);
+    root.addEventListener("touchcancel", onCancel);
     return () => {
       root.removeEventListener("touchstart", onStart);
       root.removeEventListener("touchmove", onMove);
       root.removeEventListener("touchend", onEnd);
-      root.removeEventListener("touchcancel", onEnd);
+      root.removeEventListener("touchcancel", onCancel);
     };
   }, []);
 
@@ -186,20 +231,11 @@ export function PeriodSwipe({
     [],
   );
 
-  // 期間が変わったら、新しい期間を反対側から入れる (ボタンで移ったときは動かさない)。
+  // 期間が変わったら、ずらした量を 0 に戻す。隣の期間が今の期間として同じ位置に描かれるので、
+  // 動かさずに戻せば途切れずにつながって見える。
   // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey が変わったときだけ動かす
   useLayoutEffect(() => {
-    const direction = entering.current;
-    entering.current = null;
-    if (direction === null) {
-      place(0, false);
-      return;
-    }
-    const full = size();
-    place(direction === 1 ? full : -full, false);
-    // 位置を確定させてから、元の位置へ動かす。
-    void contentRef.current?.offsetWidth;
-    place(0, true);
+    place(0, false);
   }, [resetKey]);
 
   return (
@@ -212,7 +248,11 @@ export function PeriodSwipe({
         className,
       )}
     >
-      <div ref={contentRef} className="flex min-h-0 flex-1 flex-col">
+      <div
+        ref={contentRef}
+        className="flex min-h-0 flex-1 flex-col"
+        style={{ "--pan": "0px" } as CSSProperties}
+      >
         {children}
       </div>
     </div>
