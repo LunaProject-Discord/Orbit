@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import {
   OrbitAppIcon,
+  OrbitLogo,
   type OrbitProduct,
   OrbitStackedLogo,
 } from "@/components/brand/orbit-logo";
@@ -54,11 +55,26 @@ export function AppSwitcher({
       <DropdownMenuTrigger
         aria-label="アプリを切り替える"
         className={cn(
-          "flex h-9 items-center gap-1 rounded-md pr-1.5 pl-2 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent",
+          "flex h-9 items-center gap-1 rounded-md pr-1.5 pl-2 max-md:[html:not([data-desktop=macos])_&]:gap-1.5 max-md:[html:not([data-desktop=macos])_&]:pr-2 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent",
           className,
         )}
       >
-        <OrbitStackedLogo product={current} className={logoClassName} />
+        {/* スマホの引き出し (md 未満) では 2 段だと小さすぎるので、従来の 1 行のロゴにする。 */}
+        {/* macOS のデスクトップ版は左に信号ボタンが入り 1 行だと収まらないので、幅によらず 2 段。 */}
+        <OrbitLogo
+          product={current}
+          className={cn(
+            "hidden max-md:[html:not([data-desktop=macos])_&]:inline-flex",
+            logoClassName,
+          )}
+        />
+        <OrbitStackedLogo
+          product={current}
+          className={cn(
+            "max-md:[html:not([data-desktop=macos])_&]:hidden",
+            logoClassName,
+          )}
+        />
         <ChevronDownIcon className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-60" align="start">
