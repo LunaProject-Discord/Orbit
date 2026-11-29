@@ -49,7 +49,12 @@ export function YearView({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <div
-        className={cn("flex items-start", PAN_TRANSITION)}
+        className={cn(
+          "flex",
+          // 狭い画面は 12 か月を画面の高さに収める (スクロールさせない)。
+          compact ? "h-full min-h-[480px] items-stretch" : "items-start",
+          PAN_TRANSITION,
+        )}
         style={{
           width: `${years.length * 100}%`,
           transform: `translateX(calc(${pad ? (-100 / 3).toFixed(4) : 0}% + var(--pan, 0px)))`,
@@ -62,7 +67,8 @@ export function YearView({
             className={cn(
               "grid min-w-0 flex-1 content-start",
               compact
-                ? "grid-cols-3 gap-x-2.5 gap-y-3 px-3 py-3"
+                ? // 下は「作成」ボタン (高さ 56px + 下 16px) に隠れない分を空ける。
+                  "grid-cols-3 grid-rows-4 gap-x-2.5 gap-y-2 px-3 pt-2 pb-[76px]"
                 : "grid-cols-2 gap-x-8 gap-y-6 px-6 py-5 lg:grid-cols-3 xl:grid-cols-4",
             )}
           >
@@ -107,12 +113,15 @@ function YearMonth({
 }) {
   const thisMonth = month.year === today.year && month.month === today.month;
   return (
-    <section aria-label={`${month.year}年${month.month}月`}>
+    <section
+      aria-label={`${month.year}年${month.month}月`}
+      className={cn(compact && "flex min-h-0 flex-col")}
+    >
       <button
         type="button"
         onClick={() => onSelectMonth(month)}
         className={cn(
-          "mb-1 rounded-md px-1 font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+          "mb-1 self-start rounded-md px-1 font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
           compact ? "text-xs" : "text-sm",
         )}
         style={thisMonth ? { color: CALENDAR_BRAND } : undefined}
@@ -122,7 +131,9 @@ function YearMonth({
       <div
         className={cn(
           "grid grid-cols-7 text-center text-muted-foreground",
-          compact ? "text-[9px] leading-3" : "text-[11px] leading-4",
+          compact
+            ? "min-h-0 flex-1 grid-rows-[auto_repeat(6,minmax(0,1fr))] text-[9px] leading-3"
+            : "text-[11px] leading-4",
         )}
       >
         {WEEKDAY_LABELS.map((label, index) => (
@@ -137,7 +148,7 @@ function YearMonth({
           const key = day.toString();
           const outside = day.month !== month.month;
           if (outside) {
-            return <span key={key} className={compact ? "h-5" : "h-7"} />;
+            return <span key={key} className={compact ? "min-h-0" : "h-7"} />;
           }
           const isToday = Temporal.PlainDate.compare(day, today) === 0;
           const weekday = weekdayIndex(day);
@@ -152,7 +163,7 @@ function YearMonth({
               aria-current={isToday ? "date" : undefined}
               className={cn(
                 "relative flex items-center justify-center tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                compact ? "h-5 text-[10px]" : "h-7 text-xs",
+                compact ? "min-h-0 text-[10px]" : "h-7 text-xs",
               )}
             >
               <span
