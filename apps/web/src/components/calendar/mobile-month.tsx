@@ -70,8 +70,8 @@ function weeksBetween(
  * 払っている途中も途切れずにつながって見えるようにする (同じ週を 2 度描かない)。
  * 下の予定は、その部分だけでスクロールする。
  *
- * 間のつまみを押すと、一覧を隠して月の格子を画面いっぱいに広げ、日ごとに予定の題名を出す。
- * もう一度押すと元に戻る。
+ * 間のつまみを押す (または下へずらす) と、一覧を隠して月の格子を画面いっぱいに広げ、日ごとに
+ * 予定の題名を出す。もう一度押す (または上へずらす) と元に戻る。
  * 広げた表示で日を押すと、その日を選んで元の表示に戻る (選んだ日の予定を一覧で見られるように)。
  */
 export function MobileMonth({
@@ -117,6 +117,8 @@ export function MobileMonth({
   useLayoutEffect(() => {
     setExpanded(readExpanded());
   }, []);
+  /** つまみを押し始めた位置と、ずらして切り替えたか。 */
+  const handleDrag = useRef<{ y: number; moved: boolean } | null>(null);
   const changeExpanded = (next: boolean) => {
     setExpanded(next);
     storeExpanded(next);
@@ -301,16 +303,37 @@ export function MobileMonth({
             </div>
           </div>
         </PeriodSwipe>
-        {/* つまみ。押すと広げた表示と予定の一覧を切り替える。 */}
+        {/* つまみ。押すか、下へずらすと広げ、上へずらすと予定の一覧に戻す。 */}
         <div
-          className="flex shrink-0 justify-center"
+          className="flex shrink-0 touch-none justify-center"
           style={{ height: HANDLE_HEIGHT }}
+          onPointerDown={(event) => {
+            if (event.pointerType === "mouse" && event.button !== 0) return;
+            handleDrag.current = { y: event.clientY, moved: false };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerUp={(event) => {
+            const drag = handleDrag.current;
+            if (!drag) return;
+            const dy = event.clientY - drag.y;
+            if (Math.abs(dy) < HANDLE_SWIPE_PX) return;
+            drag.moved = true;
+            changeExpanded(dy > 0);
+          }}
+          onPointerCancel={() => {
+            handleDrag.current = null;
+          }}
         >
           <button
             type="button"
             aria-label={expanded ? "予定の一覧を表示" : "カレンダーを広げる"}
             aria-expanded={expanded}
-            onClick={() => changeExpanded(!expanded)}
+            onClick={() => {
+              // ずらして切り替えたあとの click では、もう一度切り替えない。
+              const moved = handleDrag.current?.moved;
+              handleDrag.current = null;
+              if (!moved) changeExpanded(!expanded);
+            }}
             className="flex h-full w-24 touch-none items-center justify-center outline-none"
           >
             <span className="h-1 w-10 rounded-full bg-muted-foreground/30" />
@@ -342,6 +365,8 @@ export function MobileMonth({
   );
 }
 
+/** つまみをこれ以上縦にずらしたら、向きに合わせて切り替える (px)。 */
+const HANDLE_SWIPE_PX = 16;
 /** つまみの行の高さ (px)。 */
 const HANDLE_HEIGHT = 20;
 
