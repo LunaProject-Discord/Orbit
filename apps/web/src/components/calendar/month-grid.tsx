@@ -245,8 +245,9 @@ export function MonthGrid({
                     style={{
                       top: 32 + bar.lane * (ROW + 2),
                       height: ROW,
-                      left: `calc(100% / 7 * ${bar.from} + 4px)`,
-                      width: `calc(100% / 7 * ${bar.to - bar.from + 1} - 8px)`,
+                      // 左右は日の中の予定の行とそろえる (左端の日以外は、左の線の 1px も足す)。
+                      left: `calc(100% / 7 * ${bar.from} + ${bar.from === 0 ? 4 : 5}px)`,
+                      width: `calc(100% / 7 * ${bar.to - bar.from + 1} - ${bar.from === 0 ? 8 : 9}px)`,
                       background: bar.item.color,
                       borderColor: bar.item.color,
                     }}
