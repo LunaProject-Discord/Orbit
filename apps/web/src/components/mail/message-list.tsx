@@ -36,8 +36,8 @@ import {
   BAND_IGNORE_ATTRIBUTE,
   useRubberBand,
 } from "@/components/mail/rubber-band";
-import { SenderAvatar } from "@/components/mail/sender-avatar";
 import { SenderWarningMark } from "@/components/mail/sender-check";
+import { SenderSelectButton } from "@/components/mail/sender-select-button";
 import { SwipeRow } from "@/components/mail/swipe-row";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -80,6 +80,17 @@ const checkboxTop = {
   compact: "top-2",
   standard: "top-3.5",
   comfortable: "top-4.5",
+} as const;
+/** 差出人のアイコンの位置 (行の上の余白と同じ) と大きさ。 */
+const avatarTop = {
+  compact: "top-1.5",
+  standard: "top-3",
+  comfortable: "top-4",
+} as const;
+const avatarSize = {
+  compact: "size-8",
+  standard: "size-9",
+  comfortable: "size-9",
 } as const;
 /** 会話を広げる矢印の位置 (1 行目の文字の高さに合わせる)。 */
 const chevronTop = {
@@ -420,7 +431,9 @@ const MessageRow = memo(function MessageRow({
   const location = locationLabel?.(message);
   const mark = preferences.showAccountMark ? accountMark?.(message) : undefined;
   const swipe = swipeFor?.(message);
-  const avatar = preferences.senderIconInList;
+  // カード表示で差出人のアイコンを出しているときは、アイコンがチェックボックスを兼ねる。
+  const avatar = !table && preferences.senderIconInList;
+  const selectLabel = `${message.subject || "(件名なし)"} を選択`;
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -493,10 +506,25 @@ const MessageRow = memo(function MessageRow({
               />
             </button>
           )}
-          {selecting && (
+          {avatar && (
+            <SenderSelectButton
+              address={showRecipients ? message.to[0] : message.from[0]}
+              // 宛先を出す一覧 (送信済みなど) では、自分が送ったメールなので確認結果は使わない。
+              check={showRecipients ? null : message.senderCheck}
+              checked={checked}
+              label={selectLabel}
+              onToggle={(range) => handlers.toggleCheck(message.id, range)}
+              className={cn(
+                "absolute left-4 z-10",
+                avatarTop[preferences.density],
+                avatarSize[preferences.density],
+              )}
+            />
+          )}
+          {selecting && !avatar && (
             <Checkbox
               checked={checked}
-              aria-label={`${message.subject || "(件名なし)"} を選択`}
+              aria-label={selectLabel}
               // Shift を押しているかを知るため、切り替えは onClick で受ける。
               onClick={(event) =>
                 handlers.toggleCheck(message.id, event.shiftKey)
@@ -575,20 +603,16 @@ const MessageRow = memo(function MessageRow({
               className={cn(
                 "flex w-full select-none items-start gap-3 px-4 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
                 rowPadding[preferences.density],
-                selecting && "pl-11",
+                selecting && !avatar && "pl-11",
                 selected && "bg-muted",
                 checked && "bg-primary/10 hover:bg-primary/15",
               )}
             >
               {avatar && (
-                <SenderAvatar
-                  address={showRecipients ? message.to[0] : message.from[0]}
-                  // 宛先を出す一覧 (送信済みなど) では、自分が送ったメールなので確認結果は使わない。
-                  check={showRecipients ? null : message.senderCheck}
-                  className={cn(
-                    "text-sm",
-                    preferences.density === "compact" ? "size-8" : "size-9",
-                  )}
+                // アイコンは行の上に重ねたボタン (SenderSelectButton) が出すので、ここは場所だけ空けておく。
+                <span
+                  aria-hidden="true"
+                  className={cn("shrink-0", avatarSize[preferences.density])}
                 />
               )}
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
