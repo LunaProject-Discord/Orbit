@@ -11,7 +11,8 @@ import { useSenderIconGravatar } from "@/lib/sender-icon-settings";
  * 差出人のアイコンを探す取得元を、探す順に決める。アイコンは認証の結果にかかわらず出し、
  * 認証の結果はアイコンの右下に重ねる印 (SenderAvatar の badge) で示す。
  * - BIMI のロゴ: 送信元の確認 (DMARC) が取れていて注意が無いメールだけ (BIMI の決まり。
- *   なりすましのメールに本物のロゴを出さない)。サーバーが証明書 (VMC・CMC) を確かめたロゴだけを返す。
+ *   なりすましのメールに本物のロゴを出さない)。まず証明書 (VMC・CMC) を確かめたロゴ (bimi)、
+ *   無ければ証明書の無いレコードの l= のロゴ (bimi-logo、確認済みの印は出さない)。
  * - Gravatar: 設定 (どの端末でも共通) で許したときだけ (アドレスのハッシュが Gravatar に送られるため)。
  *   サーバーも設定を確かめ、オフなら頼まれても使わない。
  * - ドメインのファビコン。
@@ -25,7 +26,8 @@ export function senderIconSources(
 ): SenderIconSource[] {
   if (contact) return gravatar ? ["bimi", "gravatar"] : ["bimi"];
   const sources: SenderIconSource[] = [];
-  if (isVerifiedSender(check)) sources.push("bimi");
+  // 証明書の無いロゴ (bimi-logo) は誰でも置けるので、確認済みの印は出さず、アイコンとしてだけ使う。
+  if (isVerifiedSender(check)) sources.push("bimi", "bimi-logo");
   if (gravatar) sources.push("gravatar");
   sources.push("favicon");
   return sources;

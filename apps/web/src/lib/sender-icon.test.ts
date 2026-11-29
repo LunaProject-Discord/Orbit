@@ -4,10 +4,15 @@ import { senderIconSources } from "./sender-icon";
 describe("senderIconSources", () => {
   const verified = { verified: true, warnings: [], claimed: null, version: 2 };
 
-  it("確認済みなら BIMI から探す", () => {
-    expect(senderIconSources(verified, false)).toEqual(["bimi", "favicon"]);
+  it("確認済みなら BIMI (証明書付き、無ければ l= のロゴ) から探す", () => {
+    expect(senderIconSources(verified, false)).toEqual([
+      "bimi",
+      "bimi-logo",
+      "favicon",
+    ]);
     expect(senderIconSources(verified, true)).toEqual([
       "bimi",
+      "bimi-logo",
       "gravatar",
       "favicon",
     ]);

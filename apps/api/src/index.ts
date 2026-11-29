@@ -7,6 +7,7 @@ import { loadEnv } from "./env.js";
 import { SetupCode } from "./lib/admin-setup.js";
 import { EventsHub } from "./lib/events-hub.js";
 import { watchSearchIndex } from "./lib/search-index.js";
+import { expireIconsOnNewBuild, iconCacheBuild } from "./lib/sender-icons.js";
 import {
   createConsoleMailer,
   createGraphMailer,
@@ -69,6 +70,17 @@ try {
 } catch (error) {
   console.error(
     "管理者の人数を確かめられませんでした:",
+    error instanceof Error ? error.message : error,
+  );
+}
+// デプロイしたら (版が変わったら)、差出人のアイコンを次に表示したときに取り直す。
+try {
+  if (await expireIconsOnNewBuild(db, iconCacheBuild(env.build))) {
+    console.log("新しい版なので、差出人のアイコンを取り直します。");
+  }
+} catch (error) {
+  console.error(
+    "差出人のアイコンのキャッシュを更新できませんでした:",
     error instanceof Error ? error.message : error,
   );
 }

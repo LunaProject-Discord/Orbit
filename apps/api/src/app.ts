@@ -31,6 +31,7 @@ import {
 import {
   createSenderIconService,
   defaultIconDeps,
+  iconCacheBuild,
 } from "./lib/sender-icons.js";
 import { createSsoClientResolver } from "./lib/sso-providers.js";
 import type { SystemMailer } from "./lib/system-mail.js";
@@ -329,6 +330,7 @@ export function createApp({
     "/sender-icons",
     senderIconRoutes({
       allowGravatar: (userId) => senderIconGravatarAllowed(db, userId),
+      cacheTag: iconCacheBuild(build) ?? "dev",
       icons: createSenderIconService(
         db,
         defaultIconDeps(allowPrivateMailHosts),

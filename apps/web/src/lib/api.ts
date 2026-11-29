@@ -2517,7 +2517,11 @@ export async function forwardAttachments(
 }
 
 /** 差出人のアイコンを探す取得元 (探す順)。 */
-export type SenderIconSource = "bimi" | "gravatar" | "favicon";
+/**
+ * bimi: 証明書で確かめた BIMI のロゴ (確認済みの印を出す)。bimi-logo: 証明書の無い BIMI の
+ * レコードのロゴ (アイコンとしてだけ使い、印は出さない)。
+ */
+export type SenderIconSource = "bimi" | "bimi-logo" | "gravatar" | "favicon";
 
 /**
  * 差出人のアイコンを取得する。見つからなければ null。

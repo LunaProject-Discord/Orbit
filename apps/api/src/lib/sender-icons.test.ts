@@ -4,6 +4,7 @@ import {
   createFetchBytes,
   type FetchBytes,
   fetchBimi,
+  fetchBimiLogo,
   fetchFavicon,
   findIconLinks,
   gravatarHash,
@@ -169,6 +170,57 @@ describe("fetchBimi", () => {
       throw Object.assign(new Error("timeout"), { code: "ETIMEOUT" });
     };
     expect(await fetchBimi(d, "example.com")).toBe("error");
+  });
+});
+
+describe("fetchBimiLogo", () => {
+  it("証明書の無いレコード (l= だけ) のロゴを、無害化して返す", async () => {
+    const d = deps(
+      {
+        "https://example.com/logo.svg": LOGO.replace(
+          "<title>",
+          "<script>alert(1)</script><title>",
+        ),
+      },
+      {
+        "default._bimi.example.com": [
+          ["v=BIMI1; l=https://example.com/logo.svg"],
+        ],
+      },
+    );
+    const image = await fetchBimiLogo(d, "mail.example.com");
+    expect(image && image !== "error" ? image.contentType : null).toBe(
+      "image/svg+xml",
+    );
+    expect(
+      image && image !== "error" ? image.data.toString("utf8") : "",
+    ).not.toContain("script");
+  });
+
+  it("証明書 (a=) のあるレコードや、SVG でないロゴ、http のロゴは使わない", async () => {
+    const d = deps(
+      {
+        "https://example.com/logo.svg": LOGO,
+        "https://png.example.net/logo.svg": PNG,
+      },
+      {
+        "default._bimi.mark.example.com": [
+          [
+            "v=BIMI1; l=https://example.com/logo.svg; a=https://example.com/vmc.pem",
+          ],
+        ],
+        "default._bimi.png.example.net": [
+          ["v=BIMI1; l=https://png.example.net/logo.svg"],
+        ],
+        "default._bimi.http.example.org": [
+          ["v=BIMI1; l=http://http.example.org/logo.svg"],
+        ],
+      },
+    );
+    expect(await fetchBimiLogo(d, "mark.example.com")).toBeNull();
+    expect(await fetchBimiLogo(d, "png.example.net")).toBeNull();
+    expect(await fetchBimiLogo(d, "http.example.org")).toBeNull();
+    expect(d.requested).toEqual(["https://png.example.net/logo.svg"]);
   });
 });
 
