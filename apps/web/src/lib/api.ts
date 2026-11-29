@@ -405,7 +405,12 @@ export type AuthResults = {
 };
 
 /** 差出人について出す注意。 */
-export type SenderWarning = "dmarc_fail" | "auth_fail" | "name_mismatch";
+export type SenderWarning =
+  | "dmarc_fail"
+  | "auth_fail"
+  /** 判定サーバーの結果はあるが、どの認証にも合格していない。 */
+  | "no_auth"
+  | "name_mismatch";
 
 /** 差出人の確認結果 (サーバーが、認証結果と表示名から決める)。 */
 export type SenderCheck = {

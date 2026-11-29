@@ -16,11 +16,13 @@ import {
   type SenderCheck,
   type SenderWarning,
 } from "@/lib/api";
+import { useBimiVerified } from "@/lib/sender-icon";
 
 /** 注意の見出し。 */
 const WARNING_TITLES: Record<SenderWarning, string> = {
   dmarc_fail: "なりすましの可能性があります",
   auth_fail: "送信元を確認できませんでした",
+  no_auth: "送信元の認証がありません",
   name_mismatch: "差出人の名前とアドレスが一致しません",
 };
 
@@ -28,9 +30,9 @@ const WARNING_TITLES: Record<SenderWarning, string> = {
 export function senderWarningLabel(
   check: SenderCheck | null | undefined,
 ): string | null {
-  const first = (["dmarc_fail", "name_mismatch", "auth_fail"] as const).find(
-    (warning) => check?.warnings.includes(warning),
-  );
+  const first = (
+    ["dmarc_fail", "name_mismatch", "auth_fail", "no_auth"] as const
+  ).find((warning) => check?.warnings.includes(warning));
   return first ? WARNING_TITLES[first] : null;
 }
 
@@ -50,12 +52,25 @@ function warningText(
       return `差出人のドメイン (${domain}) が認めていない送り方で届いています (DMARC に不合格)。リンクや添付ファイルを開く前に、送り主を確かめてください。`;
     case "auth_fail":
       return `差出人のドメイン (${domain}) からの送信であることを確かめられませんでした (SPF に不合格で、DKIM の署名もありません)。`;
+    case "no_auth":
+      return `差出人のドメイン (${domain}) から送られたことを示す認証 (DMARC・SPF・DKIM) がありません。差出人は自由に書き換えられるので、本物の連絡かどうか注意してください。`;
     case "name_mismatch":
       return `名前は「${check.claimed ?? ""}」ですが、実際のアドレスは別のドメイン (${domain}) です。本物の連絡かどうか注意してください。`;
   }
 }
 
-/** メール一覧の差出人の横に出す、注意の印。注意が無ければ何も出さない。 */
+/** 重い注意 (なりすましの疑い・名前の食い違い) があるか。それ以外 (認証の失敗・認証なし) は黄色で出す。 */
+function severeWarning(check: SenderCheck | null | undefined): boolean {
+  return (
+    check?.warnings.includes("dmarc_fail") === true ||
+    check?.warnings.includes("name_mismatch") === true
+  );
+}
+
+/**
+ * メール一覧などで差出人の横に出す、注意の印。注意 (不合格・認証なし・名前の食い違い) が
+ * 無ければ何も出さない。認証に合格しただけでは印を出さない (似せたドメインでも合格するため)。
+ */
 export function SenderWarningMark({
   check,
   className,
@@ -69,7 +84,13 @@ export function SenderWarningMark({
     <Hint label={label}>
       <span role="img" aria-label={label} className="flex shrink-0">
         <TriangleAlertIcon
-          className={cn("size-3.5 text-destructive", className)}
+          className={cn(
+            "size-3.5",
+            severeWarning(check)
+              ? "text-destructive"
+              : "text-amber-600 dark:text-amber-400",
+            className,
+          )}
           aria-hidden="true"
         />
       </span>
@@ -86,9 +107,7 @@ export function SenderWarningBanner({
   from: Address | undefined;
 }) {
   if (!check || check.warnings.length === 0) return null;
-  const severe =
-    check.warnings.includes("dmarc_fail") ||
-    check.warnings.includes("name_mismatch");
+  const severe = severeWarning(check);
   return (
     <div
       role="alert"
@@ -145,17 +164,28 @@ function resultTone(result: string): string {
   return "text-muted-foreground";
 }
 
-/** 差出人の名前の横に出す、送信元を確認できた印。 */
+const BIMI_LABEL = "送信元を確認済み (ロゴの証明書 BIMI で確認)";
+
+/**
+ * 差出人の名前の横に出す、送信元を確認できた印。ロゴの証明書 (BIMI の VMC・CMC) で
+ * 確かめられた送信元だけに出す。DMARC などに合格しただけでは出さない
+ * (似せたドメインや、業者が自分で取ったドメインでも合格するため)。
+ */
 export function VerifiedSenderMark({
+  address,
   check,
+  iconShown,
 }: {
+  address: Address | undefined;
   check: SenderCheck | null | undefined;
+  /** 同じ差出人のアイコンを出しているか (出していれば、その取得結果を使う)。 */
+  iconShown: boolean;
 }) {
-  if (!isVerifiedSender(check)) return null;
-  const label = "送信元を確認済み (差出人のドメインの DMARC に合格)";
+  const verified = useBimiVerified(address?.address, check, iconShown);
+  if (!verified) return null;
   return (
-    <Hint label={label}>
-      <span role="img" aria-label={label} className="flex shrink-0">
+    <Hint label={BIMI_LABEL}>
+      <span role="img" aria-label={BIMI_LABEL} className="flex shrink-0">
         <ShieldCheckIcon
           className="size-4 text-emerald-600 dark:text-emerald-400"
           aria-hidden="true"
@@ -172,45 +202,67 @@ export function VerifiedSenderMark({
 export function AuthResultsRows({
   auth,
   check,
+  from,
+  iconShown,
 }: {
   auth: AuthResults | null | undefined;
   check: SenderCheck | null | undefined;
+  from: Address | undefined;
+  /** 同じ差出人のアイコンを出しているか (VerifiedSenderMark を参照)。 */
+  iconShown: boolean;
 }) {
+  const bimi = useBimiVerified(from?.address, check, iconShown);
   if (!auth) return null;
   const items: { name: string; result: AuthMethodResult }[] = [];
   if (auth.dmarc) items.push({ name: "DMARC", result: auth.dmarc });
   if (auth.spf) items.push({ name: "SPF", result: auth.spf });
   for (const dkim of auth.dkim) items.push({ name: "DKIM", result: dkim });
-  const verified = isVerifiedSender(check);
-  const failed = (check?.warnings ?? []).some(
+  const passed = isVerifiedSender(check);
+  const warnings = check?.warnings ?? [];
+  const failed = warnings.some(
     (warning) => warning === "dmarc_fail" || warning === "auth_fail",
   );
-  const Icon = verified
-    ? ShieldCheckIcon
+  const missing = warnings.includes("no_auth");
+  // 緑の印は、ロゴの証明書 (BIMI) で確かめた送信元だけ。DMARC の合格は事実として書くだけにする。
+  const status = bimi
+    ? {
+        Icon: ShieldCheckIcon,
+        tone: "text-emerald-600 dark:text-emerald-400",
+        text: "確認済み (ロゴの証明書 BIMI で確認)",
+      }
     : failed
-      ? ShieldAlertIcon
-      : ShieldIcon;
+      ? {
+          Icon: ShieldAlertIcon,
+          tone: "text-destructive",
+          text: "確認できませんでした",
+        }
+      : missing
+        ? {
+            Icon: ShieldAlertIcon,
+            tone: "text-amber-600 dark:text-amber-400",
+            text: "認証がありません",
+          }
+        : passed
+          ? {
+              Icon: ShieldIcon,
+              tone: "text-muted-foreground",
+              text: "差出人のドメインから送信 (DMARC に合格)",
+            }
+          : {
+              Icon: ShieldIcon,
+              tone: "text-muted-foreground",
+              text: "確認の結果が足りません",
+            };
   return (
     <>
       <dt className="text-muted-foreground">送信元の確認</dt>
       <dd className="flex min-w-0 flex-col gap-0.5" data-slot="auth-results">
         <span className="flex items-center gap-1.5">
-          <Icon
-            className={cn(
-              "size-4 shrink-0",
-              verified
-                ? "text-emerald-600 dark:text-emerald-400"
-                : failed
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-            )}
+          <status.Icon
+            className={cn("size-4 shrink-0", status.tone)}
             aria-hidden="true"
           />
-          {verified
-            ? "確認済み"
-            : failed
-              ? "確認できませんでした"
-              : "確認の結果が足りません"}
+          {status.text}
         </span>
         {items.length > 0 && (
           <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">

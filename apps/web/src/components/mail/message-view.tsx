@@ -1914,7 +1914,12 @@ function MessageContent({
           addressLabel(undefined)
         )}
       </dd>
-      <AuthResultsRows auth={message.authResults} check={message.senderCheck} />
+      <AuthResultsRows
+        auth={message.authResults}
+        check={message.senderCheck}
+        from={message.from[0]}
+        iconShown={preferences.senderIconInMessage}
+      />
       {senderShown && (
         <>
           <dt className="text-muted-foreground">代理送信</dt>
@@ -2067,7 +2072,11 @@ function MessageContent({
                     <span className="truncate">{addressLabel(undefined)}</span>
                   )}
                 </span>
-                <VerifiedSenderMark check={message.senderCheck} />
+                <VerifiedSenderMark
+                  address={message.from[0]}
+                  check={message.senderCheck}
+                  iconShown={preferences.senderIconInMessage}
+                />
                 <SenderWarningMark check={message.senderCheck} />
                 {message.to.length > 0 && (
                   <>

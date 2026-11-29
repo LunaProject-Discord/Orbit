@@ -149,6 +149,8 @@ export function useSenderIcon(
   enabled: boolean,
   /** 差出人でない相手 (宛先、宛先の候補)。senderIconSources を参照。 */
   contact = false,
+  /** BIMI のロゴだけを探す (アイコンを出さないときに、送信元の印のためだけに確かめる)。 */
+  bimiOnly = false,
 ): SenderIcon | null {
   const senderIconGravatar = useSenderIconGravatar();
   const wantedGeneration = useSyncExternalStore(
@@ -156,9 +158,13 @@ export function useSenderIcon(
     currentGeneration,
     () => 0,
   );
-  const sources =
+  const sources: SenderIconSource[] =
     enabled && address
-      ? senderIconSources(check, senderIconGravatar, contact)
+      ? bimiOnly
+        ? isVerifiedSender(check)
+          ? ["bimi"]
+          : []
+        : senderIconSources(check, senderIconGravatar, contact)
       : [];
   const key =
     address && sources.length > 0
@@ -192,4 +198,19 @@ export function useSenderIcon(
   if (!key) return null;
   if (icon?.key === key) return icon.icon;
   return resolved.get(key)?.icon ?? null;
+}
+
+/**
+ * 差出人のロゴを BIMI (証明書 VMC・CMC 付き) で確かめられたか。確かめられたときだけ、
+ * 送信元を確認済みの印を出す (DMARC の合格だけでは、似せたドメインでも合格するため出さない)。
+ * iconShown は、同じ差出人のアイコンを出しているか。出していればその取得結果を使い、
+ * 出していなければ BIMI のロゴだけを確かめる。
+ */
+export function useBimiVerified(
+  address: string | null | undefined,
+  check: SenderCheck | null | undefined,
+  iconShown: boolean,
+): boolean {
+  const icon = useSenderIcon(address, check, true, false, !iconShown);
+  return icon?.source === "bimi";
 }
