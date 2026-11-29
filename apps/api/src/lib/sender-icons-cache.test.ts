@@ -11,6 +11,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createSenderIconService,
+  expireIconsOnNewBuild,
   type FetchBytes,
   type IconDeps,
   REFRESH_MIN_AGE_MS,
@@ -87,5 +88,33 @@ describe.skipIf(!adminUrl)("差出人のアイコンのキャッシュ", () => {
     time += 60_000;
     await find(true);
     expect(requests).toBe(2);
+  });
+
+  it("版が変わったら (デプロイしたら)、覚えているアイコンを期限切れにして取り直す", async () => {
+    const time = Date.parse("2026-11-29T00:00:00Z");
+    let requests = 0;
+    const deps: IconDeps = {
+      fetchBytes: async (url) => {
+        if (!url.endsWith("/favicon.ico")) return null;
+        requests++;
+        return { contentType: "image/png", body: PNG, url };
+      },
+      resolveTxt: async () => [],
+    };
+    const service = createSenderIconService(db, deps, () => time);
+    const find = () => service.find("info@deploy.example.org", ["favicon"]);
+    await find();
+    expect(requests).toBe(1);
+    expect(await expireIconsOnNewBuild(db, "1.0.0+aaa", () => time)).toBe(true);
+    await find();
+    expect(requests).toBe(2);
+    // 同じ版で起動し直しただけなら取り直さない。
+    expect(await expireIconsOnNewBuild(db, "1.0.0+aaa", () => time)).toBe(
+      false,
+    );
+    await find();
+    expect(requests).toBe(2);
+    // 手元の開発 (版なし) では何もしない。
+    expect(await expireIconsOnNewBuild(db, null, () => time)).toBe(false);
   });
 });

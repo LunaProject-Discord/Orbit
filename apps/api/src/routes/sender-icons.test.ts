@@ -61,4 +61,41 @@ describe("差出人のアイコンの受け口", () => {
     await get("favicon", { "X-Icon-Refresh": "1" });
     expect(refreshes).toEqual([false, true]);
   });
+
+  it("ETag にサーバーの版を含め、同じなら 304、版が変われば中身を返す", async () => {
+    const make = (cacheTag: string) => {
+      const app = new Hono<AppEnv>();
+      app.use(async (c, next) => {
+        c.set("user", { id: "u1" } as AppEnv["Variables"]["user"]);
+        await next();
+      });
+      app.route(
+        "/sender-icons",
+        senderIconRoutes({
+          icons: {
+            find: async () => ({
+              contentType: "image/png",
+              data: Buffer.from("png"),
+              source: "favicon" as const,
+            }),
+          },
+          allowGravatar: async () => false,
+          cacheTag,
+        }),
+      );
+      return (headers: Record<string, string> = {}) =>
+        app.request("/sender-icons?address=a@example.com&sources=favicon", {
+          headers,
+        });
+    };
+    const before = make("1.0.0+aaa");
+    const first = await before();
+    const etag = first.headers.get("etag") ?? "";
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toContain("no-cache");
+    expect((await before({ "if-none-match": etag })).status).toBe(304);
+    // デプロイで版が変わると、端末の控えは使わない。
+    const after = make("1.0.1+bbb");
+    expect((await after({ "if-none-match": etag })).status).toBe(200);
+  });
 });

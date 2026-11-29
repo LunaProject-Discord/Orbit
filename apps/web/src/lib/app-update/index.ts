@@ -6,6 +6,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { reloadSenderIcons } from "@/lib/sender-icon";
 import { apiUrl } from "@/lib/server-url";
 import {
   bodyPlatform,
@@ -235,10 +236,22 @@ async function runCheck(): Promise<void> {
 
 // --- 接続先のサーバーの情報と、アプリ本体の更新 ---
 
+/** 前に読んだサーバーの版 (接続先・版・コミット)。 */
+let lastServerBuild: string | null = null;
+
 /** 接続先のサーバーの情報を読み、アプリ本体の更新を確かめる。manual は設定から押したとき。 */
 export async function refreshServerInfo(manual = false): Promise<void> {
   const server = apiUrl();
   const info = await fetchServerInfo(server);
+  if (info) {
+    // 開いている間にサーバーがデプロイされたら、差出人のアイコンを取り直す
+    // (サーバーもデプロイで取り直す。lib/sender-icon.ts)。
+    const build = `${server}|${info.version}|${info.commit ?? ""}`;
+    if (lastServerBuild !== null && lastServerBuild !== build) {
+      reloadSenderIcons();
+    }
+    lastServerBuild = build;
+  }
   setState({
     server: info,
     compatibility: info ? compatibility(info.api) : "ok",

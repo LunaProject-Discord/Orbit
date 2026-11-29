@@ -6,7 +6,7 @@ import {
   resolvesToPrivateAddress,
 } from "@orbit/core";
 import { type Database, senderIcons } from "@orbit/db";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
 import { verifyMarkCertificate } from "./mark-certificate.js";
 
@@ -20,9 +20,18 @@ import { verifyMarkCertificate } from "./mark-certificate.js";
  */
 
 /** 探す取得元。端末が、差出人の確認結果と設定から選んで渡す。 */
-export type IconSource = "bimi" | "gravatar" | "favicon";
+/**
+ * bimi: 証明書 (VMC・CMC) を確かめた BIMI のロゴ。bimi-logo: 証明書の無い BIMI のレコードの
+ * l= のロゴ (送信元の確認が取れたメールだけに使う。確認済みの印は出さない)。
+ */
+export type IconSource = "bimi" | "bimi-logo" | "gravatar" | "favicon";
 
-export const ICON_SOURCES: IconSource[] = ["bimi", "gravatar", "favicon"];
+export const ICON_SOURCES: IconSource[] = [
+  "bimi",
+  "bimi-logo",
+  "gravatar",
+  "favicon",
+];
 
 export type IconImage = { contentType: string; data: Buffer };
 
@@ -58,6 +67,8 @@ export const REFRESH_MIN_AGE_MS = 60 * 60 * 1000;
 /** BIMI の証明書 (PEM、中にロゴを含む) の大きさの上限。 */
 const MAX_MARK_CERTIFICATE_BYTES = 256 * 1024;
 const MAX_IMAGE_BYTES = 256 * 1024;
+/** BIMI の l= のロゴの大きさの上限 (BIMI では 32KB 以下が推奨)。 */
+const MAX_BIMI_LOGO_BYTES = 64 * 1024;
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 6_000;
@@ -477,19 +488,30 @@ async function lookupBimiRecord(
  * (l= のロゴは使わない)。証明書が無いと、似せたドメインに他社のロゴを置かれても
  * 見分けられないため。
  */
+/** BIMI のレコード。ドメインに無ければ組織のドメインのもの。無ければ null。 */
+async function findBimiRecord(
+  deps: IconDeps,
+  domain: string,
+): Promise<{ record: BimiRecord | null; recordDomain: string } | null> {
+  let recordDomain = domain;
+  let record = await lookupBimiRecord(deps, domain);
+  const org = organizationalDomain(domain);
+  if (record === "missing" && org !== domain) {
+    recordDomain = org;
+    record = await lookupBimiRecord(deps, org);
+  }
+  return record === "missing" ? null : { record, recordDomain };
+}
+
 export async function fetchBimi(
   deps: IconDeps,
   domain: string,
 ): Promise<Lookup> {
   try {
-    let recordDomain = domain;
-    let record = await lookupBimiRecord(deps, domain);
-    const org = organizationalDomain(domain);
-    if (record === "missing" && org !== domain) {
-      recordDomain = org;
-      record = await lookupBimiRecord(deps, org);
-    }
-    if (record === "missing" || !record?.authority) return null;
+    const found = await findBimiRecord(deps, domain);
+    const record = found?.record;
+    if (!found || !record?.authority) return null;
+    const recordDomain = found.recordDomain;
     const result = await deps.fetchBytes(record.authority, {
       maxBytes: MAX_MARK_CERTIFICATE_BYTES,
       accept: "application/pem-certificate-chain, application/x-pem-file, */*",
@@ -512,6 +534,33 @@ export async function fetchBimi(
     if (svg === "error") return "error";
     if (!svg) return null;
     const image = acceptImage(Buffer.from(svg, "utf8"));
+    // BIMI のロゴは SVG だけ。
+    return image?.contentType === "image/svg+xml" ? image : null;
+  } catch {
+    return "error";
+  }
+}
+
+/**
+ * 証明書の無い BIMI のレコード (l= だけ) のロゴ。証明書 (a=) があるレコードは fetchBimi で
+ * 確かめるので、ここでは使わない (証明書を確かめられなかったロゴを、l= から出さないため)。
+ * ロゴは https で取得し (内部ネットワークは fetchBytes が拒む)、SVG だけを無害化して使う。
+ * 誰でも置けるロゴなので、送信元の確認が取れたメールだけに使う (端末が bimi-logo を頼む条件)。
+ */
+export async function fetchBimiLogo(
+  deps: IconDeps,
+  domain: string,
+): Promise<Lookup> {
+  try {
+    const found = await findBimiRecord(deps, domain);
+    const record = found?.record;
+    if (!record?.logo || record.authority) return null;
+    const result = await deps.fetchBytes(record.logo, {
+      maxBytes: MAX_BIMI_LOGO_BYTES,
+      accept: "image/svg+xml",
+    });
+    if (!result) return null;
+    const image = acceptImage(result.body);
     // BIMI のロゴは SVG だけ。
     return image?.contentType === "image/svg+xml" ? image : null;
   } catch {
@@ -631,6 +680,64 @@ export async function fetchFavicon(
 // キャッシュ付きの取得
 // ---------------------------------------------------------------------------
 
+/** キャッシュ (sender_icons) に、どの版のサーバーで作ったかを覚えておく行のキー。 */
+const BUILD_MARKER_KEY = "meta:build";
+
+/**
+ * アイコンのキャッシュの版 (サーバーの版とコミット)。手元の開発 (版を埋め込まないビルド) では
+ * null で、起動のたびに取り直すことはしない。
+ */
+export function iconCacheBuild(build: {
+  version: string;
+  commit: string | null;
+}): string | null {
+  if (build.commit) return `${build.version}+${build.commit}`;
+  return build.version === "0.0.0-dev" ? null : build.version;
+}
+
+/**
+ * デプロイしたとき (サーバーの版が前回と違うとき) に、覚えているアイコンをすべて期限切れにする。
+ * 消さずに期限切れにするので、取り直せなかったときは前の画像を使い続ける (BIMI のロゴを除く)。
+ * 取り直すのは、次に表示されたときに 1 つずつ (一度に相手のサーバーへ問い合わせない)。
+ * 期限切れにしたら true。
+ */
+export async function expireIconsOnNewBuild(
+  db: Database,
+  build: string | null,
+  now: () => number = Date.now,
+): Promise<boolean> {
+  if (!build) return false;
+  const [marker] = await db
+    .select({ data: senderIcons.data })
+    .from(senderIcons)
+    .where(eq(senderIcons.key, BUILD_MARKER_KEY));
+  if (marker?.data?.toString("utf8") === build) return false;
+  const at = new Date(now());
+  await db.transaction(async (tx) => {
+    await tx
+      .update(senderIcons)
+      .set({ expiresAt: at })
+      .where(
+        and(
+          ne(senderIcons.key, BUILD_MARKER_KEY),
+          sql`${senderIcons.expiresAt} > ${at}`,
+        ),
+      );
+    const values = {
+      contentType: null,
+      data: Buffer.from(build, "utf8"),
+      fetchedAt: at,
+      // 版の印は期限切れにしない。
+      expiresAt: new Date("9999-12-31T00:00:00Z"),
+    };
+    await tx
+      .insert(senderIcons)
+      .values({ key: BUILD_MARKER_KEY, ...values })
+      .onConflictDoUpdate({ target: senderIcons.key, set: values });
+  });
+  return true;
+}
+
 export type SenderIconService = {
   /**
    * 差出人のアドレスについて、sources の順に探し、最初に見つかったものを返す。
@@ -740,6 +847,12 @@ export function createSenderIconService(
             `bimi-mark:${domain}`,
             () => fetchBimi(deps, domain),
             { foundTtl: BIMI_FOUND_TTL_MS, keepOnError: false, refresh },
+          );
+        } else if (source === "bimi-logo") {
+          image = await cachedLookup(
+            `bimi-logo:${domain}`,
+            () => fetchBimiLogo(deps, domain),
+            { foundTtl: BIMI_FOUND_TTL_MS },
           );
         } else if (source === "gravatar") {
           const hash = gravatarHash(address);

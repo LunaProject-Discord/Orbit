@@ -7,6 +7,7 @@ import {
   ShieldIcon,
   TriangleAlertIcon,
 } from "lucide-react";
+import { Fragment } from "react";
 import { Hint } from "@/components/hint";
 import {
   type Address,
@@ -213,11 +214,17 @@ export function AuthResultsRows({
   iconShown: boolean;
 }) {
   const bimi = useBimiVerified(from?.address, check, iconShown);
-  if (!auth) return null;
-  const items: { name: string; result: AuthMethodResult }[] = [];
-  if (auth.dmarc) items.push({ name: "DMARC", result: auth.dmarc });
-  if (auth.spf) items.push({ name: "SPF", result: auth.spf });
-  for (const dkim of auth.dkim) items.push({ name: "DKIM", result: dkim });
+  // DMARC・SPF・DKIM は、結果が無くても「結果なし」として必ず並べる (合格のときも含めて見られるように)。
+  const items: { name: string; result: AuthMethodResult | null }[] = [];
+  if (auth) {
+    items.push({ name: "DMARC", result: auth.dmarc });
+    items.push({ name: "SPF", result: auth.spf });
+    if (auth.dkim.length === 0) items.push({ name: "DKIM", result: null });
+    for (const dkim of auth.dkim) items.push({ name: "DKIM", result: dkim });
+    if (auth.compauth) {
+      items.push({ name: "Microsoft の総合判定", result: auth.compauth });
+    }
+  }
   const passed = isVerifiedSender(check);
   const warnings = check?.warnings ?? [];
   const failed = warnings.some(
@@ -249,11 +256,23 @@ export function AuthResultsRows({
               tone: "text-muted-foreground",
               text: "差出人のドメインから送信 (DMARC に合格)",
             }
-          : {
-              Icon: ShieldIcon,
-              tone: "text-muted-foreground",
-              text: "確認の結果が足りません",
-            };
+          : !check
+            ? {
+                Icon: ShieldIcon,
+                tone: "text-muted-foreground",
+                text: "確認中",
+              }
+            : !auth
+              ? {
+                  Icon: ShieldIcon,
+                  tone: "text-muted-foreground",
+                  text: "受信サーバーの判定結果がありません",
+                }
+              : {
+                  Icon: ShieldIcon,
+                  tone: "text-muted-foreground",
+                  text: "確認の結果が足りません",
+                };
   return (
     <>
       <dt className="text-muted-foreground">送信元の確認</dt>
@@ -266,22 +285,31 @@ export function AuthResultsRows({
           {status.text}
         </span>
         {items.length > 0 && (
-          <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+          <span
+            className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs"
+            data-slot="auth-methods"
+          >
             {items.map((item, index) => (
-              <span
+              <Fragment
                 // 同じ方式 (DKIM) が複数並ぶことがあるので、位置も使う。
                 key={`${item.name}-${index}`}
-                className="min-w-0 break-words"
               >
-                <span className="text-muted-foreground">{item.name}: </span>
-                <span className={resultTone(item.result.result)}>
-                  {resultLabel(item.result)}
+                <span className="text-muted-foreground">{item.name}</span>
+                <span
+                  className={cn(
+                    "min-w-0 break-words",
+                    item.result
+                      ? resultTone(item.result.result)
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {item.result ? resultLabel(item.result) : "結果なし"}
                 </span>
-              </span>
+              </Fragment>
             ))}
           </span>
         )}
-        {auth.authservId && (
+        {auth?.authservId && (
           <span className="text-muted-foreground text-xs">
             判定したサーバー: {auth.authservId}
           </span>

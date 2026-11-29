@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
-let iconSource: "bimi" | "favicon" = "favicon";
+let iconSource: "bimi" | "bimi-logo" | "favicon" = "favicon";
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   fetchSenderIcon: vi.fn(async () => ({
@@ -12,7 +12,7 @@ vi.mock("@/lib/api", async (original) => ({
   })),
 }));
 
-const { SenderWarningMark, VerifiedSenderMark } = await import(
+const { AuthResultsRows, SenderWarningMark, VerifiedSenderMark } = await import(
   "./sender-check"
 );
 const { SenderAvatar } = await import("./sender-avatar");
@@ -88,7 +88,7 @@ describe("送信元の印", () => {
 
   it("アイコンの右下に、BIMI なら緑の盾、注意があれば印を重ねる (合格だけなら何も重ねない)", async () => {
     const badge = async (
-      source: "bimi" | "favicon",
+      source: "bimi" | "bimi-logo" | "favicon",
       check: Parameters<typeof SenderAvatar>[0]["check"],
       address: string,
     ) => {
@@ -104,6 +104,8 @@ describe("送信元の印", () => {
     };
     expect(await badge("bimi", passed, "a@logo.example.com")).toBe("bimi");
     expect(await badge("favicon", passed, "a@plain.example.com")).toBeNull();
+    // 証明書の無い BIMI のロゴは、アイコンとしてだけ使い、緑の盾は出さない。
+    expect(await badge("bimi-logo", passed, "a@nocert.example.com")).toBeNull();
     expect(
       await badge(
         "favicon",
@@ -116,5 +118,49 @@ describe("送信元の印", () => {
         "a@spoof.example.com",
       ),
     ).toBe("warning");
+  });
+
+  it("詳細には、合格のときも DMARC・SPF・DKIM の結果を並べ、無いものは結果なしと出す", async () => {
+    iconSource = "favicon";
+    const { container, root } = await render(
+      <dl>
+        <AuthResultsRows
+          auth={{
+            authservId: "mx.google.com",
+            spf: { result: "pass", domain: "example.com" },
+            dkim: [],
+            dmarc: { result: "pass", domain: "example.com" },
+            compauth: null,
+          }}
+          check={passed}
+          from={{ address: "news@example.com" }}
+          iconShown
+        />
+      </dl>,
+    );
+    const text = container.querySelector(
+      "[data-slot=auth-methods]",
+    )?.textContent;
+    expect(text).toContain("DMARC合格 (example.com)");
+    expect(text).toContain("SPF合格 (example.com)");
+    expect(text).toContain("DKIM結果なし");
+    act(() => root.unmount());
+  });
+
+  it("判定結果が無いメールでも、送信元の確認の行を出す", async () => {
+    const { container, root } = await render(
+      <dl>
+        <AuthResultsRows
+          auth={null}
+          check={{ verified: false, warnings: [], claimed: null, version: 2 }}
+          from={{ address: "a@example.com" }}
+          iconShown
+        />
+      </dl>,
+    );
+    expect(container.textContent).toContain(
+      "受信サーバーの判定結果がありません",
+    );
+    act(() => root.unmount());
   });
 });
