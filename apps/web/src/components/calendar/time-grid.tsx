@@ -2,7 +2,7 @@
 
 import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon, RepeatIcon } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { CALENDAR_BRAND, weekdayTone } from "@/components/calendar/colors";
 import { PAN_TRANSITION } from "@/components/calendar/period-swipe";
@@ -76,6 +76,19 @@ export function TimeGrid({
   pad?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 時間の格子のスクロールバーの幅。見出しと終日の段の右端をそろえるのに使う。スマホなど
+  // バーを重ねて出す端末では 0 なので、右に余白を作らない。
+  const [scrollbarWidth, setScrollbarWidth] = useState(0);
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const update = () =>
+      setScrollbarWidth(element.offsetWidth - element.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const first = days[0];
   const last = days[days.length - 1];
 
@@ -153,7 +166,10 @@ export function TimeGrid({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 日付の見出し */}
-      <div className="flex shrink-0 border-b pr-3">
+      <div
+        className="flex shrink-0 border-b"
+        style={{ paddingRight: scrollbarWidth }}
+      >
         <div className={cn(gutter, "shrink-0")} />
         <div className="min-w-0 flex-1 overflow-hidden">
           <div className={trackClass} style={track}>
@@ -196,7 +212,10 @@ export function TimeGrid({
         </div>
       </div>
       {/* 終日 */}
-      <div className="relative flex shrink-0 border-b pr-3">
+      <div
+        className="relative flex shrink-0 border-b"
+        style={{ paddingRight: scrollbarWidth }}
+      >
         <div
           className={cn(
             gutter,
@@ -262,19 +281,17 @@ export function TimeGrid({
                     }}
                   >
                     {clipped ? (
-                      // 見えている期間の外へ続く帯は、見えている部分の真ん中に題名を出す
+                      // 見えている期間の外へ続く帯は、見えている部分の左から題名を出す
                       // (帯の始まりが隠れた隣の期間にあっても題名が見えるように)。
                       <span
-                        className="absolute inset-y-0 grid grid-cols-[minmax(14px,1fr)_minmax(0,auto)_minmax(14px,1fr)] items-center px-1.5"
+                        className="absolute inset-y-0 flex items-center gap-1 px-2"
                         style={{
                           left: `${((shownFrom - bar.from) / span) * 100}%`,
                           width: `${((shownTo - shownFrom + 1) / span) * 100}%`,
                         }}
                       >
-                        {continuesBefore ? (
-                          <ChevronLeftIcon className="size-3.5" />
-                        ) : (
-                          <span />
+                        {continuesBefore && (
+                          <ChevronLeftIcon className="size-3.5 shrink-0" />
                         )}
                         <span
                           className={cn(
@@ -285,7 +302,7 @@ export function TimeGrid({
                           {itemTitle(bar.item)}
                         </span>
                         {continuesAfter && (
-                          <ChevronRightIcon className="size-3.5 justify-self-end" />
+                          <ChevronRightIcon className="ml-auto size-3.5 shrink-0" />
                         )}
                       </span>
                     ) : (
@@ -399,7 +416,7 @@ export function TimeGrid({
                               : 3,
                             width: overlapped
                               ? "calc(70% - 6px)"
-                              : "calc(100% - 8px)",
+                              : "calc(100% - 6px)",
                             zIndex: entry.column + 1,
                             boxShadow: overlapped
                               ? "0 0 0 1.5px var(--background)"
@@ -464,7 +481,6 @@ export function TimeGrid({
               })}
             </div>
           </div>
-          <div className="w-3 shrink-0" />
         </div>
       </div>
     </div>
