@@ -45,6 +45,10 @@ import {
   itemTitle,
   type SelectHandler,
 } from "@/components/calendar/types";
+import {
+  type DragPreview,
+  useEventDrag,
+} from "@/components/calendar/use-event-drag";
 import { CalendarViewMenu } from "@/components/calendar/view-menu";
 import { YearView } from "@/components/calendar/year-view";
 import { useSidebarPeek } from "@/components/mail/sidebar-rail";
@@ -88,6 +92,7 @@ import {
   AGENDA_DAYS,
   type CalendarView,
   daysBetween,
+  type LocalOccurrence,
   localTimeZone,
   shiftDate,
   shortMonthTitle,
@@ -250,7 +255,13 @@ export function CalendarApp({ user }: { user: User }) {
     mode: "decline" | "organizer";
   } | null>(null);
   const [scope, setScope] = useState<
-    | { action: "save"; form: EventForm; item: DisplayItem }
+    | {
+        action: "save";
+        form: EventForm;
+        item: DisplayItem;
+        /** 編集の画面から (editor) か、ドラッグで動かした (drag) か。 */
+        via: "editor" | "drag";
+      }
     | { action: "delete"; item: DisplayItem }
     | null
   >(null);
@@ -608,6 +619,33 @@ export function CalendarApp({ user }: { user: User }) {
     });
   }, [data, eventsById, calendarIndex, timeZone, colorOf]);
 
+  // 予定のドラッグ (日時の変更)。動かしている間と、繰り返しの予定の範囲を選ぶまでは、動かした先に描く。
+  const [heldMove, setHeldMove] = useState<DragPreview | null>(null);
+  // 招待された予定は日時を変えられない (返事と通知だけ)。
+  const canMove = (item: DisplayItem) =>
+    !item.readOnly &&
+    item.event.status !== "cancelled" &&
+    inviteRole(item.event) !== "attendee";
+  const drag = useEventDrag({
+    findItem: (key) => items.find((item) => item.key === key),
+    canMove,
+    timeZone,
+    onDrop: (item, local) => moveItem(item, local, null),
+  });
+  const movePreview = drag.preview ?? heldMove;
+  const shownItems = useMemo(
+    () =>
+      movePreview
+        ? items.map((item) =>
+            item.key === movePreview.key
+              ? { ...item, local: movePreview.local }
+              : item,
+          )
+        : items,
+    [items, movePreview],
+  );
+  const movingKey = drag.heldKey ?? heldMove?.key ?? null;
+
   // 移った日の回が表示に出たら、詳細を開く。
   useEffect(() => {
     if (!opening?.located || !opening.day || !data) return;
@@ -740,6 +778,69 @@ export function CalendarApp({ user }: { user: User }) {
     [items],
   );
 
+  /**
+   * 開いていた予定 (opened) の変更を送る。開いたときの値と比べて、変えた項目だけを送る
+   * (ほかの端末の変更を上書きしない)。繰り返しの予定で範囲をまだ選んでいなければ、範囲の確認を
+   * 出して false を返す。送れない値なら例外を投げる。
+   */
+  const applyChanges = (
+    opened: DisplayItem,
+    item: DisplayItem,
+    form: EventForm,
+    chosen: ChangeScope | null,
+    via: "editor" | "drag",
+  ): boolean => {
+    if (!client) throw new Error("client");
+    const before = eventFormOf(opened.event, opened.local);
+    const formed = formChanges(form, timeZone, before);
+    if (!formed) throw new Error("invalid");
+    // 招待された予定は、通知と予定あり / 空きだけを送る (10 章の 2)。
+    const changes =
+      inviteRole(opened.event) === "attendee"
+        ? attendeeEditableChanges(formed)
+        : formed;
+    if (Object.keys(changes).length === 0) return true;
+    const recurrenceId = itemRecurrenceId(item);
+    if (item.repeating && chosen === null) {
+      setScope({ action: "save", form, item, via });
+      return false;
+    }
+    if (item.repeating && chosen === "this" && recurrenceId) {
+      const { recurrence: _ignored, ...rest } = changes;
+      const masterId = item.event.parentId ?? item.event.id;
+      client.updateOccurrence(masterId, recurrenceId, rest);
+    } else if (item.repeating && chosen === "all") {
+      const master = masterOf(item);
+      if (!master) throw new Error("master");
+      const forMaster: EventFields = { ...changes };
+      if (changes.time) {
+        forMaster.time = shiftMasterTime(master, item.local, changes.time);
+      }
+      client.updateEvent(master.id, forMaster);
+    } else {
+      client.updateEvent(item.event.id, changes);
+    }
+    return true;
+  };
+
+  /** ドラッグで動かした予定の日時を変える。 */
+  const moveItem = (
+    target: DisplayItem,
+    local: LocalOccurrence,
+    chosen: ChangeScope | null,
+  ) => {
+    const item = currentItem(target) ?? target;
+    try {
+      const form = eventFormOf(target.event, local);
+      if (!applyChanges(target, item, form, chosen, "drag")) {
+        // 範囲を選ぶまで、動かした先に描いておく。
+        setHeldMove({ key: target.key, local, dayOnly: false });
+      }
+    } catch {
+      showNotice("予定を変更できませんでした。もう一度お試しください。");
+    }
+  };
+
   const save = (form: EventForm, chosen: ChangeScope | null) => {
     if (!editor) return;
     if (!client) {
@@ -759,42 +860,8 @@ export function CalendarApp({ user }: { user: User }) {
           id: randomUuid(),
           calendarId: form.calendarId,
         });
-      } else {
-        // 開いたときの値と比べて、変えた項目だけを送る (ほかの端末の変更を上書きしない)。
-        const before = eventFormOf(opened.event, opened.local);
-        const formed = formChanges(form, timeZone, before);
-        if (!formed) throw new Error("invalid");
-        // 招待された予定は、通知と予定あり / 空きだけを送る (10 章の 2)。
-        const changes =
-          inviteRole(opened.event) === "attendee"
-            ? attendeeEditableChanges(formed)
-            : formed;
-        if (Object.keys(changes).length > 0) {
-          const recurrenceId = itemRecurrenceId(item);
-          if (item.repeating && chosen === null) {
-            setScope({ action: "save", form, item });
-            return;
-          }
-          if (item.repeating && chosen === "this" && recurrenceId) {
-            const { recurrence: _ignored, ...rest } = changes;
-            const masterId = item.event.parentId ?? item.event.id;
-            client.updateOccurrence(masterId, recurrenceId, rest);
-          } else if (item.repeating && chosen === "all") {
-            const master = masterOf(item);
-            if (!master) throw new Error("master");
-            const forMaster: EventFields = { ...changes };
-            if (changes.time) {
-              forMaster.time = shiftMasterTime(
-                master,
-                item.local,
-                changes.time,
-              );
-            }
-            client.updateEvent(master.id, forMaster);
-          } else {
-            client.updateEvent(item.event.id, changes);
-          }
-        }
+      } else if (!applyChanges(opened, item, form, chosen, "editor")) {
+        return;
       }
       // 保存を待たずに閉じる (表示はその場で変わり、送信待ちから順に送られる)。
       setEditor(null);
@@ -1306,7 +1373,8 @@ export function CalendarApp({ user }: { user: User }) {
       <MonthGrid
         month={date.with({ day: 1 })}
         days={days}
-        items={items}
+        items={shownItems}
+        movingKey={movingKey}
         today={today}
         holidays={holidays}
         selectedKey={selectedItem?.key ?? null}
@@ -1317,7 +1385,8 @@ export function CalendarApp({ user }: { user: User }) {
       <MobileMonth
         month={date.with({ day: 1 })}
         selected={date}
-        items={items}
+        items={shownItems}
+        movingKey={movingKey}
         today={today}
         holidays={holidays}
         selectedKey={selectedItem?.key ?? null}
@@ -1386,7 +1455,9 @@ export function CalendarApp({ user }: { user: User }) {
       <TimeGrid
         days={daysBetween(dataRange.from, dataRange.to)}
         pad={pad}
-        items={items}
+        items={shownItems}
+        movingKey={movingKey}
+        canMove={canMove}
         timeZone={timeZone}
         today={today}
         now={now}
@@ -1668,8 +1739,11 @@ export function CalendarApp({ user }: { user: User }) {
             onRespond={respond}
             onCreate={openCreate}
             onShowDay={shownView === "day" ? null : (day) => goTo(day, "day")}
+            onHold={drag.hold}
           >
-            <div className={CONTENT_BOX}>{content}</div>
+            <div className={CONTENT_BOX} {...drag.rootProps}>
+              {content}
+            </div>
           </CalendarContextMenu>
         )}
         {!medium && (
@@ -1682,6 +1756,19 @@ export function CalendarApp({ user }: { user: User }) {
             <PlusIcon />
             作成
           </Button>
+        )}
+        {/* 指で月の表示の日へ動かしている間は、指の上に予定の名前を出す (指で隠れないように)。 */}
+        {drag.ghost && (
+          <div
+            className="pointer-events-none fixed z-[80] max-w-48 -translate-x-1/2 -translate-y-full truncate rounded-md px-2 py-1 font-medium text-white text-xs shadow-lg"
+            style={{
+              left: drag.ghost.x,
+              top: drag.ghost.y - 28,
+              background: drag.ghost.item.color,
+            }}
+          >
+            {itemTitle(drag.ghost.item)}
+          </div>
         )}
       </main>
 
@@ -1752,10 +1839,28 @@ export function CalendarApp({ user }: { user: User }) {
           const current = scope;
           setScope(null);
           if (!current) return;
-          if (current.action === "save") save(current.form, chosen);
+          if (current.action === "save" && current.via === "drag") {
+            setHeldMove(null);
+            try {
+              applyChanges(
+                current.item,
+                current.item,
+                current.form,
+                chosen,
+                "drag",
+              );
+            } catch {
+              showNotice(
+                "予定を変更できませんでした。もう一度お試しください。",
+              );
+            }
+          } else if (current.action === "save") save(current.form, chosen);
           else remove(current.item, chosen);
         }}
-        onCancel={() => setScope(null)}
+        onCancel={() => {
+          setScope(null);
+          setHeldMove(null);
+        }}
       />
       <ConflictList
         open={conflictsOpen}

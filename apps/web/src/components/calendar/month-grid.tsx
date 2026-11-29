@@ -32,6 +32,7 @@ export function MonthGrid({
   selectedKey,
   onSelect,
   onSelectDay,
+  movingKey = null,
 }: {
   /** 表示している月 (1 日)。 */
   month: Temporal.PlainDate;
@@ -42,6 +43,8 @@ export function MonthGrid({
   selectedKey: string | null;
   onSelect: SelectHandler;
   onSelectDay: (day: Temporal.PlainDate) => void;
+  /** ドラッグで動かしている予定。 */
+  movingKey?: string | null;
 }) {
   const weeks = useMemo(() => {
     const result: Temporal.PlainDate[][] = [];
@@ -181,6 +184,7 @@ export function MonthGrid({
                             "flex h-5 min-w-0 items-center gap-1.5 rounded px-1 text-left text-xs hover:bg-muted",
                             item.pending && "opacity-70",
                             selectedKey === item.key && "ring-2 ring-ring",
+                            movingKey === item.key && "bg-muted shadow-md",
                           )}
                         >
                           <span
@@ -241,6 +245,7 @@ export function MonthGrid({
                       bar.item.pending &&
                         "border border-dashed bg-background! text-foreground",
                       selectedKey === bar.item.key && "ring-2 ring-ring",
+                      movingKey === bar.item.key && "z-10 shadow-lg",
                     )}
                     style={{
                       top: 32 + bar.lane * (ROW + 2),

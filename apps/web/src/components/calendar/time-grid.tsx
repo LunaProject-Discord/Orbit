@@ -53,6 +53,8 @@ export function TimeGrid({
   onCreateAt,
   onSelectDay,
   pad = 0,
+  movingKey = null,
+  canMove,
 }: {
   /** 描く日。前後に pad 日ずつ、隠れた隣の期間を含む。 */
   days: Temporal.PlainDate[];
@@ -74,6 +76,10 @@ export function TimeGrid({
    * 隣の期間が途切れずに見えるようにする。見えるのは真ん中の days.length - 2 * pad 日。
    */
   pad?: number;
+  /** ドラッグで動かしている予定。 */
+  movingKey?: string | null;
+  /** ドラッグで日時を変えられる予定か (上下の端をつかめるようにする)。 */
+  canMove?: (item: DisplayItem) => boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // 時間の格子のスクロールバーの幅。見出しと終日の段の右端をそろえるのに使う。スマホなど
@@ -229,6 +235,7 @@ export function TimeGrid({
             {days.map((day) => (
               <div
                 key={day.toString()}
+                data-calendar-day={day.toString()}
                 className="flex-1 border-l"
                 style={{ minHeight: Math.max(36, laneCount * 27 + 8) }}
               />
@@ -272,6 +279,7 @@ export function TimeGrid({
                       bar.item.pending &&
                         "border border-dashed bg-background! text-foreground",
                       selectedKey === bar.item.key && "ring-2 ring-ring",
+                      movingKey === bar.item.key && "z-10 shadow-lg",
                     )}
                     style={{
                       gridColumn: `${bar.from + 1} / ${bar.to + 2}`,
@@ -331,7 +339,11 @@ export function TimeGrid({
         </div>
       </div>
       {/* 時間の格子 */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={scrollRef}
+        data-calendar-scroll=""
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         <div className="relative flex" style={{ height: HOUR * 24 }}>
           <div className={cn(gutter, "shrink-0")}>
             {HOURS.map((hour) => (
@@ -393,6 +405,8 @@ export function TimeGrid({
                       );
                       const overlapped = entry.columns > 1;
                       const item = entry.item;
+                      const moving = movingKey === item.key;
+                      const resizable = canMove?.(item) ?? false;
                       return (
                         <button
                           key={entry.id}
@@ -406,6 +420,7 @@ export function TimeGrid({
                             item.pending &&
                               "border border-l-[3px] border-dashed",
                             selectedKey === item.key && "ring-2 ring-ring",
+                            moving && "shadow-lg",
                           )}
                           style={{
                             top: top + 1,
@@ -417,7 +432,7 @@ export function TimeGrid({
                             width: overlapped
                               ? "calc(70% - 6px)"
                               : "calc(100% - 6px)",
-                            zIndex: entry.column + 1,
+                            zIndex: moving ? 30 : entry.column + 1,
                             boxShadow: overlapped
                               ? "0 0 0 1.5px var(--background)"
                               : undefined,
@@ -450,6 +465,19 @@ export function TimeGrid({
                             <span className="block text-muted-foreground">
                               返事をしていません
                             </span>
+                          )}
+                          {/* 上下の端をマウスでつかむと、開始・終了を変えられる (指は端の近くを長押し)。 */}
+                          {resizable && (
+                            <>
+                              <span
+                                data-drag-edge="start"
+                                className="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize"
+                              />
+                              <span
+                                data-drag-edge="end"
+                                className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
+                              />
+                            </>
                           )}
                         </button>
                       );
