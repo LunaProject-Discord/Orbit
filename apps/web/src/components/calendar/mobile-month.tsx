@@ -178,10 +178,14 @@ export function MobileMonth({
   // 見せる高さは、この月の週の数 (最後の週が次の月と重なるときは、その週も含める)。
   const monthEnd = startOfWeek(first.add({ months: 1 }).subtract({ days: 1 }));
   const rows = start.until(monthEnd).days / 7 + 1;
-  const rowHeight =
-    expanded && areaHeight > 0
+  const expandedRow =
+    areaHeight > 0
       ? Math.max(WEEK_ROW, Math.floor((areaHeight - HANDLE_HEIGHT) / rows))
       : WEEK_ROW;
+  const rowHeight = expanded ? expandedRow : WEEK_ROW;
+  /** つまみをずらしている間の行の高さ (指に合わせて変える)。ずらしていなければ null。 */
+  const [dragRow, setDragRow] = useState<number | null>(null);
+  const dragging = dragRow !== null;
   // 行の高さは 1 フレーム遅れて追いかける。月が変わって新しく描いた行も、いったん前の高さで
   // 描いてから新しい高さへ動かすので、週の数が変わるとき・広げる / 戻すときになめらかに変わる。
   const [shownRowHeight, setShownRowHeight] = useState(rowHeight);
@@ -189,16 +193,36 @@ export function MobileMonth({
     const frame = requestAnimationFrame(() => setShownRowHeight(rowHeight));
     return () => cancelAnimationFrame(frame);
   }, [rowHeight]);
-  const chipCount = Math.max(0, Math.floor((rowHeight - CELL_HEAD) / CHIP_ROW));
+  const currentRow = dragRow ?? shownRowHeight;
+  const chipCount = Math.max(
+    0,
+    Math.floor((Math.max(rowHeight, currentRow) - CELL_HEAD) / CHIP_ROW),
+  );
+  // 予定の題名を日の中に並べるか。ずらしている間は、帯 1 本分より高くなったら並べる。
+  const chips = dragging ? currentRow >= WEEK_ROW + CHIP_ROW : expanded;
+  /** 指を離したら、向きに合わせて切り替え、今の高さから行き先の高さへ動かす。 */
+  const finishDrag = (dy: number) => {
+    const from = dragRow;
+    setDragRow(null);
+    const next = Math.abs(dy) < HANDLE_SWIPE_PX ? expanded : dy > 0;
+    if (from !== null) {
+      setShownRowHeight(from);
+      const target = next ? expandedRow : WEEK_ROW;
+      requestAnimationFrame(() => setShownRowHeight(target));
+    }
+    if (next !== expanded) changeExpanded(next);
+  };
 
   const week = (sunday: Temporal.PlainDate) => (
     <div
       key={sunday.toString()}
       className={cn(
-        "grid grid-cols-7 overflow-hidden text-center transition-[height] duration-200 ease-out motion-reduce:transition-none",
-        expanded && "border-t [[data-pan-current]>&:first-child]:border-t-0",
+        "grid grid-cols-7 overflow-hidden text-center",
+        !dragging &&
+          "transition-[height] duration-200 ease-out motion-reduce:transition-none",
+        chips && "border-t [[data-pan-current]>&:first-child]:border-t-0",
       )}
-      style={{ height: shownRowHeight }}
+      style={{ height: currentRow }}
     >
       {Array.from({ length: 7 }, (_, index) => {
         const day = sunday.add({ days: index });
@@ -219,7 +243,7 @@ export function MobileMonth({
             aria-label={`${day.month}月${day.day}日`}
             className={cn(
               "flex min-w-0 flex-col items-center gap-1 overflow-hidden pt-1",
-              expanded && "items-stretch gap-0.5",
+              chips && "items-stretch gap-0.5",
             )}
           >
             <span
@@ -236,7 +260,7 @@ export function MobileMonth({
             >
               {day.day}
             </span>
-            {expanded ? (
+            {chips ? (
               <DayChips
                 items={byDay.get(key) ?? []}
                 count={chipCount}
@@ -280,10 +304,13 @@ export function MobileMonth({
         >
           {/* 月によって週の数が変わるとき、広げる・戻すときは、高さをなめらかに変える。 */}
           <div
-            className="transition-[height] duration-200 ease-out motion-reduce:transition-none"
+            className={cn(
+              !dragging &&
+                "transition-[height] duration-200 ease-out motion-reduce:transition-none",
+            )}
             style={{
               height: Math.min(
-                rows * rowHeight,
+                rows * (dragRow ?? rowHeight),
                 areaHeight > 0
                   ? areaHeight - HANDLE_HEIGHT
                   : Number.POSITIVE_INFINITY,
@@ -303,7 +330,8 @@ export function MobileMonth({
             </div>
           </div>
         </PeriodSwipe>
-        {/* つまみ。押すか、下へずらすと広げ、上へずらすと予定の一覧に戻す。 */}
+        {/* つまみ。押すか、下へずらすと広げ、上へずらすと予定の一覧に戻す。ずらしている間は
+            格子の高さが指に合わせて変わる。 */}
         <div
           className="flex shrink-0 touch-none justify-center"
           style={{ height: HANDLE_HEIGHT }}
@@ -312,15 +340,24 @@ export function MobileMonth({
             handleDrag.current = { y: event.clientY, moved: false };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
-          onPointerUp={(event) => {
+          onPointerMove={(event) => {
             const drag = handleDrag.current;
             if (!drag) return;
             const dy = event.clientY - drag.y;
-            if (Math.abs(dy) < HANDLE_SWIPE_PX) return;
+            if (!drag.moved && Math.abs(dy) < HANDLE_SWIPE_PX / 2) return;
             drag.moved = true;
-            changeExpanded(dy > 0);
+            const base = expanded ? expandedRow : WEEK_ROW;
+            setDragRow(
+              Math.min(expandedRow, Math.max(WEEK_ROW, base + dy / rows)),
+            );
+          }}
+          onPointerUp={(event) => {
+            const drag = handleDrag.current;
+            if (!drag?.moved) return;
+            finishDrag(event.clientY - drag.y);
           }}
           onPointerCancel={() => {
+            if (handleDrag.current?.moved) finishDrag(0);
             handleDrag.current = null;
           }}
         >
@@ -344,7 +381,7 @@ export function MobileMonth({
           inert={expanded}
           className={cn(
             "min-h-0 flex-1 overflow-y-auto border-t",
-            expanded && "invisible",
+            expanded && !dragging && "invisible",
           )}
         >
           <AgendaList
