@@ -163,7 +163,11 @@ export function MobileMonth({
         resetKey={month.toString()}
         onShift={onShiftMonth}
       >
-        <div style={{ height: rows * WEEK_ROW }}>
+        {/* 月によって週の数が変わるときは、高さをなめらかに変える。 */}
+        <div
+          className="transition-[height] duration-200 ease-out motion-reduce:transition-none"
+          style={{ height: rows * WEEK_ROW }}
+        >
           <div
             className={PAN_TRANSITION}
             style={{
