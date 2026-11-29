@@ -37,7 +37,7 @@ export function YearView({
   holidays: ReadonlySet<string>;
   /** 予定のある日 (YYYY-MM-DD)。 */
   busyDays: ReadonlySet<string>;
-  /** 狭い画面 (2 列に並べる)。 */
+  /** 狭い画面 (3 列 × 4 行に並べ、文字と日付の丸を小さくする)。 */
   compact?: boolean;
   pad?: boolean;
   onSelectDay: (day: Temporal.PlainDate) => void;
@@ -62,7 +62,7 @@ export function YearView({
             className={cn(
               "grid min-w-0 flex-1 content-start",
               compact
-                ? "grid-cols-2 gap-x-3 gap-y-4 px-3 py-3"
+                ? "grid-cols-3 gap-x-2.5 gap-y-3 px-3 py-3"
                 : "grid-cols-2 gap-x-8 gap-y-6 px-6 py-5 lg:grid-cols-3 xl:grid-cols-4",
             )}
           >
@@ -112,15 +112,24 @@ function YearMonth({
         type="button"
         onClick={() => onSelectMonth(month)}
         className={cn(
-          "mb-1 rounded-md px-1 font-medium text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+          "mb-1 rounded-md px-1 font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+          compact ? "text-xs" : "text-sm",
         )}
         style={thisMonth ? { color: CALENDAR_BRAND } : undefined}
       >
         {month.month}月
       </button>
-      <div className="grid grid-cols-7 text-center text-[11px] leading-4 text-muted-foreground">
+      <div
+        className={cn(
+          "grid grid-cols-7 text-center text-muted-foreground",
+          compact ? "text-[9px] leading-3" : "text-[11px] leading-4",
+        )}
+      >
         {WEEKDAY_LABELS.map((label, index) => (
-          <span key={label} className={cn("py-1", weekdayTone(index))}>
+          <span
+            key={label}
+            className={cn(compact ? "py-0.5" : "py-1", weekdayTone(index))}
+          >
             {label}
           </span>
         ))}
@@ -128,7 +137,7 @@ function YearMonth({
           const key = day.toString();
           const outside = day.month !== month.month;
           if (outside) {
-            return <span key={key} className={compact ? "h-6" : "h-7"} />;
+            return <span key={key} className={compact ? "h-5" : "h-7"} />;
           }
           const isToday = Temporal.PlainDate.compare(day, today) === 0;
           const weekday = weekdayIndex(day);
@@ -142,14 +151,14 @@ function YearMonth({
               aria-label={`${day.month}月${day.day}日`}
               aria-current={isToday ? "date" : undefined}
               className={cn(
-                "relative flex items-center justify-center text-xs tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                compact ? "h-6" : "h-7",
+                "relative flex items-center justify-center tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                compact ? "h-5 text-[10px]" : "h-7 text-xs",
               )}
             >
               <span
                 className={cn(
                   "flex items-center justify-center rounded-full hover:bg-muted",
-                  compact ? "size-5" : "size-6",
+                  compact ? "size-4" : "size-6",
                   weekday === 0 || weekday === 6 || holiday
                     ? weekdayTone(weekday, holiday)
                     : "text-foreground",
@@ -160,7 +169,12 @@ function YearMonth({
                 {day.day}
               </span>
               {!isToday && busyDays.has(key) && (
-                <span className="absolute bottom-0 size-1 rounded-full bg-muted-foreground/50" />
+                <span
+                  className={cn(
+                    "absolute bottom-0 rounded-full bg-muted-foreground/50",
+                    compact ? "size-0.5" : "size-1",
+                  )}
+                />
               )}
             </button>
           );

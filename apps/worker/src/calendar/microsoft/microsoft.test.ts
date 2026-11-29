@@ -976,7 +976,7 @@ describe("Microsoft の変更通知", () => {
     const near = {
       ...calendar,
       pushChannelId: state?.pushChannelId as string,
-      pushExpiresAt: new Date(Date.now() + 60_000),
+      pushExpiresAt: new Date(NOW.getTime() + 60_000),
     };
     graph.requests = [];
     await provider.maintainPush?.(ctx, [near]);
@@ -985,7 +985,7 @@ describe("Microsoft の変更通知", () => {
     // 期限に余裕があれば何もしない。
     graph.requests = [];
     await provider.maintainPush?.(ctx, [
-      { ...near, pushExpiresAt: new Date(Date.now() + 5 * 86_400_000) },
+      { ...near, pushExpiresAt: new Date(NOW.getTime() + 5 * 86_400_000) },
     ]);
     expect(graph.requests).toEqual([]);
 

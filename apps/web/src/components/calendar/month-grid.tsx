@@ -101,9 +101,11 @@ export function MonthGrid({
           </span>
         ))}
       </div>
+      {/* 行の枠は常に 6 週分にし、使わない週は高さ 0 にする。月によって週の数が変わっても、
+          枠の数が同じなので、行の高さをなめらかに変えられる (grid-template-rows の transition)。 */}
       <div
-        className="grid min-h-0 flex-1"
-        style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(0, 1fr))` }}
+        className="grid min-h-0 flex-1 transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
+        style={{ gridTemplateRows: monthRows(weeks.length) }}
       >
         {weeks.map((week, weekIndex) => {
           const { bars, timed } = layout[weekIndex] ?? { bars: [], timed: [] };
@@ -111,7 +113,7 @@ export function MonthGrid({
           return (
             <div
               key={week[0]?.toString()}
-              className="relative grid min-h-0 grid-cols-7 border-b"
+              className="relative grid min-h-0 grid-cols-7 overflow-hidden border-b"
             >
               {week.map((day, dayIndex) => {
                 const outside = day.month !== month.month;
@@ -272,4 +274,11 @@ export function MonthGrid({
       </div>
     </div>
   );
+}
+
+/** 月の表示の行の高さ。週の数に関わらず 6 つの枠を作り、余った枠は高さ 0 にする。 */
+function monthRows(weeks: number): string {
+  return Array.from({ length: Math.max(6, weeks) }, (_, index) =>
+    index < weeks ? "minmax(0, 1fr)" : "minmax(0, 0fr)",
+  ).join(" ");
 }
