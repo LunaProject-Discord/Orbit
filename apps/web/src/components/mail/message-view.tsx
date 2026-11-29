@@ -1152,6 +1152,7 @@ function ThreadItem({
             address={sender}
             check={message.senderCheck}
             enabled={preferences.senderIconInMessage}
+            badge
             className="size-9 text-sm"
           />
           <span className="min-w-0 flex-1">
@@ -1180,7 +1181,11 @@ function ThreadItem({
                 : message.snippet}
             </span>
           </span>
-          <SenderWarningMark check={message.senderCheck} />
+          <SenderWarningMark
+            check={message.senderCheck}
+            // アイコン (頭文字のときも) の右下に同じ印を重ねているので、読み上げだけにする。
+            srOnly
+          />
           {message.flagged && (
             <StarIcon
               className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
@@ -1914,7 +1919,12 @@ function MessageContent({
           addressLabel(undefined)
         )}
       </dd>
-      <AuthResultsRows auth={message.authResults} check={message.senderCheck} />
+      <AuthResultsRows
+        auth={message.authResults}
+        check={message.senderCheck}
+        from={message.from[0]}
+        iconShown={preferences.senderIconInMessage}
+      />
       {senderShown && (
         <>
           <dt className="text-muted-foreground">代理送信</dt>
@@ -2045,6 +2055,7 @@ function MessageContent({
                   <SenderAvatar
                     address={message.from[0]}
                     check={message.senderCheck}
+                    // 小さいので印は重ねず、名前の横の印 (VerifiedSenderMark など) で示す。
                     className="size-5 text-[10px]"
                   />
                 ) : (
@@ -2067,7 +2078,11 @@ function MessageContent({
                     <span className="truncate">{addressLabel(undefined)}</span>
                   )}
                 </span>
-                <VerifiedSenderMark check={message.senderCheck} />
+                <VerifiedSenderMark
+                  address={message.from[0]}
+                  check={message.senderCheck}
+                  iconShown={preferences.senderIconInMessage}
+                />
                 <SenderWarningMark check={message.senderCheck} />
                 {message.to.length > 0 && (
                   <>
@@ -2128,6 +2143,7 @@ function MessageContent({
                   <SenderAvatar
                     address={message.from[0]}
                     check={message.senderCheck}
+                    badge
                     className="size-10 text-base"
                   />
                   <div className="min-w-0 flex-1">{detailRows}</div>

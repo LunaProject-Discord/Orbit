@@ -8,14 +8,13 @@ import {
 import { useSenderIconGravatar } from "@/lib/sender-icon-settings";
 
 /**
- * 差出人のアイコンを探す取得元を、探す順に決める。
- * - BIMI のロゴ: サーバーが証明書 (VMC・CMC) を確かめたロゴだけを返す。差出人では、
- *   送信元の確認 (DMARC) が取れていて注意が無いメールだけ (なりすましのメールに本物のロゴを出さない)。
+ * 差出人のアイコンを探す取得元を、探す順に決める。アイコンは認証の結果にかかわらず出し、
+ * 認証の結果はアイコンの右下に重ねる印 (SenderAvatar の badge) で示す。
+ * - BIMI のロゴ: 送信元の確認 (DMARC) が取れていて注意が無いメールだけ (BIMI の決まり。
+ *   なりすましのメールに本物のロゴを出さない)。サーバーが証明書 (VMC・CMC) を確かめたロゴだけを返す。
  * - Gravatar: 設定 (どの端末でも共通) で許したときだけ (アドレスのハッシュが Gravatar に送られるため)。
  *   サーバーも設定を確かめ、オフなら頼まれても使わない。
- * - ドメインのファビコン: 注意 (認証の失敗や、表示名とドメインの食い違い) が無い差出人だけ。
- *   ファビコンには証明書が無く、似せたドメインでも本物らしい画像を置けるため。
- * 確認結果がまだ無いメール (取り込みの途中など) は、Gravatar だけを使う。
+ * - ドメインのファビコン。
  * contact は、宛先や宛先の候補など、メールの差出人でない相手。確認結果が無いので、
  * 証明書で確かめられる BIMI と Gravatar だけを使う。
  */
@@ -25,11 +24,10 @@ export function senderIconSources(
   contact = false,
 ): SenderIconSource[] {
   if (contact) return gravatar ? ["bimi", "gravatar"] : ["bimi"];
-  const clean = check ? check.warnings.length === 0 : false;
   const sources: SenderIconSource[] = [];
   if (isVerifiedSender(check)) sources.push("bimi");
   if (gravatar) sources.push("gravatar");
-  if (clean) sources.push("favicon");
+  sources.push("favicon");
   return sources;
 }
 
@@ -149,6 +147,8 @@ export function useSenderIcon(
   enabled: boolean,
   /** 差出人でない相手 (宛先、宛先の候補)。senderIconSources を参照。 */
   contact = false,
+  /** BIMI のロゴだけを探す (アイコンを出さないときに、送信元の印のためだけに確かめる)。 */
+  bimiOnly = false,
 ): SenderIcon | null {
   const senderIconGravatar = useSenderIconGravatar();
   const wantedGeneration = useSyncExternalStore(
@@ -156,9 +156,13 @@ export function useSenderIcon(
     currentGeneration,
     () => 0,
   );
-  const sources =
+  const sources: SenderIconSource[] =
     enabled && address
-      ? senderIconSources(check, senderIconGravatar, contact)
+      ? bimiOnly
+        ? isVerifiedSender(check)
+          ? ["bimi"]
+          : []
+        : senderIconSources(check, senderIconGravatar, contact)
       : [];
   const key =
     address && sources.length > 0
@@ -192,4 +196,19 @@ export function useSenderIcon(
   if (!key) return null;
   if (icon?.key === key) return icon.icon;
   return resolved.get(key)?.icon ?? null;
+}
+
+/**
+ * 差出人のロゴを BIMI (証明書 VMC・CMC 付き) で確かめられたか。確かめられたときだけ、
+ * 送信元を確認済みの印を出す (DMARC の合格だけでは、似せたドメインでも合格するため出さない)。
+ * iconShown は、同じ差出人のアイコンを出しているか。出していればその取得結果を使い、
+ * 出していなければ BIMI のロゴだけを確かめる。
+ */
+export function useBimiVerified(
+  address: string | null | undefined,
+  check: SenderCheck | null | undefined,
+  iconShown: boolean,
+): boolean {
+  const icon = useSenderIcon(address, check, true, false, !iconShown);
+  return icon?.source === "bimi";
 }

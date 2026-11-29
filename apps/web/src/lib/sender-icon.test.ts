@@ -28,19 +28,20 @@ describe("senderIconSources", () => {
     ).toEqual(["favicon"]);
   });
 
-  it("注意があれば、ロゴもサイトのアイコンも使わない", () => {
+  it("注意があってもアイコンは出す (BIMI のロゴだけは使わない)", () => {
     const check = {
       verified: true,
       warnings: ["name_mismatch" as const],
       claimed: "Amazon",
+      version: 2,
     };
-    expect(senderIconSources(check, false)).toEqual([]);
-    expect(senderIconSources(check, true)).toEqual(["gravatar"]);
+    expect(senderIconSources(check, false)).toEqual(["favicon"]);
+    expect(senderIconSources(check, true)).toEqual(["gravatar", "favicon"]);
   });
 
-  it("確認結果がまだ無ければ Gravatar だけ", () => {
-    expect(senderIconSources(undefined, true)).toEqual(["gravatar"]);
-    expect(senderIconSources(null, false)).toEqual([]);
+  it("確認結果がまだ無くても、BIMI 以外は使う", () => {
+    expect(senderIconSources(undefined, true)).toEqual(["gravatar", "favicon"]);
+    expect(senderIconSources(null, false)).toEqual(["favicon"]);
   });
 
   it("差出人でない相手は、証明書で確かめる BIMI と Gravatar だけ", () => {

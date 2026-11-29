@@ -144,6 +144,28 @@ describe("checkSender", () => {
     expect(checkSender(from, auth).warnings).toEqual(["dmarc_fail"]);
   });
 
+  it("どの認証にも合格していなければ、認証なしの注意", () => {
+    expect(
+      checkSender(
+        from,
+        parseAuthenticationResults(
+          "mx.example; spf=none smtp.mailfrom=example.com; dkim=none",
+        ),
+      ).warnings,
+    ).toEqual(["no_auth"]);
+    // どれか 1 つでも合格していれば付けない。
+    expect(
+      checkSender(
+        from,
+        parseAuthenticationResults(
+          "mx.example; spf=pass smtp.mailfrom=bounce.example.net; dkim=none",
+        ),
+      ).warnings,
+    ).toEqual([]);
+    // 判定サーバーの結果が無ければ、分からないので付けない。
+    expect(checkSender(from, null).warnings).toEqual([]);
+  });
+
   it("DMARC が無く、SPF に失敗し DKIM にも合格していなければ警告", () => {
     expect(
       checkSender(

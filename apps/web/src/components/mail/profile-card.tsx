@@ -106,6 +106,7 @@ export function ProfileName({
           address={address}
           check={check}
           contact={check === undefined}
+          badge={check !== undefined}
           // 開いたときだけ探す (名前を並べただけでは取りに行かない)。
           enabled={senderIconInProfile && open}
           className="size-11 text-base"

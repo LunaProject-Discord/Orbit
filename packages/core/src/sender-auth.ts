@@ -35,6 +35,11 @@ export type SenderWarning =
   | "dmarc_fail"
   /** DMARC の結果は無いが、SPF に失敗し DKIM にも合格していない。 */
   | "auth_fail"
+  /**
+   * 判定サーバーの結果はあるが、どの認証 (DMARC・SPF・DKIM・Microsoft の総合判定) にも
+   * 合格していない (送信元を示す認証が無い)。不合格 (dmarc_fail・auth_fail) のときは付けない。
+   */
+  | "no_auth"
   /** 表示名に書かれた会社名やアドレスと、実際のアドレスのドメインが違う。 */
   | "name_mismatch";
 
@@ -496,6 +501,16 @@ function dmarcAligned(dmarc: AuthMethodResult, fromDomain: string): boolean {
   return dmarc.domain === fromDomain;
 }
 
+/** いずれかの認証に合格しているか (どのドメインについてかは問わない)。 */
+function anyAuthPass(auth: AuthResults): boolean {
+  return (
+    auth.dmarc?.result === "pass" ||
+    auth.spf?.result === "pass" ||
+    auth.compauth?.result === "pass" ||
+    auth.dkim.some((item) => item.result === "pass")
+  );
+}
+
 /** 差出人 (From の先頭) と認証結果から、画面に出す確認結果を決める。 */
 export function checkSender(
   from: { name?: string | null; address: string } | null | undefined,
@@ -518,6 +533,8 @@ export function checkSender(
       !auth.dkim.some((item) => item.result === "pass")
     ) {
       warnings.push("auth_fail");
+    } else if (!anyAuthPass(auth)) {
+      warnings.push("no_auth");
     }
   }
   const claimed = displayNameMismatch(from?.name, from?.address);

@@ -637,7 +637,11 @@ const MessageRow = memo(function MessageRow({
                       : addressLabel(message.from[0])}
                   </span>
                   {!showRecipients && (
-                    <SenderWarningMark check={message.senderCheck} />
+                    <SenderWarningMark
+                      check={message.senderCheck}
+                      // アイコンの右下に同じ印を重ねているときは、読み上げだけにする。
+                      srOnly={avatar}
+                    />
                   )}
                   {message.threadCount > 1 && (
                     <span

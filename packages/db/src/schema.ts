@@ -52,7 +52,7 @@ export type StoredAuthResults = {
 /** 差出人の確認結果 (@orbit/core の SenderCheck と同じ形)。 */
 export type StoredSenderCheck = {
   verified: boolean;
-  warnings: ("dmarc_fail" | "auth_fail" | "name_mismatch")[];
+  warnings: ("dmarc_fail" | "auth_fail" | "no_auth" | "name_mismatch")[];
   claimed: string | null;
 };
 
