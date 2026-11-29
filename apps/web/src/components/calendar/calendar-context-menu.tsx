@@ -82,6 +82,7 @@ export function CalendarContextMenu({
   onRespond,
   onCreate,
   onShowDay,
+  onHold,
 }: {
   children: ReactNode;
   findItem: (key: string) => DisplayItem | undefined;
@@ -94,6 +95,11 @@ export function CalendarContextMenu({
   onCreate: (day: Temporal.PlainDate, minutes: number | null) => void;
   /** その日の表示へ移る (今その日だけを出しているなら null)。 */
   onShowDay: ((day: Temporal.PlainDate) => void) | null;
+  /**
+   * 予定を長押ししてメニューが開こうとした。true を返すとメニューを出さない (予定をつかんで
+   * ドラッグする)。open を呼ぶと、あとからメニューを出せる。
+   */
+  onHold?: (item: DisplayItem, open: () => void) => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<CalendarMenuTarget | null>(null);
@@ -186,8 +192,18 @@ export function CalendarContextMenu({
       onOpenChange={(next) => {
         if (next) {
           // 予定でも日でもない所 (見出しなど) では出さない。
-          if (!pending.current) return;
-          setTarget(pending.current);
+          const held = pending.current;
+          if (!held) return;
+          if (
+            held.kind === "item" &&
+            onHold?.(held.item, () => {
+              setTarget(held);
+              setOpen(true);
+            })
+          ) {
+            return;
+          }
+          setTarget(held);
         }
         setOpen(next);
       }}

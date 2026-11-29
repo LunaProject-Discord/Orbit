@@ -84,6 +84,7 @@ export function MobileMonth({
   onSelect,
   onSelectDay,
   onShiftMonth,
+  movingKey = null,
 }: {
   month: Temporal.PlainDate;
   /** 下に予定を出す日。 */
@@ -96,6 +97,8 @@ export function MobileMonth({
   onSelect: SelectHandler;
   onSelectDay: (day: Temporal.PlainDate) => void;
   onShiftMonth: (direction: 1 | -1) => void;
+  /** ドラッグで動かしている予定。 */
+  movingKey?: string | null;
 }) {
   const dots = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -265,6 +268,7 @@ export function MobileMonth({
                 items={byDay.get(key) ?? []}
                 count={chipCount}
                 outside={outside}
+                movingKey={movingKey}
               />
             ) : (
               <span className="flex gap-0.5">
@@ -412,10 +416,12 @@ function DayChips({
   items,
   count,
   outside,
+  movingKey,
 }: {
   items: DisplayItem[];
   count: number;
   outside: boolean;
+  movingKey: string | null;
 }) {
   if (items.length === 0 || count === 0) return null;
   const shown = items.length > count ? items.slice(0, count - 1) : items;
@@ -430,8 +436,11 @@ function DayChips({
       {shown.map((item) => (
         <span
           key={item.key}
+          // 長押しで予定のメニュー、長押しのあと動かすと別の日へ動かせる。
+          data-calendar-item={item.key}
           className={cn(
             "truncate rounded-[3px] px-0.5 text-[10px] leading-[15px]",
+            movingKey === item.key && "shadow-md ring-1 ring-ring",
             showsInAllDayRow(item.local) ? "text-white" : "text-foreground",
             item.declined && "line-through opacity-60",
           )}

@@ -723,3 +723,8 @@ html:not([data-transition="sidebar"])::view-transition-new(app-sidebar) {
     display: none;
   }
 }
+
+/* カレンダー: 予定をドラッグしている間、指 (マウス) の下の日 (月の表示・終日の段) に色を付ける。 */
+[data-drop-target] {
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+}
