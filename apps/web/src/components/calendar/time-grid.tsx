@@ -235,6 +235,13 @@ export function TimeGrid({
                     bar.item.local.lastDay,
                     shownLast,
                   ) > 0;
+                // 見えている日 (前後の隠れた日を除く) の範囲。
+                const span = bar.to - bar.from + 1;
+                const shownFrom = Math.max(bar.from, pad);
+                const shownTo = Math.min(bar.to, days.length - 1 - pad);
+                const clipped =
+                  shownFrom <= shownTo &&
+                  (bar.from < pad || bar.to > days.length - 1 - pad);
                 return (
                   <button
                     key={bar.id}
@@ -242,7 +249,7 @@ export function TimeGrid({
                     data-calendar-item={bar.item.key}
                     onClick={(event) => onSelect(bar.item, event.currentTarget)}
                     className={cn(
-                      "mx-1 flex min-w-0 items-center gap-1 rounded-md px-2 text-left font-medium text-white text-xs",
+                      "relative mx-1 flex min-w-0 items-center gap-1 rounded-md px-2 text-left font-medium text-white text-xs",
                       bar.item.pending &&
                         "border border-dashed bg-background! text-foreground",
                       selectedKey === bar.item.key && "ring-2 ring-ring",
@@ -254,19 +261,50 @@ export function TimeGrid({
                       borderColor: bar.item.color,
                     }}
                   >
-                    {continuesBefore && (
-                      <ChevronLeftIcon className="size-3.5 shrink-0" />
-                    )}
-                    <span
-                      className={cn(
-                        "truncate",
-                        bar.item.declined && "opacity-60",
-                      )}
-                    >
-                      {itemTitle(bar.item)}
-                    </span>
-                    {continuesAfter && (
-                      <ChevronRightIcon className="ml-auto size-3.5 shrink-0" />
+                    {clipped ? (
+                      // 見えている期間の外へ続く帯は、見えている部分の真ん中に題名を出す
+                      // (帯の始まりが隠れた隣の期間にあっても題名が見えるように)。
+                      <span
+                        className="absolute inset-y-0 grid grid-cols-[minmax(14px,1fr)_minmax(0,auto)_minmax(14px,1fr)] items-center px-1.5"
+                        style={{
+                          left: `${((shownFrom - bar.from) / span) * 100}%`,
+                          width: `${((shownTo - shownFrom + 1) / span) * 100}%`,
+                        }}
+                      >
+                        {continuesBefore ? (
+                          <ChevronLeftIcon className="size-3.5" />
+                        ) : (
+                          <span />
+                        )}
+                        <span
+                          className={cn(
+                            "truncate",
+                            bar.item.declined && "opacity-60",
+                          )}
+                        >
+                          {itemTitle(bar.item)}
+                        </span>
+                        {continuesAfter && (
+                          <ChevronRightIcon className="size-3.5 justify-self-end" />
+                        )}
+                      </span>
+                    ) : (
+                      <>
+                        {continuesBefore && (
+                          <ChevronLeftIcon className="size-3.5 shrink-0" />
+                        )}
+                        <span
+                          className={cn(
+                            "truncate",
+                            bar.item.declined && "opacity-60",
+                          )}
+                        >
+                          {itemTitle(bar.item)}
+                        </span>
+                        {continuesAfter && (
+                          <ChevronRightIcon className="ml-auto size-3.5 shrink-0" />
+                        )}
+                      </>
                     )}
                   </button>
                 );
