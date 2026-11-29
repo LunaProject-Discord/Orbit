@@ -672,8 +672,18 @@ export function CalendarApp({ user }: { user: User }) {
       update();
       return;
     }
+    // スマホの月は縦にずらして移るので、ボタンで移るときも縦に動かす。
+    const vertical = !medium && shownView === "month";
     const kind =
-      nextView && nextView !== view ? "swap" : order > 0 ? "next" : "prev";
+      nextView && nextView !== view
+        ? "swap"
+        : vertical
+          ? order > 0
+            ? "up"
+            : "down"
+          : order > 0
+            ? "next"
+            : "prev";
     withTransition(kind, update);
   };
   const changeView = (next: CalendarView) => {

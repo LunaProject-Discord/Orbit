@@ -27,8 +27,6 @@ const WEEK_ROW = 48;
 const CHIP_ROW = 16;
 /** 広げた表示で、日付の数字の部分の高さ (px)。 */
 const CELL_HEAD = 30;
-/** 縦にフリックしたとみなす動き (px)。 */
-const FLICK_PX = 32;
 /** 広げた表示にしているかを端末に覚えておく key。 */
 const EXPANDED_KEY = "calendar.month-expanded";
 
@@ -46,54 +44,6 @@ function storeExpanded(expanded: boolean) {
   } catch {
     // 保存できなくても、開いている間は有効。
   }
-}
-
-/**
- * 縦のフリックを受け取る (指を離したときに、縦に FLICK_PX 以上動いていれば向きを返す)。
- * only が "top" なら、要素がいちばん上までスクロールしているときに始めた動きだけを見る。
- */
-function useVerticalFlick(
-  onFlick: (direction: "down" | "up") => void,
-  only?: "top",
-) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(onFlick);
-  latest.current = onFlick;
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    let start: { x: number; y: number } | null = null;
-    const onStart = (event: TouchEvent) => {
-      const touch = event.touches[0];
-      if (event.touches.length !== 1 || !touch) {
-        start = null;
-        return;
-      }
-      if (only === "top" && element.scrollTop > 0) {
-        start = null;
-        return;
-      }
-      start = { x: touch.clientX, y: touch.clientY };
-    };
-    const onEnd = (event: TouchEvent) => {
-      const touch = event.changedTouches[0];
-      const from = start;
-      start = null;
-      if (!from || !touch) return;
-      const dx = touch.clientX - from.x;
-      const dy = touch.clientY - from.y;
-      if (Math.abs(dy) < FLICK_PX || Math.abs(dx) > Math.abs(dy)) return;
-      if (only === "top" && dy < 0) return;
-      latest.current(dy > 0 ? "down" : "up");
-    };
-    element.addEventListener("touchstart", onStart, { passive: true });
-    element.addEventListener("touchend", onEnd);
-    return () => {
-      element.removeEventListener("touchstart", onStart);
-      element.removeEventListener("touchend", onEnd);
-    };
-  }, [only]);
-  return ref;
 }
 
 /** その月の 1 日を含む週の日曜日。 */
@@ -120,8 +70,8 @@ function weeksBetween(
  * 払っている途中も途切れずにつながって見えるようにする (同じ週を 2 度描かない)。
  * 下の予定は、その部分だけでスクロールする。
  *
- * 間のつまみを下へフリックする (または予定の一覧をいちばん上から下へフリックする) と、一覧を隠して
- * 月の格子を画面いっぱいに広げ、日ごとに予定の題名を出す。つまみを上へフリックすると元に戻る。
+ * 間のつまみを押すと、一覧を隠して月の格子を画面いっぱいに広げ、日ごとに予定の題名を出す。
+ * もう一度押すと元に戻る。
  * 広げた表示で日を押すと、その日を選んで元の表示に戻る (選んだ日の予定を一覧で見られるように)。
  */
 export function MobileMonth({
@@ -209,10 +159,6 @@ export function MobileMonth({
     observer.observe(area);
     return () => observer.disconnect();
   }, []);
-  const handleRef = useVerticalFlick((direction) =>
-    changeExpanded(direction === "down"),
-  );
-  const listRef = useVerticalFlick(() => changeExpanded(true), "top");
 
   const first = month.with({ day: 1 });
   const prevStart = monthStartWeek(first.subtract({ months: 1 }));
@@ -232,18 +178,25 @@ export function MobileMonth({
   const rows = start.until(monthEnd).days / 7 + 1;
   const rowHeight =
     expanded && areaHeight > 0
-      ? Math.max(WEEK_ROW, Math.floor(areaHeight / rows))
+      ? Math.max(WEEK_ROW, Math.floor((areaHeight - HANDLE_HEIGHT) / rows))
       : WEEK_ROW;
+  // 行の高さは 1 フレーム遅れて追いかける。月が変わって新しく描いた行も、いったん前の高さで
+  // 描いてから新しい高さへ動かすので、週の数が変わるとき・広げる / 戻すときになめらかに変わる。
+  const [shownRowHeight, setShownRowHeight] = useState(rowHeight);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShownRowHeight(rowHeight));
+    return () => cancelAnimationFrame(frame);
+  }, [rowHeight]);
   const chipCount = Math.max(0, Math.floor((rowHeight - CELL_HEAD) / CHIP_ROW));
 
   const week = (sunday: Temporal.PlainDate) => (
     <div
       key={sunday.toString()}
       className={cn(
-        "grid grid-cols-7 text-center",
-        expanded && "border-t first:border-t-0",
+        "grid grid-cols-7 overflow-hidden text-center transition-[height] duration-200 ease-out motion-reduce:transition-none",
+        expanded && "border-t [[data-pan-current]>&:first-child]:border-t-0",
       )}
-      style={{ height: rowHeight }}
+      style={{ height: shownRowHeight }}
     >
       {Array.from({ length: 7 }, (_, index) => {
         const day = sunday.add({ days: index });
@@ -320,11 +273,8 @@ export function MobileMonth({
         <PeriodSwipe
           axis="y"
           className="shrink-0 px-2"
-          resetKey={`${month.toString()}:${rowHeight}`}
+          resetKey={month.toString()}
           onShift={onShiftMonth}
-          // ゆっくり縦にずらすと月の切り替え、素早くフリックすると表示の切り替え
-          // (下へで予定を格子に埋め込む、上へで予定の一覧に戻す)。
-          onFlick={(direction) => changeExpanded(direction === -1)}
         >
           {/* 月によって週の数が変わるとき、広げる・戻すときは、高さをなめらかに変える。 */}
           <div
@@ -338,21 +288,21 @@ export function MobileMonth({
               ),
             }}
           >
+            {/* 前の月の週は今の月の上に重ねて置く (行の高さが動いている間も今の月の位置がずれない)。 */}
             <div
-              className={PAN_TRANSITION}
-              style={{
-                transform: `translateY(calc(${-blocks[0].length * rowHeight}px + var(--pan, 0px)))`,
-              }}
+              className={cn("relative", PAN_TRANSITION)}
+              style={{ transform: "translateY(var(--pan, 0px))" }}
             >
-              <div data-pan-prev="">{blocks[0].map(week)}</div>
+              <div data-pan-prev="" className="absolute inset-x-0 bottom-full">
+                {blocks[0].map(week)}
+              </div>
               <div data-pan-current="">{blocks[1].map(week)}</div>
               <div>{blocks[2].map(week)}</div>
             </div>
           </div>
         </PeriodSwipe>
-        {/* つまみ。下へフリックすると広げ、上へフリックすると戻す (押しても切り替わる)。 */}
+        {/* つまみ。押すと広げた表示と予定の一覧を切り替える。 */}
         <div
-          ref={handleRef}
           className="flex shrink-0 justify-center"
           style={{ height: HANDLE_HEIGHT }}
         >
@@ -367,7 +317,6 @@ export function MobileMonth({
           </button>
         </div>
         <div
-          ref={listRef}
           aria-hidden={expanded || undefined}
           inert={expanded}
           className={cn(

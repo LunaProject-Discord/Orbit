@@ -401,7 +401,12 @@ export function TimeGrid({
                     })}
                     {isToday && (
                       <div
-                        className="pointer-events-none absolute right-0 left-0 z-20 flex items-center"
+                        className={cn(
+                          "pointer-events-none absolute right-0 left-0 z-20 flex items-center",
+                          // 隠れた隣の期間の日では、左へはみ出す丸を切る (見えている日にはみ出さないように)。
+                          (index < pad || index >= days.length - pad) &&
+                            "overflow-hidden",
+                        )}
                         style={{
                           top: ((now.hour * 60 + now.minute) / 60) * HOUR,
                         }}
