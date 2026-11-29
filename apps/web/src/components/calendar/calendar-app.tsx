@@ -172,7 +172,6 @@ const DESKTOP_VIEWS: { value: CalendarView; label: string }[] = [
 const MOBILE_VIEWS: { value: CalendarView; label: string }[] = [
   { value: "day", label: "日" },
   { value: "3day", label: "3 日" },
-  { value: "week", label: "週" },
   { value: "month", label: "月" },
   { value: "year", label: "年" },
   { value: "agenda", label: "一覧" },
@@ -230,6 +229,8 @@ export function CalendarApp({ user }: { user: User }) {
   const shownView: CalendarView = (() => {
     const chosen = view ?? (medium ? "week" : "3day");
     if (medium && chosen === "3day") return "week";
+    // スマホには週の表示が無い (狭くて読めないため)。週の URL や前に選んだ週は 3 日で出す。
+    if (!medium && chosen === "week") return "3day";
     return chosen;
   })();
 
