@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutBars, layoutTimed } from "@/lib/calendar/layout";
+import { layoutBars, layoutTimed, layoutWeekRows } from "@/lib/calendar/layout";
 
 describe("layoutTimed", () => {
   it("重ならない予定は 1 列", () => {
@@ -51,5 +51,29 @@ describe("layoutBars", () => {
       short: 1,
       trip: 1,
     });
+  });
+});
+
+describe("layoutWeekRows", () => {
+  it("帯を上の段に置き、1 日の予定はその日の空いた段に詰める", () => {
+    const placed = layoutWeekRows(
+      [
+        { id: "long", from: 0, to: 6 },
+        { id: "mid", from: 2, to: 3 },
+      ],
+      [
+        { id: "a", day: 0 },
+        { id: "b", day: 2 },
+        { id: "c", day: 0 },
+      ],
+    );
+    const lane = (id: string) => placed.find((item) => item.id === id)?.lane;
+    expect([
+      lane("long"),
+      lane("mid"),
+      lane("a"),
+      lane("b"),
+      lane("c"),
+    ]).toEqual([0, 1, 1, 2, 2]);
   });
 });

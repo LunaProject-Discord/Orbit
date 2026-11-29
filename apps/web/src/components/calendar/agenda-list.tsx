@@ -140,53 +140,79 @@ export function AgendaList({
               </p>
             </div>
             <div className="flex min-w-0 flex-1 flex-col">
-              {rows.map(({ item, time, title }) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  data-calendar-item={item.key}
-                  onClick={(event) => onSelect(item, event.currentTarget)}
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm hover:bg-muted",
-                    selectedKey === item.key && "bg-muted",
-                  )}
-                >
-                  <span
+              {rows.map(({ item, time, title }) => {
+                // 終日 (と、日をまたぐ予定の途中の日) は題名を色の帯にし、時刻付きは色の丸と題名
+                // (月の表示と同じ分け方)。
+                const allDay = time === "終日";
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-calendar-item={item.key}
+                    onClick={(event) => onSelect(item, event.currentTarget)}
                     className={cn(
-                      "size-2.5 shrink-0 rounded-full",
-                      item.pending && "border-2 bg-transparent!",
-                    )}
-                    style={{ background: item.color, borderColor: item.color }}
-                  />
-                  <span
-                    className={cn(
-                      "shrink-0 text-muted-foreground tabular-nums",
-                      compact ? "w-24 text-xs" : "w-28",
+                      "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm hover:bg-muted",
+                      selectedKey === item.key && "bg-muted",
                     )}
                   >
-                    {time}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className={cn(item.declined && "opacity-50")}>
-                      {title}
+                    <span
+                      className={cn(
+                        "size-2.5 shrink-0 rounded-full",
+                        allDay && "invisible",
+                        item.pending && "border-2 bg-transparent!",
+                      )}
+                      style={{
+                        background: item.color,
+                        borderColor: item.color,
+                      }}
+                    />
+                    <span
+                      className={cn(
+                        "shrink-0 text-muted-foreground tabular-nums",
+                        compact ? "w-24 text-xs" : "w-28",
+                      )}
+                    >
+                      {time}
                     </span>
-                    {item.repeating && (
-                      <RepeatIcon className="ml-1 inline size-3 text-muted-foreground" />
-                    )}
-                    {item.event.location && !compact && (
-                      <span className="ml-2 text-muted-foreground">
-                        <MapPinIcon className="mr-0.5 inline size-3" />
-                        {item.event.location}
+                    <span className="min-w-0 flex-1 truncate">
+                      <span
+                        className={cn(
+                          item.declined && "opacity-50",
+                          allDay &&
+                            "rounded px-2 py-0.5 font-medium text-white text-xs",
+                          allDay &&
+                            item.pending &&
+                            "border border-dashed bg-transparent! text-foreground",
+                        )}
+                        style={
+                          allDay
+                            ? {
+                                background: item.color,
+                                borderColor: item.color,
+                              }
+                            : undefined
+                        }
+                      >
+                        {title}
+                      </span>
+                      {item.repeating && (
+                        <RepeatIcon className="ml-1 inline size-3 text-muted-foreground" />
+                      )}
+                      {item.event.location && !compact && (
+                        <span className="ml-2 text-muted-foreground">
+                          <MapPinIcon className="mr-0.5 inline size-3" />
+                          {item.event.location}
+                        </span>
+                      )}
+                    </span>
+                    {item.pending && (
+                      <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+                        未返信
                       </span>
                     )}
-                  </span>
-                  {item.pending && (
-                    <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
-                      未返信
-                    </span>
-                  )}
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
         );

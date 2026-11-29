@@ -234,6 +234,8 @@ export function MonthGrid({
                     bar.item.local.lastDay,
                     week[6] as Temporal.PlainDate,
                   ) > 0;
+                const insetLeft = continuesBefore ? 0 : bar.from === 0 ? 4 : 5;
+                const insetRight = continuesAfter ? 0 : 4;
                 return (
                   <button
                     key={bar.id}
@@ -246,13 +248,16 @@ export function MonthGrid({
                         "border border-dashed bg-background! text-foreground",
                       selectedKey === bar.item.key && "ring-2 ring-ring",
                       movingKey === bar.item.key && "z-10 shadow-lg",
+                      continuesBefore && "rounded-l-none",
+                      continuesAfter && "rounded-r-none",
                     )}
                     style={{
                       top: 32 + bar.lane * (ROW + 2),
                       height: ROW,
                       // 左右は日の中の予定の行とそろえる (左端の日以外は、左の線の 1px も足す)。
-                      left: `calc(100% / 7 * ${bar.from} + ${bar.from === 0 ? 4 : 5}px)`,
-                      width: `calc(100% / 7 * ${bar.to - bar.from + 1} - ${bar.from === 0 ? 8 : 9}px)`,
+                      // 前後の週へ続く側は、週の端まで伸ばす (つながって見えるように)。
+                      left: `calc(100% / 7 * ${bar.from} + ${insetLeft}px)`,
+                      width: `calc(100% / 7 * ${bar.to - bar.from + 1} - ${insetLeft + insetRight}px)`,
                       background: bar.item.color,
                       borderColor: bar.item.color,
                     }}
