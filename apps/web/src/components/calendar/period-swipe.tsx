@@ -20,6 +20,11 @@ import {
 const SETTLE_MS = 180;
 /** 画面の右端から始めた横の動きは、端末の「戻る」などの操作に任せる (px)。 */
 const EDGE_PX = 20;
+/** onFlick があるとき、この時間 (ms) より短く、この速さ (px/ms) より速い動きをフリックとみなす。 */
+const FLICK_MS = 250;
+const FLICK_VELOCITY = 0.5;
+/** フリックとみなす最小の移動量 (px)。 */
+const FLICK_MIN_PX = 24;
 
 /**
  * 中身の動く部分に付ける class。PeriodSwipe が離したあとに動かしている間だけ、transform を
@@ -48,16 +53,22 @@ function motionOff(): boolean {
  *
  * 隣の期間までの距離は、中身の印から測る。次へは [data-pan-current] (今の期間) の大きさ、
  * 前へは [data-pan-prev] (前の期間) があればその大きさ、無ければ今の期間と同じ。
+ *
+ * onFlick を渡すと、短く素早い払い (フリック) は期間の移動ではなく onFlick に回す
+ * (向きは onShift と同じで、上・左へ払うと 1)。このときの期間の移動は、ゆっくりずらして
+ * 十分な距離を動かしたときだけになる。
  */
 export function PeriodSwipe({
   axis,
   onShift,
+  onFlick,
   resetKey,
   className,
   children,
 }: {
   axis: "x" | "y";
   onShift: (direction: 1 | -1) => void;
+  onFlick?: (direction: 1 | -1) => void;
   /** 表示中の期間を表す値。 */
   resetKey: string;
   className?: string;
@@ -65,8 +76,8 @@ export function PeriodSwipe({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ axis, onShift });
-  latest.current = { axis, onShift };
+  const latest = useRef({ axis, onShift, onFlick });
+  latest.current = { axis, onShift, onFlick };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /** 隣の期間までの距離 (px)。 */
@@ -107,6 +118,7 @@ export function PeriodSwipe({
       /** 動きの向きを決めたか。決めた向きがこの枠のものなら true。 */
       locked: boolean | null;
       offset: number;
+      startTime: number;
       last: number;
       lastTime: number;
       velocity: number;
@@ -132,6 +144,7 @@ export function PeriodSwipe({
         target: event.target,
         locked: null,
         offset: 0,
+        startTime: event.timeStamp,
         last: 0,
         lastTime: event.timeStamp,
         velocity: 0,
@@ -172,11 +185,27 @@ export function PeriodSwipe({
       place(offset, false);
     };
 
-    const onEnd = () => {
+    const onEnd = (event: TouchEvent) => {
       const done = gesture;
       gesture = null;
       if (!done?.locked) return;
-      if (!shouldCommit(done.offset, distance(1), done.velocity)) {
+      const onFlick = latest.current.onFlick;
+      if (onFlick) {
+        const flick =
+          event.timeStamp - done.startTime < FLICK_MS &&
+          Math.abs(done.offset) >= FLICK_MIN_PX &&
+          Math.abs(done.velocity) >= FLICK_VELOCITY &&
+          Math.sign(done.velocity) === Math.sign(done.offset);
+        if (flick) {
+          place(0, true);
+          settleLater(() => {});
+          onFlick(done.offset < 0 ? 1 : -1);
+          return;
+        }
+      }
+      // フリックを別に受け取るときは、期間の移動は距離だけで決める。
+      const velocity = onFlick ? 0 : done.velocity;
+      if (!shouldCommit(done.offset, distance(1), velocity)) {
         place(0, true);
         settleLater(() => {});
         return;
