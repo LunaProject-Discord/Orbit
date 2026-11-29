@@ -262,19 +262,17 @@ export function TimeGrid({
                     }}
                   >
                     {clipped ? (
-                      // 見えている期間の外へ続く帯は、見えている部分の真ん中に題名を出す
+                      // 見えている期間の外へ続く帯は、見えている部分の左から題名を出す
                       // (帯の始まりが隠れた隣の期間にあっても題名が見えるように)。
                       <span
-                        className="absolute inset-y-0 grid grid-cols-[minmax(14px,1fr)_minmax(0,auto)_minmax(14px,1fr)] items-center px-1.5"
+                        className="absolute inset-y-0 flex items-center gap-1 px-2"
                         style={{
                           left: `${((shownFrom - bar.from) / span) * 100}%`,
                           width: `${((shownTo - shownFrom + 1) / span) * 100}%`,
                         }}
                       >
-                        {continuesBefore ? (
-                          <ChevronLeftIcon className="size-3.5" />
-                        ) : (
-                          <span />
+                        {continuesBefore && (
+                          <ChevronLeftIcon className="size-3.5 shrink-0" />
                         )}
                         <span
                           className={cn(
@@ -285,7 +283,7 @@ export function TimeGrid({
                           {itemTitle(bar.item)}
                         </span>
                         {continuesAfter && (
-                          <ChevronRightIcon className="size-3.5 justify-self-end" />
+                          <ChevronRightIcon className="ml-auto size-3.5 shrink-0" />
                         )}
                       </span>
                     ) : (
