@@ -45,6 +45,7 @@ import {
   itemTitle,
   type SelectHandler,
 } from "@/components/calendar/types";
+import { CalendarViewMenu } from "@/components/calendar/view-menu";
 import { YearView } from "@/components/calendar/year-view";
 import { useSidebarPeek } from "@/components/mail/sidebar-rail";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
@@ -1584,65 +1585,55 @@ export function CalendarApp({ user }: { user: User }) {
             />
           </header>
         ) : (
-          <>
-            <header
-              data-titlebar=""
-              className="flex h-14 shrink-0 items-center gap-2 border-b px-4"
+          <header
+            data-titlebar=""
+            className="flex h-14 shrink-0 items-center gap-2 border-b px-4"
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="メニューを開く"
+              aria-controls="calendar-sidebar"
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen(true)}
+              className="-ml-2 pointer-coarse:-ml-2.5"
             >
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="メニューを開く"
-                aria-controls="calendar-sidebar"
-                aria-expanded={sidebarOpen}
-                onClick={() => setSidebarOpen(true)}
-                className="-ml-2 pointer-coarse:-ml-2.5"
-              >
-                <MenuIcon />
-              </Button>
-              <h1 className="min-w-0 shrink truncate font-semibold text-lg">
-                {shownView === "year"
-                  ? viewTitle("year", date)
-                  : shortMonthTitle(
-                      shownView === "month" ? date : range.from,
-                      today,
-                    )}
-              </h1>
-              <div className="min-w-0 flex-1" />
-              <SyncIndicator status={syncStatus} short className="shrink-0" />
-              <ConflictsButton
-                count={conflicts.length}
-                compact
-                onClick={() => setConflictsOpen(true)}
-              />
-              <ToolbarButton
-                label="予定を検索"
-                shortcut="/"
-                onClick={openSearch}
-              >
-                <SearchIcon />
-              </ToolbarButton>
-              {/* 今日の日付を出した枠付きのボタン。大きさと角は Mail のアイコンボタン (40×40) と同じ。 */}
-              <ToolbarButton
-                label="今日へ"
-                variant="outline"
-                className="font-semibold text-xs"
-                onClick={() => goTo(today)}
-              >
-                {today.day}
-              </ToolbarButton>
-            </header>
-            {/* 表示の切り替えは、Mail の検索の範囲の帯と同じく、ヘッダーの下の帯に置く。 */}
-            <div className="shrink-0 border-b px-4 py-2">
-              <SegmentedControl
-                fill
-                label="表示"
-                items={views}
-                value={shownView}
-                onChange={changeView}
-              />
-            </div>
-          </>
+              <MenuIcon />
+            </Button>
+            <h1 className="min-w-0 shrink truncate font-semibold text-lg">
+              {shownView === "year"
+                ? viewTitle("year", date)
+                : shortMonthTitle(
+                    shownView === "month" ? date : range.from,
+                    today,
+                  )}
+            </h1>
+            <div className="min-w-0 flex-1" />
+            <SyncIndicator status={syncStatus} short className="shrink-0" />
+            <ConflictsButton
+              count={conflicts.length}
+              compact
+              onClick={() => setConflictsOpen(true)}
+            />
+            <ToolbarButton label="予定を検索" shortcut="/" onClick={openSearch}>
+              <SearchIcon />
+            </ToolbarButton>
+            {/* 今日の日付を出した枠付きのボタン。大きさと角は Mail のアイコンボタン (40×40) と同じ。 */}
+            <ToolbarButton
+              label="今日へ"
+              variant="outline"
+              className="font-semibold text-xs"
+              onClick={() => goTo(today)}
+            >
+              {today.day}
+            </ToolbarButton>
+            {/* 表示の切り替えは「…」のメニュー (スマホ幅では下から出るシート)。 */}
+            <CalendarViewMenu
+              views={views}
+              value={shownView}
+              onChange={changeView}
+            />
+          </header>
         )}
         {results ? (
           <div className={cn(CONTENT_BOX, "animate-in fade-in-0 duration-150")}>
