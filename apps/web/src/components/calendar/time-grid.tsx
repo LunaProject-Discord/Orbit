@@ -234,7 +234,7 @@ export function TimeGrid({
               />
             ))}
             <div
-              className="absolute inset-0 grid py-1"
+              className="absolute inset-0 grid content-center py-1"
               style={{
                 gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
                 gridAutoRows: "24px",
