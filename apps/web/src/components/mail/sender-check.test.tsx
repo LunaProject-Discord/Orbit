@@ -15,6 +15,7 @@ vi.mock("@/lib/api", async (original) => ({
 const { SenderWarningMark, VerifiedSenderMark } = await import(
   "./sender-check"
 );
+const { SenderAvatar } = await import("./sender-avatar");
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -83,5 +84,37 @@ describe("送信元の印", () => {
       container.querySelector("[role=img]")?.getAttribute("aria-label"),
     ).toBe("送信元の認証がありません");
     act(() => root.unmount());
+  });
+
+  it("アイコンの右下に、BIMI なら緑の盾、注意があれば印を重ねる (合格だけなら何も重ねない)", async () => {
+    const badge = async (
+      source: "bimi" | "favicon",
+      check: Parameters<typeof SenderAvatar>[0]["check"],
+      address: string,
+    ) => {
+      iconSource = source;
+      const { container, root } = await render(
+        <SenderAvatar address={{ address }} check={check} badge />,
+      );
+      const value = container
+        .querySelector("[data-slot=sender-avatar-badge]")
+        ?.getAttribute("data-badge");
+      act(() => root.unmount());
+      return value ?? null;
+    };
+    expect(await badge("bimi", passed, "a@logo.example.com")).toBe("bimi");
+    expect(await badge("favicon", passed, "a@plain.example.com")).toBeNull();
+    expect(
+      await badge(
+        "favicon",
+        {
+          verified: false,
+          warnings: ["dmarc_fail"],
+          claimed: null,
+          version: 2,
+        },
+        "a@spoof.example.com",
+      ),
+    ).toBe("warning");
   });
 });

@@ -53,6 +53,7 @@ export function SenderSelectButton({
         <SenderAvatar
           address={address}
           check={check}
+          badge
           className="size-full text-sm"
         />
       )}

@@ -59,12 +59,9 @@ function warningText(
   }
 }
 
-/** 重い注意 (なりすましの疑い・名前の食い違い) があるか。それ以外 (認証の失敗・認証なし) は黄色で出す。 */
-function severeWarning(check: SenderCheck | null | undefined): boolean {
-  return (
-    check?.warnings.includes("dmarc_fail") === true ||
-    check?.warnings.includes("name_mismatch") === true
-  );
+/** 重い注意 (認証の不合格・名前の食い違い) があるか。赤で出す。認証なしだけなら黄色。 */
+export function severeWarning(check: SenderCheck | null | undefined): boolean {
+  return (check?.warnings ?? []).some((warning) => warning !== "no_auth");
 }
 
 /**
@@ -74,12 +71,16 @@ function severeWarning(check: SenderCheck | null | undefined): boolean {
 export function SenderWarningMark({
   check,
   className,
+  srOnly = false,
 }: {
   check: SenderCheck | null | undefined;
   className?: string;
+  /** 読み上げだけにする (アイコンの右下に同じ印を重ねて出しているとき)。 */
+  srOnly?: boolean;
 }) {
   const label = senderWarningLabel(check);
   if (!label) return null;
+  if (srOnly) return <span className="sr-only">{label}</span>;
   return (
     <Hint label={label}>
       <span role="img" aria-label={label} className="flex shrink-0">
