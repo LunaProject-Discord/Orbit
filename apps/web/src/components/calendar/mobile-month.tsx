@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { AgendaList } from "@/components/calendar/agenda-list";
@@ -20,6 +21,7 @@ import {
   WEEKDAY_LABELS,
   weekdayIndex,
 } from "@/lib/calendar/dates";
+import { layoutWeekRows } from "@/lib/calendar/layout";
 
 /** 1 週の行の高さ (px)。h-12 と同じ。 */
 const WEEK_ROW = 48;
@@ -101,8 +103,13 @@ export function MobileMonth({
   movingKey?: string | null;
 }) {
   const dots = useMemo(() => {
-    const map = new Map<string, string[]>();
+    // 終日・日をまたぐ予定は横長の印、時刻付きの予定は丸 (終日を先に)。
+    const map = new Map<string, { color: string; long: boolean }[]>();
     for (const item of items) {
+      const long =
+        showsInAllDayRow(item.local) ||
+        Temporal.PlainDate.compare(item.local.firstDay, item.local.lastDay) !==
+          0;
       for (
         let day = item.local.firstDay;
         Temporal.PlainDate.compare(day, item.local.lastDay) <= 0;
@@ -110,9 +117,12 @@ export function MobileMonth({
       ) {
         const key = day.toString();
         const list = map.get(key) ?? [];
-        list.push(item.color);
+        list.push({ color: item.color, long });
         map.set(key, list);
       }
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => Number(b.long) - Number(a.long));
     }
     return map;
   }, [items]);
@@ -126,32 +136,6 @@ export function MobileMonth({
     setExpanded(next);
     storeExpanded(next);
   };
-  /** 広げた表示で、日ごとに出す予定 (終日 → 時刻の順)。 */
-  const byDay = useMemo(() => {
-    const map = new Map<string, DisplayItem[]>();
-    for (const item of items) {
-      for (
-        let day = item.local.firstDay;
-        Temporal.PlainDate.compare(day, item.local.lastDay) <= 0;
-        day = day.add({ days: 1 })
-      ) {
-        const key = day.toString();
-        const list = map.get(key) ?? [];
-        list.push(item);
-        map.set(key, list);
-      }
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => {
-        const allDay =
-          Number(showsInAllDayRow(b.local)) - Number(showsInAllDayRow(a.local));
-        return (
-          allDay || Temporal.ZonedDateTime.compare(a.local.start, b.local.start)
-        );
-      });
-    }
-    return map;
-  }, [items]);
   // 広げた表示では、使える高さを週の数で分ける。
   const areaRef = useRef<HTMLDivElement>(null);
   const [areaHeight, setAreaHeight] = useState(0);
@@ -220,7 +204,7 @@ export function MobileMonth({
     <div
       key={sunday.toString()}
       className={cn(
-        "grid grid-cols-7 overflow-hidden text-center",
+        "relative grid grid-cols-7 overflow-hidden text-center",
         !dragging &&
           "transition-[height] duration-200 ease-out motion-reduce:transition-none",
         chips && "border-t [[data-pan-current]>&:first-child]:border-t-0",
@@ -263,22 +247,18 @@ export function MobileMonth({
             >
               {day.day}
             </span>
-            {chips ? (
-              <DayChips
-                items={byDay.get(key) ?? []}
-                count={chipCount}
-                outside={outside}
-                movingKey={movingKey}
-              />
-            ) : (
+            {chips ? null : (
               <span className="flex gap-0.5">
                 {!outside &&
-                  (dots.get(key) ?? []).slice(0, 3).map((color, index) => (
+                  (dots.get(key) ?? []).slice(0, 3).map((dot, index) => (
                     <span
                       // biome-ignore lint/suspicious/noArrayIndexKey: 同じ色が並ぶので位置で見分ける
                       key={index}
-                      className="size-1.5 rounded-full"
-                      style={{ background: color }}
+                      className={cn(
+                        "h-1.5 rounded-full",
+                        dot.long ? "w-3" : "w-1.5",
+                      )}
+                      style={{ background: dot.color }}
                     />
                   ))}
               </span>
@@ -286,6 +266,19 @@ export function MobileMonth({
           </button>
         );
       })}
+      {chips && (
+        <WeekChips
+          sunday={sunday}
+          month={month}
+          items={items}
+          count={chipCount}
+          movingKey={movingKey}
+          onSelectDay={(day) => {
+            onSelectDay(day);
+            if (expanded) changeExpanded(false);
+          }}
+        />
+      )}
     </div>
   );
 
@@ -411,55 +404,174 @@ const HANDLE_SWIPE_PX = 16;
 /** つまみの行の高さ (px)。 */
 const HANDLE_HEIGHT = 20;
 
-/** 広げた表示の、日ごとの予定の題名。入りきらない分は「+n」。 */
-function DayChips({
+/** 広げた表示で、予定の題名の帯が始まる高さ (日の上の余白 4px + 日付 28px + 間 2px)。 */
+const CHIPS_TOP = 34;
+
+/**
+ * 広げた表示の、週の予定の題名。日をまたぐ予定は 1 本の帯にし、同じ予定は週の中で同じ段に
+ * そろえる (PC の月の表示と同じ)。前後の週へ続く帯は、その側の角を丸めずに端まで伸ばし、
+ * 矢印を付ける。入りきらない日は、最後の段に「+n」。
+ */
+function WeekChips({
+  sunday,
+  month,
   items,
   count,
-  outside,
   movingKey,
+  onSelectDay,
 }: {
+  sunday: Temporal.PlainDate;
+  month: Temporal.PlainDate;
   items: DisplayItem[];
   count: number;
-  outside: boolean;
   movingKey: string | null;
+  onSelectDay: (day: Temporal.PlainDate) => void;
 }) {
-  if (items.length === 0 || count === 0) return null;
-  const shown = items.length > count ? items.slice(0, count - 1) : items;
-  const rest = items.length - shown.length;
+  const bars: { id: string; from: number; to: number }[] = [];
+  const singles: { id: string; day: number; item: DisplayItem }[] = [];
+  const byId = new Map<string, DisplayItem>();
+  for (const item of items) {
+    const from = sunday.until(item.local.firstDay).days;
+    const to = sunday.until(item.local.lastDay).days;
+    if (to < 0 || from > 6) continue;
+    byId.set(item.key, item);
+    if (from !== to || showsInAllDayRow(item.local)) {
+      bars.push({ id: item.key, from: Math.max(0, from), to: Math.min(6, to) });
+    } else {
+      singles.push({ id: item.key, day: from, item });
+    }
+  }
+  if (count === 0 || byId.size === 0) return null;
+  singles.sort((a, b) =>
+    Temporal.ZonedDateTime.compare(a.item.local.start, b.item.local.start),
+  );
+  const placed = layoutWeekRows(bars, singles);
+  // 日ごとに、出せる段の数 (入りきらなければ最後の段を「+n」に使う)。
+  const limits = Array.from({ length: 7 }, (_, day) => {
+    const lanes = placed
+      .filter((bar) => bar.from <= day && bar.to >= day)
+      .map((bar) => bar.lane);
+    const needed = lanes.length === 0 ? 0 : Math.max(...lanes) + 1;
+    const limit = needed <= count ? count : count - 1;
+    return { limit, hidden: lanes.filter((lane) => lane >= limit).length };
+  });
+  // 帯を、出せる日ごとのひと続きに分ける。
+  const segments: { id: string; from: number; to: number; lane: number }[] = [];
+  for (const bar of placed) {
+    let start: number | null = null;
+    for (let day = bar.from; day <= bar.to + 1; day++) {
+      const fits = day <= bar.to && bar.lane < (limits[day]?.limit ?? 0);
+      if (fits && start === null) start = day;
+      if (!fits && start !== null) {
+        segments.push({ id: bar.id, from: start, to: day - 1, lane: bar.lane });
+        start = null;
+      }
+    }
+  }
+  const outside = (day: Temporal.PlainDate) =>
+    day.month !== month.month || day.year !== month.year;
   return (
-    <span
-      className={cn(
-        "flex min-w-0 flex-col gap-px px-px text-left",
-        outside && "opacity-50",
-      )}
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-0 text-left"
+      style={{ top: CHIPS_TOP }}
     >
-      {shown.map((item) => (
-        <span
-          key={item.key}
-          // 長押しで予定のメニュー、長押しのあと動かすと別の日へ動かせる。
-          data-calendar-item={item.key}
-          className={cn(
-            "truncate rounded-[3px] px-0.5 text-[10px] leading-[15px]",
-            movingKey === item.key && "shadow-md ring-1 ring-ring",
-            showsInAllDayRow(item.local) ? "text-white" : "text-foreground",
-            item.declined && "line-through opacity-60",
-          )}
-          style={
-            showsInAllDayRow(item.local)
-              ? { background: item.color }
-              : {
-                  background: `color-mix(in srgb, ${item.color} 18%, transparent)`,
-                }
-          }
-        >
-          {itemTitle(item)}
-        </span>
-      ))}
-      {rest > 0 && (
-        <span className="px-0.5 text-[10px] leading-[15px] text-muted-foreground">
-          +{rest}
-        </span>
+      {segments.map((segment) => {
+        const item = byId.get(segment.id) as DisplayItem;
+        // 日をまたぐ予定と終日の予定は塗りつぶし、1 日の時刻付きの予定は薄い色 (PC の月と同じ)。
+        const solid =
+          showsInAllDayRow(item.local) ||
+          Temporal.PlainDate.compare(
+            item.local.firstDay,
+            item.local.lastDay,
+          ) !== 0;
+        const first = sunday.add({ days: segment.from });
+        const last = sunday.add({ days: segment.to });
+        const continuesBefore =
+          Temporal.PlainDate.compare(item.local.firstDay, first) < 0;
+        const continuesAfter =
+          Temporal.PlainDate.compare(item.local.lastDay, last) > 0;
+        // 前後の週へ続く側は、その週の端まで伸ばす。
+        const left = continuesBefore && segment.from === 0 ? 0 : 1;
+        const right = continuesAfter && segment.to === 6 ? 0 : 1;
+        const faded = outside(first) && outside(last);
+        return (
+          // biome-ignore lint/a11y/noStaticElementInteractions: 押した日を選ぶのは日のボタンと同じ (キーボードでは日のボタンを使う)
+          // biome-ignore lint/a11y/useKeyWithClickEvents: 同上
+          <span
+            key={`${segment.id}:${segment.from}`}
+            // 長押しで予定のメニュー、長押しのあと動かすと別の日へ動かせる。
+            data-calendar-item={item.key}
+            onClick={(event) => {
+              const box =
+                event.currentTarget.parentElement?.getBoundingClientRect();
+              if (!box) return;
+              const index = Math.min(
+                6,
+                Math.max(
+                  0,
+                  Math.floor(((event.clientX - box.left) / box.width) * 7),
+                ),
+              );
+              onSelectDay(sunday.add({ days: index }));
+            }}
+            className={cn(
+              "pointer-events-auto absolute flex items-center gap-px overflow-hidden rounded-[3px] px-0.5 text-[10px] leading-[15px]",
+              solid ? "text-white" : "text-foreground",
+              continuesBefore && segment.from === 0 && "rounded-l-none",
+              continuesAfter && segment.to === 6 && "rounded-r-none",
+              faded && "opacity-50",
+              item.declined && "opacity-60",
+              movingKey === item.key && "shadow-md ring-1 ring-ring",
+            )}
+            style={{
+              top: segment.lane * CHIP_ROW,
+              height: CHIP_ROW - 1,
+              left: `calc(100% / 7 * ${segment.from} + ${left}px)`,
+              width: `calc(100% / 7 * ${segment.to - segment.from + 1} - ${left + right}px)`,
+              background: solid ? item.color : undefined,
+            }}
+          >
+            {continuesBefore && segment.from === 0 && (
+              <ChevronLeftIcon className="size-2.5 shrink-0" />
+            )}
+            {!solid && (
+              <span
+                className="mr-px size-1.5 shrink-0 rounded-full"
+                style={{ background: item.color }}
+              />
+            )}
+            <span
+              className={cn(
+                "min-w-0 truncate",
+                item.declined && "line-through",
+              )}
+            >
+              {itemTitle(item)}
+            </span>
+            {continuesAfter && segment.to === 6 && (
+              <ChevronRightIcon className="ml-auto size-2.5 shrink-0" />
+            )}
+          </span>
+        );
+      })}
+      {limits.map(({ limit, hidden }, day) =>
+        hidden > 0 ? (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: 曜日の位置
+            key={day}
+            className={cn(
+              "absolute px-0.5 text-[10px] text-muted-foreground leading-[15px]",
+              outside(sunday.add({ days: day })) && "opacity-50",
+            )}
+            style={{
+              top: limit * CHIP_ROW,
+              left: `calc(100% / 7 * ${day} + 1px)`,
+            }}
+          >
+            +{hidden}
+          </span>
+        ) : null,
       )}
-    </span>
+    </div>
   );
 }

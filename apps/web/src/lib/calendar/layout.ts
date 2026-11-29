@@ -68,3 +68,29 @@ export function layoutBars(items: readonly BarItem[]): PlacedBar[] {
     return { ...item, lane };
   });
 }
+
+/**
+ * 週の中の予定を、日をまたぐ帯も 1 日の予定も同じ段の並びに置く (スマホの月の広げた表示)。
+ * 帯 (bars) を先に layoutBars で上の段へ置き、1 日の予定 (singles、渡した順) はその日の
+ * 空いている段に上から詰める。同じ予定は週の中で同じ段になる。
+ */
+export function layoutWeekRows(
+  bars: readonly BarItem[],
+  singles: readonly { id: string; day: number }[],
+): PlacedBar[] {
+  const placed = layoutBars(bars);
+  const used = Array.from({ length: 7 }, () => new Set<number>());
+  for (const bar of placed) {
+    for (let day = bar.from; day <= bar.to; day++) used[day]?.add(bar.lane);
+  }
+  const result = [...placed];
+  for (const single of singles) {
+    const taken = used[single.day];
+    if (!taken) continue;
+    let lane = 0;
+    while (taken.has(lane)) lane++;
+    taken.add(lane);
+    result.push({ id: single.id, from: single.day, to: single.day, lane });
+  }
+  return result;
+}
