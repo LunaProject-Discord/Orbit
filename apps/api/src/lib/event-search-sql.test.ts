@@ -575,7 +575,8 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
       }
     }
     expect(mismatches).toEqual([]);
-  });
+    // 検索を数百回流すので、遅い環境 (CI) では既定の 5 秒に収まらない。
+  }, 60_000);
 
   const routeKeys = async (q: string, timeZone: string, query = "") => {
     const response = await app.request(
@@ -611,7 +612,8 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
       }
     }
     expect(mismatches).toEqual([]);
-  });
+    // 検索を数百回流すので、遅い環境 (CI) では既定の 5 秒に収まらない。
+  }, 60_000);
 
   it("during: の主な結果と、並び順・件数", async () => {
     const keys = (q: string) => localKeys(q, false, "Asia/Tokyo");
