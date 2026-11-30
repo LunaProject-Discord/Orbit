@@ -353,7 +353,7 @@ Section WebView2
           DetailPrint "$(webview2DownloadSuccess)"
         ${Else}
           DetailPrint "$(webview2DownloadError)"
-          Abort "$(webview2AbortError)"
+          !insertmacro ORBIT_FAIL "$(webview2AbortError)"
         ${EndIf}
         StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
         Goto install_webview2
@@ -385,7 +385,7 @@ Section WebView2
           DetailPrint "$(webview2InstallSuccess)"
         ${Else}
           DetailPrint "$(webview2InstallError)"
-          Abort "$(webview2AbortError)"
+          !insertmacro ORBIT_FAIL "$(webview2AbortError)"
         ${EndIf}
       webview2_done:
     ${EndIf}
@@ -432,10 +432,9 @@ Section Install
   !endif
 
   ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
-  !insertmacro ORBIT_CLOSE_RUNNING
-  !insertmacro ORBIT_LOG "install: checking running app (restart manager)"
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
-  !insertmacro ORBIT_LOG "install: running app check done"
+  !insertmacro ORBIT_LOG "install: freeing main binary"
+  !insertmacro ORBIT_FREE_MAIN_BINARY
+  !insertmacro ORBIT_LOG "install: main binary free"
 
   ; 旧名 (Orbit Mail) と MSI 版を取り除く (windows/orbit.nsh)
   Call OrbitMigrateLegacy
@@ -591,8 +590,7 @@ Section Uninstall
   !endif
 
   ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
-  !insertmacro ORBIT_CLOSE_RUNNING
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro ORBIT_FREE_MAIN_BINARY
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

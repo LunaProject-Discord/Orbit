@@ -184,12 +184,7 @@ jobs:
           $legacy = Join-Path $env:RUNNER_TEMP "Orbit-Mail_0.2.0_x64-setup.exe"
           Invoke-WebRequest -Uri "${{ github.server_url }}/${{ github.repository }}/releases/download/v0.2.0/Orbit-Mail_0.2.0_x64-setup.exe" -OutFile $legacy
           $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          # 診断用 (一時的): 1 つ前の版と公開済みの版
-          $previous = Join-Path $env:RUNNER_TEMP "Orbit_0.2.1_x64-setup.exe"
-          Invoke-WebRequest -Uri "${{ github.server_url }}/${{ github.repository }}/releases/download/v0.2.1/Orbit_0.2.1_x64-setup.exe" -OutFile $previous
-          $released = Join-Path $env:RUNNER_TEMP "Orbit_0.3.0_x64-setup.exe"
-          Invoke-WebRequest -Uri "${{ github.server_url }}/${{ github.repository }}/releases/download/v0.3.0/Orbit_0.3.0_x64-setup.exe" -OutFile $released
-          ./apps/desktop/scripts/check-windows-installer.ps1 -Setup $setup.FullName -Legacy $legacy -Previous $previous -Released $released -Out (Join-Path $env:RUNNER_TEMP "installer-screens")
+          ./apps/desktop/scripts/check-windows-installer.ps1 -Setup $setup.FullName -Legacy $legacy -Out (Join-Path $env:RUNNER_TEMP "installer-screens")
 
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Windows' && env.RELEASE_VERSION == ''

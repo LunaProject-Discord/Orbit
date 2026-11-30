@@ -72,6 +72,8 @@ Var OrbitTick
   LangString orbitFinishing ${LANG_ENGLISH} "Almost done…"
   LangString orbitInstallFailed ${LANG_JAPANESE} "Orbit をインストールできませんでした。もう一度インストーラーを実行してください。"
   LangString orbitInstallFailed ${LANG_ENGLISH} "Orbit could not be installed. Please run the installer again."
+  LangString orbitFileInUse ${LANG_JAPANESE} "Orbit の本体 (orbit-desktop.exe) をほかのアプリ (ウイルス対策のソフトなど) が使っているため、置き換えられませんでした。パソコンを再起動してから、もう一度インストーラーを実行してください。"
+  LangString orbitFileInUse ${LANG_ENGLISH} "Another app (such as antivirus software) is using Orbit's program file (orbit-desktop.exe), so it could not be replaced. Restart your PC and run the installer again."
   LangString orbitClose ${LANG_JAPANESE} "閉じる"
   LangString orbitClose ${LANG_ENGLISH} "Close"
   LangString orbitUninstallTitle ${LANG_JAPANESE} "Orbit をアンインストールしますか?"
@@ -157,6 +159,62 @@ Var OrbitTick
   ${If} $R0 = 0
     ; 終わったプロセスがファイルを手放すのを待つ。
     Sleep 1000
+  ${EndIf}
+!macroend
+
+; 続けられない失敗を、その場で知らせて終わる。Abort は使わない: この画面にはキャンセルのボタンも
+; 詳細の一覧も無いので、Abort だと何も出ないまま進み具合の棒が止まって見える (v0.3.0 で起きた)。
+!macro ORBIT_FAIL MESSAGE
+  !insertmacro ORBIT_LOG "FAILED (see message box)"
+  ${IfNot} ${Silent}
+    MessageBox MB_ICONSTOP|MB_TOPMOST "${MESSAGE}"
+  ${EndIf}
+  SetErrorLevel 1
+  Quit
+!macroend
+
+; 本体の exe を置き換えられる (消せる) 状態にする。Tauri 標準の CheckIfAppIsRunning の代わり。
+; 標準の確認は、Orbit 以外 (ウイルス対策のソフトなど) が exe を開いているだけでも
+; 「終わらせる権限がない」として Abort する。実際に McAfee が開いたままにしていて v0.3.0 が入らなかった。
+; ここでは Orbit を終わらせたうえで、
+;   1. 書き込みで開ければそのまま上書きできる
+;   2. 開けなくても名前を変えられれば、新しい exe を元の名前で置ける (古い方は後で消す)
+; のどちらかになるまで 15 秒ほど待ち、だめなら理由を出して終わる。
+!macro ORBIT_FREE_MAIN_BINARY
+  !insertmacro ORBIT_CLOSE_RUNNING
+  ; 前に名前を変えて残した古い exe を片付ける (まだ使われていれば残る)。
+  Delete "$INSTDIR\${MAINBINARYNAME}.old-*.exe"
+  StrCpy $R4 0 ; 1 = 置き換えられる
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $R2 0
+    ${DoWhile} $R2 < 30
+      ClearErrors
+      FileOpen $R1 "$INSTDIR\${MAINBINARYNAME}.exe" a
+      ${IfNot} ${Errors}
+        FileClose $R1
+        StrCpy $R4 1
+        !insertmacro ORBIT_LOG "main binary: writable (try $R2)"
+        ${ExitDo}
+      ${EndIf}
+      System::Call "kernel32::GetTickCount() i .R3"
+      ClearErrors
+      Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.old-$R3.exe"
+      ${IfNot} ${Errors}
+        StrCpy $R4 1
+        !insertmacro ORBIT_LOG "main binary: in use by another process, renamed aside (try $R2)"
+        Delete /REBOOTOK "$INSTDIR\${MAINBINARYNAME}.old-$R3.exe"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R2 $R2 + 1
+      Sleep 500
+    ${Loop}
+  ${Else}
+    StrCpy $R4 1
+  ${EndIf}
+  ClearErrors
+  ${If} $R4 = 0
+    !insertmacro ORBIT_LOG "main binary: still in use, giving up"
+    !insertmacro ORBIT_FAIL "$(orbitFileInUse)"
   ${EndIf}
 !macroend
 
