@@ -2,8 +2,13 @@
 
 import { cn } from "cn";
 import { ChevronRightIcon, CircleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { MailboxMark } from "@/components/mail/mailbox-icon";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { AccountMark } from "@/lib/account-icons";
 import type { Account, MailboxSummary } from "@/lib/api";
 import { type MailboxNode, mailboxLabel } from "@/lib/mailboxes";
@@ -11,8 +16,62 @@ import { type MailboxNode, mailboxLabel } from "@/lib/mailboxes";
 /**
  * 折りたたんだサイドバーの帯から右に出すポップアップの中身。
  * アカウントやカテゴリの中の、フォルダなどの深い階層までをここで選べる。
- * 並び替えや右クリックメニューは持たない (広げたサイドバーで行う)。
+ * 各行の右クリック (タッチでは長押し) で、広げたサイドバーと同じメニューを出す。
+ * ドラッグでの並び替えは持たない (メニューの「上へ移動」「下へ移動」か、広げたサイドバーで行う)。
  */
+
+/**
+ * 右クリックメニューを開閉したときに呼ぶ。メニューを開いている間は、カーソルが
+ * ポップアップから離れても、ポップアップを閉じないようにするのに使う。
+ */
+export const FlyoutMenuOpenContext = createContext<
+  ((open: boolean) => void) | null
+>(null);
+
+/**
+ * ポップアップの 1 行を包み、右クリックでメニューを出す。
+ * menu が無ければ、ただの枠として描く。
+ */
+export function FlyoutMenu({
+  menu,
+  className,
+  style,
+  children,
+}: {
+  /** メニューの中身 (sidebar-menus.tsx の AccountMenuItems など)。 */
+  menu?: React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const onOpenChange = useContext(FlyoutMenuOpenContext);
+  if (!menu) {
+    return (
+      <div className={className} style={style}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <ContextMenu onOpenChange={(open) => onOpenChange?.(open)}>
+      <ContextMenuTrigger render={<div className={className} style={style} />}>
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-60">{menu}</ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** フォルダの行のメニューを組み立てるのに渡す情報。 */
+export type FlyoutFolderMenuInfo = {
+  node: MailboxNode;
+  /** 同じ親を持つフォルダ (いまの表示順)。 */
+  siblings: MailboxSummary[];
+  /** 中のフォルダを表示している。 */
+  open: boolean;
+  onOpen: () => void;
+  onToggle: () => void;
+};
 
 const COLLAPSED_KEY = "mail.sidebar-collapsed";
 
@@ -146,6 +205,7 @@ function FolderTree({
   onToggle,
   isSelected,
   onSelect,
+  menu,
 }: {
   nodes: MailboxNode[];
   depth: number;
@@ -153,7 +213,9 @@ function FolderTree({
   onToggle: (id: string) => void;
   isSelected: (mailbox: MailboxSummary) => boolean;
   onSelect: (mailbox: MailboxSummary) => void;
+  menu?: ((info: FlyoutFolderMenuInfo) => React.ReactNode) | undefined;
 }) {
+  const siblings = nodes.map((node) => node.mailbox);
   return (
     <ul className="flex flex-col gap-0.5">
       {nodes.map((node) => {
@@ -163,7 +225,14 @@ function FolderTree({
         const label = mailboxLabel(mailbox);
         return (
           <li key={mailbox.id}>
-            <div
+            <FlyoutMenu
+              menu={menu?.({
+                node,
+                siblings,
+                open,
+                onOpen: () => onSelect(mailbox),
+                onToggle: () => onToggle(mailbox.id),
+              })}
               className="flex items-center"
               style={{ paddingLeft: `${depth * 0.75}rem` }}
             >
@@ -185,7 +254,7 @@ function FolderTree({
                 selected={isSelected(mailbox)}
                 onClick={() => onSelect(mailbox)}
               />
-            </div>
+            </FlyoutMenu>
             {open && (
               <FolderTree
                 nodes={node.children}
@@ -194,6 +263,7 @@ function FolderTree({
                 onToggle={onToggle}
                 isSelected={isSelected}
                 onSelect={onSelect}
+                menu={menu}
               />
             )}
           </li>
@@ -222,6 +292,8 @@ export function FlyoutAccount({
   collapsed,
   onToggle,
   onSelect,
+  menu,
+  folderMenu,
 }: {
   account: Account;
   /** 色を決めるのに使う、すべてのアカウント。 */
@@ -233,6 +305,10 @@ export function FlyoutAccount({
   collapsed: ReadonlySet<string>;
   onToggle: (id: string) => void;
   onSelect: (accountId: string, mailboxId: string | null) => void;
+  /** 名前の行を右クリックしたときのメニューの中身。 */
+  menu?: React.ReactNode;
+  /** フォルダの行を右クリックしたときのメニューの中身。 */
+  folderMenu?: ((info: FlyoutFolderMenuInfo) => React.ReactNode) | undefined;
 }) {
   const name = account.displayName || account.email;
   // アカウント自体は折りたたまず、いつもフォルダを出す (ポップアップは開いて見るためのもので、
@@ -243,7 +319,7 @@ export function FlyoutAccount({
     selection.folderView && selection.selectedAccountId === account.id;
   return (
     <section aria-label={name} className="flex flex-col gap-0.5">
-      <div className="flex items-center">
+      <FlyoutMenu menu={menu} className="flex items-center">
         <FlyoutRow
           icon={
             problem ? (
@@ -267,7 +343,7 @@ export function FlyoutAccount({
           }
           onClick={() => onSelect(account.id, null)}
         />
-      </div>
+      </FlyoutMenu>
       {open && (
         <FolderTree
           nodes={tree}
@@ -286,6 +362,7 @@ export function FlyoutAccount({
               mailbox.specialUse === "inbox" ? null : mailbox.id,
             )
           }
+          menu={folderMenu}
         />
       )}
     </section>
