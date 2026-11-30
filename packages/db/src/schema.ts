@@ -769,10 +769,14 @@ export const messages = pgTable(
     index("messages_headers_pending_idx")
       .on(t.accountId)
       .where(sql`${t.headersFetchedAt} is null`),
-    // 認証結果を足す前に取り込んだメール (同期ワーカーが補う) を探すための索引。補完が終われば空になる。
+    // 認証結果が無い、または古い決まりで作ったメール (同期ワーカーが裏で補う) を探すための索引。
+    // 補完が終われば空になる。'2' は @orbit/core の SENDER_CHECK_VERSION で、上げるときは
+    // ここと apps/worker の senderCheckPending を合わせて変え、索引を作り直すマイグレーションを足す。
     index("messages_sender_check_pending_idx")
       .on(t.accountId)
-      .where(sql`${t.senderCheck} is null`),
+      .where(
+        sql`${t.senderCheck} is null or (${t.senderCheck}->>'version') is distinct from '2'`,
+      ),
   ],
 );
 

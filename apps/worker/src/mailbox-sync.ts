@@ -32,7 +32,7 @@ import {
 import {
   authTrustOf,
   FETCH_HEADERS,
-  headersPending,
+  headerBackfillPending,
   LIST_HEADERS,
   parseListHeaders,
 } from "./message-headers.js";
@@ -152,7 +152,7 @@ export async function mailboxesWithPendingBodies(
     );
 }
 
-/** 代理送信やメーリングリストの情報をまだ取り込んでいないメッセージがあるフォルダ。 */
+/** 代理送信やメーリングリストの情報、または送信元の確認結果 (無い・古い) を取り直すメッセージがあるフォルダ。 */
 export async function mailboxesWithPendingHeaders(
   db: Database,
   accountId: string,
@@ -165,7 +165,7 @@ export async function mailboxesWithPendingHeaders(
     .where(
       and(
         eq(messages.accountId, accountId),
-        headersPending,
+        headerBackfillPending,
         isNotNull(messageMailboxes.uid),
       ),
     );
@@ -173,7 +173,8 @@ export async function mailboxesWithPendingHeaders(
 
 /**
  * 代理送信 (Sender) とメーリングリストの情報をまだ取り込んでいないメッセージを、
- * 新しい順に 1 回分だけ補う。これらの項目を足す前に取り込んだメールが対象。
+ * 新しい順に 1 回分だけ補う。これらの項目を足す前に取り込んだメールと、
+ * 送信元の確認結果が無い・古い決まりで作ったメールが対象。
  * 取得対象が残っていれば true を返す (呼び出し側が続けて呼ぶ)。
  */
 export async function fetchHeaders(
@@ -194,7 +195,7 @@ export async function fetchHeaders(
       and(
         eq(messageMailboxes.mailboxId, mailboxId),
         isNotNull(messageMailboxes.uid),
-        headersPending,
+        headerBackfillPending,
       ),
     )
     .orderBy(desc(messages.receivedAt))
@@ -233,6 +234,8 @@ export async function fetchHeaders(
       if (
         list.listId !== null ||
         list.listUnsubscribe.length > 0 ||
+        // 差出人が確かめられた (アイコンの取得元が変わる) か、注意が付いたとき。
+        list.senderCheck.verified ||
         list.senderCheck.warnings.length > 0 ||
         sender.some((item) => !fromAddresses.has(item.address.toLowerCase()))
       ) {

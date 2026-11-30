@@ -1,0 +1,2 @@
+DROP INDEX "messages_sender_check_pending_idx";--> statement-breakpoint
+CREATE INDEX "messages_sender_check_pending_idx" ON "messages" USING btree ("account_id") WHERE "messages"."sender_check" is null or ("messages"."sender_check"->>'version') is distinct from '2';

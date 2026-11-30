@@ -29,6 +29,7 @@ import {
 } from "./pop-account-sync.js";
 import {
   applyPopOperation,
+  backfillPopHeaders,
   ensurePopMailboxes,
   fillPopSenderChecks,
 } from "./pop-store.js";
@@ -554,5 +555,41 @@ describe.skipIf(!adminUrl)("POP3 の受信", () => {
       version: SENDER_CHECK_VERSION,
     });
     expect(after?.authResults).toBeNull();
+  });
+
+  it("送信元の確認結果が無い・古いメールは、裏の補完 (backfillPopHeaders) で原文から入れ直す", async () => {
+    const auth =
+      "Authentication-Results: mx.example.jp; spf=pass smtp.mailfrom=example.jp; dmarc=pass header.from=example.jp\r\n";
+    const { factory } = fakeClient([
+      { uidl: "bg-1", raw: auth + mail(1).raw },
+      { uidl: "bg-2", raw: auth + mail(2).raw },
+    ]);
+    await receivePop(db, account, inbox, factory({} as never), {
+      stopped,
+      log,
+    });
+    const [missing, outdated] = await inboxMessages();
+    // ヘッダーは補完済みだが、確認結果が無いメールと、古い決まり (版なし) のメール。
+    await db
+      .update(messages)
+      .set({ senderCheck: null })
+      .where(eq(messages.id, missing?.id as string));
+    await db
+      .update(messages)
+      .set({ senderCheck: { verified: false, warnings: [], claimed: null } })
+      .where(eq(messages.id, outdated?.id as string));
+    expect(await backfillPopHeaders(db, account)).toBe(false);
+    const checks = await db
+      .select({ senderCheck: messages.senderCheck })
+      .from(messages)
+      .where(eq(messages.accountId, account.id));
+    for (const row of checks) {
+      expect(row.senderCheck).toMatchObject({
+        verified: true,
+        version: SENDER_CHECK_VERSION,
+      });
+    }
+    // 補い終われば、次は何もしない。
+    expect(await backfillPopHeaders(db, account)).toBe(false);
   });
 });
