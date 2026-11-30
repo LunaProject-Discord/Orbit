@@ -79,6 +79,22 @@ describe("サイドバーをすぐ描くための、保存済みのアカウン�
     expect(saved?.mailboxes?.map((item) => item.id)).toEqual(["inbox"]);
   });
 
+  it("アカウントだけ先に届いても、フォルダは端末の保存先から読む", async () => {
+    api.listAccounts.mockResolvedValue([account("a")]);
+    api.listAllMailboxes.mockResolvedValue([mailbox("inbox")]);
+    await listAllMailboxes();
+    await settle();
+    closeOffline();
+    window.localStorage.clear();
+    await openOffline("u1", async () => store);
+    // 読み込み直したあと、アカウントの一覧だけがサーバーから届いた。
+    await listAccounts();
+    expect(peekSidebar()?.mailboxes).toBeNull();
+    const saved = await loadSavedSidebar();
+    expect(saved?.accounts).toEqual([account("a")]);
+    expect(saved?.mailboxes?.map((item) => item.id)).toEqual(["inbox"]);
+  });
+
   it("読み込み直しても、保存先を開くのを待たずに読める", async () => {
     api.listAccounts.mockResolvedValue([account("a")]);
     api.listAllMailboxes.mockResolvedValue([mailbox("inbox")]);

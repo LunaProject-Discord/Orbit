@@ -659,6 +659,7 @@ export function AccountSidebar({
       categories={unified.categories}
       categoryActions={categoryActions}
       tree={trees.get(account.id) ?? []}
+      foldersLoading={mailboxes === null}
       collapsed={collapsed}
       opened={opened}
       onToggle={toggle}
@@ -1086,6 +1087,7 @@ function AccountItem({
   categories,
   categoryActions,
   tree,
+  foldersLoading,
   collapsed,
   opened,
   onToggle,
@@ -1121,6 +1123,11 @@ function AccountItem({
   onReauth: Props["onReauth"];
   /** このアカウントのフォルダ。 */
   mailboxes: MailboxSummary[];
+  /**
+   * フォルダの一覧をまだ読み込めていない (端末にも保存が無い)。その間は、フォルダの
+   * 場所に仮の行を出す (フォルダが無いアカウントと見分けがつくように)。
+   */
+  foldersLoading: boolean;
   menuActions: SidebarMenuActions;
   onMenuOpenChange: (open: boolean) => void;
 }) {
@@ -1152,7 +1159,11 @@ function AccountItem({
             open={open}
             label={`${name} のフォルダ`}
             // フォルダが無いアカウントは開閉できないので、印だけを出す。
-            onClick={tree.length > 0 ? () => onToggle(account.id) : null}
+            onClick={
+              tree.length > 0 || foldersLoading
+                ? () => onToggle(account.id)
+                : null
+            }
           >
             {problem ? (
               <CircleAlertIcon
@@ -1217,6 +1228,12 @@ function AccountItem({
             ? "Google にログインし直す"
             : "Microsoft にログインし直す"}
         </Button>
+      )}
+      {open && tree.length === 0 && foldersLoading && (
+        <div className="flex flex-col gap-2 py-2 pr-2 pl-9" aria-hidden="true">
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-5 w-20" />
+        </div>
       )}
       {open && tree.length > 0 && (
         <FolderList
