@@ -3,6 +3,7 @@
 # 1. 旧名 (Orbit Mail) の版を入れてから、自動更新と同じ引数 (/P /UPDATE) で新しい版を入れ、置き換わったことを確かめる。
 # 2. アンインストール (/S) で、ショートカットや登録が消えることを確かめる。
 # 3. 何も入っていない状態から、画面を出して入れる (ユーザーがダブルクリックしたとき)。画面を撮っておく。
+# 3b. Orbit が動いているところへ入れ直す (画面あり、自動更新の引数)。確認で止まらずに入ること。
 # 4. アンインストールの確認の画面を撮る。
 param(
   [Parameter(Mandatory = $true)][string]$Setup,
@@ -36,7 +37,13 @@ function Run([string]$file, [string[]]$arguments) {
   } else {
     Start-Process -FilePath $file -PassThru
   }
-  if (-not $process.WaitForExit(180000)) { throw "$file が終わりません" }
+  if (-not $process.WaitForExit(180000)) {
+    # 止まった原因が分かるように、出ている窓の題名を書き出してから終わらせる。
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -ne "" } |
+      ForEach-Object { Write-Host "  窓: $($_.Name) 「$($_.MainWindowTitle)」" }
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    throw "$file が終わりません"
+  }
   return $process.ExitCode
 }
 
@@ -135,7 +142,28 @@ Check-Installed "新規"
 Check (Test-Path (Join-Path $desktop "Orbit Mail.lnk")) "新規: デスクトップに Orbit Mail がある"
 $recording.WaitForExit() | Out-Null
 
-# 3. アンインストールの確認の画面
+# 3. Orbit が動いている (閉じてもトレイに残る) ところへ入れ直す。確認を出さずに終わらせて、止まらずに入ること。
+function Reinstall-Over-Running([string]$label, [string[]]$arguments, [string]$prefix) {
+  Write-Host "== 動いている Orbit の上から入れる ($label)"
+  Start-Process -FilePath (Join-Path $installDir "orbit-desktop.exe") -ArgumentList @("--app=mail") | Out-Null
+  Start-Sleep -Seconds 6
+  Check ($null -ne (Get-Process -Name "orbit-desktop" -ErrorAction SilentlyContinue)) "${label}: 入れる前に Orbit が動いている"
+  $recording = Start-Recording $prefix 20
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  $code = Run $Setup $arguments
+  $seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+  Write-Host "  かかった時間: $seconds 秒"
+  Check ($code -eq 0) "${label}: インストーラーが成功した"
+  Check ($seconds -lt 60) "${label}: 60 秒以内に終わった ($seconds 秒)"
+  Start-Sleep -Seconds 3
+  Stop-Orbit
+  Check-Installed $label
+  $recording.WaitForExit() | Out-Null
+}
+Reinstall-Over-Running "入れ直し (画面あり)" @() "reinstall"
+Reinstall-Over-Running "入れ直し (自動更新の引数)" @("/P", "/UPDATE") "reupdate"
+
+# 4. アンインストールの確認の画面
 Write-Host "== アンインストールの確認の画面"
 $recording = Start-Recording "uninstall" 8
 Start-Process -FilePath (Join-Path $installDir "uninstall.exe") | Out-Null
