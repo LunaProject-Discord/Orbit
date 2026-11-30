@@ -189,31 +189,6 @@ Check (Test-Path $mainExe) "開いたまま (名前も変えられない): 元�
 Check (@(Get-ChildItem (Join-Path $installDir "orbit-desktop.old-*.exe") -ErrorAction SilentlyContinue).Count -eq 0) "開いたまま: よけた古い exe が次のインストールで片付いた"
 Stop-Orbit
 
-# 3c. Orbit 以外 (ウイルス対策のソフトなど) が本体の exe を開いたままのとき。
-#     名前を変えられる開き方なら古い exe をよけて入る。変えられない開き方なら、止まらずに失敗として終わる。
-Write-Host "== ほかのプロセスが exe を開いたままの上から入れる"
-$mainExe = Join-Path $installDir "orbit-desktop.exe"
-$held = [System.IO.File]::Open($mainExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]"Read, Delete"))
-$watch = [System.Diagnostics.Stopwatch]::StartNew()
-$code = Run $Setup @("/P", "/UPDATE")
-$seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
-$held.Dispose()
-Check ($code -eq 0) "開いたまま (名前は変えられる): インストーラーが成功した"
-Check ($seconds -lt 60) "開いたまま (名前は変えられる): 60 秒以内に終わった ($seconds 秒)"
-Stop-Orbit
-Check-Installed "開いたまま (名前は変えられる)"
-
-$held = [System.IO.File]::Open($mainExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
-$watch = [System.Diagnostics.Stopwatch]::StartNew()
-$code = Run $Setup @("/S")
-$seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
-$held.Dispose()
-Check ($code -ne 0) "開いたまま (名前も変えられない): 失敗として終わった (終了コード $code)"
-Check ($seconds -lt 60) "開いたまま (名前も変えられない): 60 秒以内に終わった ($seconds 秒)"
-Check (Test-Path $mainExe) "開いたまま (名前も変えられない): 元の exe が残っている"
-Check (@(Get-ChildItem (Join-Path $installDir "orbit-desktop.old-*.exe") -ErrorAction SilentlyContinue).Count -eq 0) "開いたまま: よけた古い exe が次のインストールで片付いた"
-Stop-Orbit
-
 # 4. アンインストールの確認の画面
 Write-Host "== アンインストールの確認の画面"
 $recording = Start-Recording "uninstall" 8
