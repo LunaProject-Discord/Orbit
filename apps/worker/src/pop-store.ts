@@ -20,7 +20,7 @@ import { renameMailboxPaths } from "./mailbox-operations.js";
 import { removePlacements, type SyncAccount } from "./mailbox-store.js";
 import {
   authTrustOf,
-  headersPending,
+  headerBackfillPending,
   parseListHeaders,
   senderCheckPending,
 } from "./message-headers.js";
@@ -444,8 +444,8 @@ async function deleteLocalMailbox(
 const HEADER_BACKFILL_BATCH = 200;
 
 /**
- * ヘッダーの補完がまだのメール (項目を足す前に取り込んだもの) に、保存しておいた原文から
- * 認証結果などを入れる。続きがあれば true。原文が無いメール (送信の控えなど) は、
+ * ヘッダーの補完がまだのメール (項目を足す前に取り込んだもの) と、送信元の確認結果が無い・古いメールに、
+ * 保存しておいた原文から認証結果などを入れる。続きがあれば true。原文が無いメール (送信の控えなど) は、
  * 表示名だけで確認結果を決める。
  */
 export async function backfillPopHeaders(
@@ -460,7 +460,7 @@ export async function backfillPopHeaders(
     })
     .from(messages)
     .leftJoin(messageSources, eq(messageSources.messageId, messages.id))
-    .where(and(eq(messages.accountId, account.id), headersPending))
+    .where(and(eq(messages.accountId, account.id), headerBackfillPending))
     .orderBy(desc(messages.receivedAt))
     .limit(HEADER_BACKFILL_BATCH + 1);
   const batch = pending.slice(0, HEADER_BACKFILL_BATCH);
@@ -477,7 +477,8 @@ export async function backfillPopHeaders(
         .update(messages)
         .set({ ...info, headersFetchedAt: new Date() })
         .where(eq(messages.id, row.id));
-      if (info.senderCheck.warnings.length > 0) {
+      // 差出人が確かめられた (アイコンの取得元が変わる) か、注意が付いたとき。
+      if (info.senderCheck.verified || info.senderCheck.warnings.length > 0) {
         changed.push(row.id);
       }
     }
@@ -489,7 +490,7 @@ export async function backfillPopHeaders(
 /**
  * 送信元の確認結果がまだ無いメール (その項目を足す前に取り込んだもの) のうち、
  * 利用者が開いた、または一覧に見えているものに、保存しておいた原文から認証結果を入れる。
- * 全件を裏で補うと DB が重くなるため、見られたものだけ補う。
+ * 残りは backfillPopHeaders が裏で少しずつ補うが、見られたものはここで先に補う。
  */
 export async function fillPopSenderChecks(
   db: Database,

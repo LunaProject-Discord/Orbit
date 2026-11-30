@@ -748,6 +748,12 @@ export type SenderIconService = {
     sources: IconSource[],
     options?: { refresh?: boolean },
   ): Promise<FoundIcon | null>;
+  /**
+   * ドメインの BIMI (証明書付きのロゴ、無ければ証明書の無いロゴ) を先に取りに行き、覚えておく。
+   * 確かめられた差出人のメールを表示するときと同じ順に探す (bimi-prefetch.ts から呼ぶ)。
+   * 覚えているものが REFRESH_MIN_AGE_MS より古ければ取り直す。
+   */
+  prefetchBimi(domain: string): Promise<IconSource | null>;
 };
 
 export function createSenderIconService(
@@ -834,45 +840,58 @@ export function createSenderIconService(
     return promise;
   };
 
-  return {
-    async find(address, sources, { refresh = false } = {}) {
-      const domain = addressDomain(address);
-      if (!domain) return null;
-      for (const source of sources) {
-        let image: IconImage | null = null;
-        if (source === "bimi") {
-          // 証明書を確かめるようにする前のキャッシュ (bimi:) は使わない。
-          // 失効を早めに反映するため、覚える期間を短くし、確かめられないときは前のロゴも使わない。
-          image = await cachedLookup(
-            `bimi-mark:${domain}`,
-            () => fetchBimi(deps, domain),
-            { foundTtl: BIMI_FOUND_TTL_MS, keepOnError: false, refresh },
-          );
-        } else if (source === "bimi-logo") {
-          image = await cachedLookup(
-            `bimi-logo:${domain}`,
-            () => fetchBimiLogo(deps, domain),
-            { foundTtl: BIMI_FOUND_TTL_MS },
-          );
-        } else if (source === "gravatar") {
-          const hash = gravatarHash(address);
-          image = await cachedLookup(
-            `gravatar:${hash}`,
-            () => fetchGravatar(deps, hash),
-            { refresh },
-          );
-        } else if (source === "favicon") {
-          if (isPersonalMailDomain(domain)) continue;
-          const org = organizationalDomain(domain);
-          image = await cachedLookup(
-            `favicon:${org}`,
-            () => fetchFavicon(deps, org),
-            { refresh },
-          );
-        }
-        if (image) return { ...image, source };
+  const find: SenderIconService["find"] = async (
+    address,
+    sources,
+    { refresh = false } = {},
+  ) => {
+    const domain = addressDomain(address);
+    if (!domain) return null;
+    for (const source of sources) {
+      let image: IconImage | null = null;
+      if (source === "bimi") {
+        // 証明書を確かめるようにする前のキャッシュ (bimi:) は使わない。
+        // 失効を早めに反映するため、覚える期間を短くし、確かめられないときは前のロゴも使わない。
+        image = await cachedLookup(
+          `bimi-mark:${domain}`,
+          () => fetchBimi(deps, domain),
+          { foundTtl: BIMI_FOUND_TTL_MS, keepOnError: false, refresh },
+        );
+      } else if (source === "bimi-logo") {
+        image = await cachedLookup(
+          `bimi-logo:${domain}`,
+          () => fetchBimiLogo(deps, domain),
+          { foundTtl: BIMI_FOUND_TTL_MS, refresh },
+        );
+      } else if (source === "gravatar") {
+        const hash = gravatarHash(address);
+        image = await cachedLookup(
+          `gravatar:${hash}`,
+          () => fetchGravatar(deps, hash),
+          { refresh },
+        );
+      } else if (source === "favicon") {
+        if (isPersonalMailDomain(domain)) continue;
+        const org = organizationalDomain(domain);
+        image = await cachedLookup(
+          `favicon:${org}`,
+          () => fetchFavicon(deps, org),
+          { refresh },
+        );
       }
-      return null;
+      if (image) return { ...image, source };
+    }
+    return null;
+  };
+
+  return {
+    find,
+    async prefetchBimi(domain) {
+      // BIMI はドメインごとなので、アドレスの名前の部分は何でもよい。
+      const found = await find(`postmaster@${domain}`, ["bimi", "bimi-logo"], {
+        refresh: true,
+      });
+      return found?.source ?? null;
     },
   };
 }

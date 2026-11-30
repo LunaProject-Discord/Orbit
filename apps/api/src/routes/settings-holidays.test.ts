@@ -348,7 +348,8 @@ describe.skipIf(!adminUrl)("祝日のカレンダー", () => {
     expect(rows).toContain("2026-11-23 Labor Thanksgiving Day");
     expect(rows).toContain("2000-01-01 New Year's Day");
     expect(rows.some((row) => row.endsWith("元日"))).toBe(false);
-  });
+    // 手元でも 2 秒ほどかかり、遅い環境 (CI) では既定の 5 秒に収まらないことがある。
+  }, 30_000);
 
   it("すべて外すと祝日を出さず、作り直さない", async () => {
     await put({ regions: [], language: "ja" });
