@@ -56,7 +56,7 @@ describe("parseEventSearch", () => {
   it("状態と日付を解釈し、分からない演算子は語として探す", () => {
     expect(
       parseEventSearch(
-        "is:allday -is:recurring has:attendees since:2026/11/1 before:2026-12-01 https://example.com is:unknown",
+        "is:allday -is:recurring has:attendees after:2026/10/31 before:2026-12-01 https://example.com is:unknown",
       ).nodes,
     ).toEqual([
       { kind: "allDay", value: true },
@@ -142,13 +142,13 @@ describe("matchEventSearch", () => {
 
   it("日付は利用者のタイムゾーンの 0 時で区切る", () => {
     // 11/10 10:00〜11:00 (日本時間)。
-    expect(matches("since:2026-11-10")).toBe(true);
-    expect(matches("since:2026-11-11")).toBe(false);
+    expect(matches("after:2026-11-09")).toBe(true);
+    expect(matches("after:2026-11-10")).toBe(false);
     expect(matches("before:2026-11-11")).toBe(true);
     expect(matches("before:2026-11-10")).toBe(false);
     // 日本時間の 11/10 0:30 に終わる予定は、11/10 以降にかかる。
     expect(
-      matches("since:2026-11-10", {
+      matches("after:2026-11-09", {
         startAt: "2026-11-09T14:00:00.000Z",
         endAt: "2026-11-09T15:30:00.000Z",
       }),
@@ -163,34 +163,34 @@ describe("matchEventSearch", () => {
       startDate: "2026-11-10",
       endDate: "2026-11-12",
     };
-    expect(matches("since:2026-11-11", allDay)).toBe(true);
-    expect(matches("since:2026-11-12", allDay)).toBe(false);
+    expect(matches("after:2026-11-10", allDay)).toBe(true);
+    expect(matches("after:2026-11-11", allDay)).toBe(false);
     expect(matches("before:2026-11-10", allDay)).toBe(false);
     expect(matches("before:2026-11-11", allDay)).toBe(true);
   });
 
   it("繰り返す予定は、終わり (UNTIL) がその日より前でなければ after: に当てはまる", () => {
-    expect(matches("since:2027-01-01", { rrule: "FREQ=WEEKLY" })).toBe(true);
+    expect(matches("after:2026-12-31", { rrule: "FREQ=WEEKLY" })).toBe(true);
     expect(
-      matches("since:2027-01-01", {
+      matches("after:2026-12-31", {
         rrule: "FREQ=WEEKLY;UNTIL=20261231T145959Z",
       }),
     ).toBe(false);
     expect(
-      matches("since:2026-12-31", {
+      matches("after:2026-12-30", {
         rrule: "FREQ=WEEKLY;UNTIL=20261231T145959Z",
       }),
     ).toBe(true);
-    expect(matches("since:2027-01-01", { rdates: ["2027-02-01"] })).toBe(true);
+    expect(matches("after:2026-12-31", { rdates: ["2027-02-01"] })).toBe(true);
   });
 });
 
 describe("after: と before:", () => {
-  it("どちらもその日を含まない (Discord と同じ)。since: はその日を含む", () => {
+  it("どちらもその日を含まない (Discord と同じ)。since: は after: の別名", () => {
     expect(parseEventSearch("after:2026-11-10 since:2026-11-10").nodes).toEqual(
       [
         { kind: "since", date: "2026-11-11" },
-        { kind: "since", date: "2026-11-10" },
+        { kind: "since", date: "2026-11-11" },
       ],
     );
     // 11/10 10:00〜11:00 (日本時間) の予定。

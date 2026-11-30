@@ -17,7 +17,7 @@ import { foldForSearch } from "./search-fold.js";
  * - is:allday (終日)、is:recurring (繰り返し)、has:attendees (参加者あり)、has:location (場所あり)。
  * - after:2026-11-01 (その日より後にかかる予定。その日は含まない)、before:2026-12-01 (その日より前に
  *   始まる予定。その日は含まない)。どちらもその日を含まないのは Discord の検索と同じ (あおいさん指定)。
- *   since:2026-11-01 はその日を含む (その日以降にかかる予定)、until: は before: と同じ。
+ *   その日を含めたいときは during: を使う。since: は after:、until: は before: の別名 (意味は同じ)。
  * - during:2026-11-10 (その日)、during:2026-11 (その月)、during:2026 (その年) にかかる予定。
  *   繰り返す予定は、その期間に回があるものだけ。
  * - 大文字の OR とかっこ (grouping) は、メールと同じく検索欄では今は使わない。
@@ -224,10 +224,8 @@ function leafOf(token: { text: string }): EventSearchLeaf | null {
   }
   if (!negated && (key === "after" || key === "since")) {
     const date = normalizeSearchDate(value);
-    // after: はその日を含まない (次の日以降)。since: はその日を含む。
-    if (date) {
-      return { kind: "since", date: key === "after" ? nextDay(date) : date };
-    }
+    // その日は含まない (次の日以降)。葉の since は「その日以降」なので、次の日を入れる。
+    if (date) return { kind: "since", date: nextDay(date) };
   }
   if (!negated && (key === "before" || key === "until")) {
     const date = normalizeSearchDate(value);
