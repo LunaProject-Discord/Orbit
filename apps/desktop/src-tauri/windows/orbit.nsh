@@ -30,6 +30,8 @@ Var OrbitMigrated
 Var OrbitLegacyDesktop
 Var OrbitLegacyUninstaller
 Var OrbitLegacyDir
+Var OrbitLog
+Var OrbitTick
 
 ; 画面の大きさ (拡大率 100% での px)。
 !define ORBIT_WIDTH 440
@@ -90,6 +92,22 @@ Var OrbitLegacyDir
   LangString orbitUninstallFailed ${LANG_ENGLISH} "Orbit could not be uninstalled. Quit Orbit and try again."
 !macroend
 
+; どこまで進んだかを %TEMP%\orbit-installer.log に書き足す (止まったり失敗したりしたときに、場所が分かるように)。
+; 文字は英数字だけにする (FileWrite は ANSI で書くため)。先頭の数字は Windows の起動からのミリ秒。
+; エラーの印 (${Errors}) を消すので、直前の命令の失敗を見る所の間には置かない。
+!macro ORBIT_LOG TEXT
+  System::Call "kernel32::GetTickCount() i .s"
+  Pop $OrbitTick
+  ClearErrors
+  FileOpen $OrbitLog "$TEMP\orbit-installer.log" a
+  ${IfNot} ${Errors}
+    FileSeek $OrbitLog 0 END
+    FileWrite $OrbitLog "$OrbitTick ${TEXT}$\r$\n"
+    FileClose $OrbitLog
+  ${EndIf}
+  ClearErrors
+!macroend
+
 ; 画面の下の状態の文字だけを変える (詳細の一覧は出さない)。
 !macro ORBIT_STATUS TEXT
   SetDetailsPrint textonly
@@ -135,6 +153,7 @@ Var OrbitLegacyDir
 !macro ORBIT_CLOSE_RUNNING
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"'
   Pop $R0
+  !insertmacro ORBIT_LOG "close running: taskkill exit $R0"
   ${If} $R0 = 0
     ; 終わったプロセスがファイルを手放すのを待つ。
     Sleep 1000
@@ -327,7 +346,10 @@ Var OrbitLegacyDir
 
     ; 状態の文字 (中央ぞろえ)
     GetDlgItem $0 $OrbitInner 1006
+    ; 文字の種類 (スタイルの下位 5 ビット) を入れ替えて SS_CENTER にする。元は SS_LEFTNOWORDWRAP (0xC) なので、
+    ; 1 を足すだけだと SS_OWNERDRAW (0xD) になり、文字がまったく描かれない。
     System::Call "user32::GetWindowLongW(p r0, i -16) i .r1"
+    IntOp $1 $1 & 0xFFFFFFE0
     IntOp $1 $1 | 0x1
     System::Call "user32::SetWindowLongW(p r0, i -16, i r1)"
     SetCtlColors $0 "${ORBIT_SUBTEXT}" "${ORBIT_BG}"
@@ -385,6 +407,7 @@ Var OrbitLegacyDir
       ${EndIf}
     ${EndIf}
 
+    !insertmacro ORBIT_LOG "legacy: found $OrbitLegacyUninstaller dir=$OrbitLegacyDir"
     !insertmacro ORBIT_STATUS "$(orbitMigrating)"
     ${If} ${FileExists} "$DESKTOP\${ORBIT_LEGACY_NAME}.lnk"
       StrCpy $OrbitLegacyDesktop 1
@@ -441,6 +464,7 @@ Var OrbitLegacyDir
       ${StrCase} $R1 $R0 "L"
       ${StrLoc} $R2 $R1 "msiexec" ">"
       StrCmp $R2 0 0 wix_loop
+      !insertmacro ORBIT_LOG "wix: removing $R0"
       !insertmacro ORBIT_STATUS "$(orbitMigrating)"
       ClearErrors
       ExecWait '$R0 /passive /norestart' $R3

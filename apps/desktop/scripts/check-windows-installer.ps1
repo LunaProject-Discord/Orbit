@@ -227,6 +227,16 @@ function Show-Screen([string]$prefix) {
 }
 foreach ($prefix in @("install", "reinstall", "reupdate", "uninstall")) { Show-Screen $prefix }
 
+# インストーラーが残した進み具合のログ (%TEMP%\orbit-installer.log)。
+$installerLog = Join-Path $env:TEMP "orbit-installer.log"
+Check (Test-Path $installerLog) "ログ: orbit-installer.log が作られた"
+if (Test-Path $installerLog) {
+  $lines = @(Get-Content $installerLog)
+  Check (@($lines | Where-Object { $_ -like "*install: finished*" }).Count -ge 3) "ログ: 入れ終わりの行が 3 回分以上ある"
+  Write-Host "  orbit-installer.log の最後の 20 行:"
+  $lines | Select-Object -Last 20 | ForEach-Object { Write-Host "    $_" }
+}
+
 # 公開済みのインストーラーを、動いている 1 つ前の版の上から、自動更新と同じ引数で入れる (報告された止まり方の再現)。
 if ($Previous -ne "" -and $Released -ne "") {
   Write-Host "== 診断: 動いている 1 つ前の版の上から、公開済みのインストーラーを /P /UPDATE /R で入れる"
