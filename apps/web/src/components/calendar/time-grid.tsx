@@ -4,7 +4,12 @@ import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
-import { CALENDAR_BRAND, weekdayTone } from "@/components/calendar/colors";
+import {
+  allDayTextColor,
+  CALENDAR_BRAND,
+  timedBackground,
+  weekdayTone,
+} from "@/components/calendar/colors";
 import { PAN_TRANSITION } from "@/components/calendar/period-swipe";
 import {
   type DisplayItem,
@@ -35,7 +40,7 @@ function eventStyle(item: DisplayItem): React.CSSProperties {
       }
     : {
         borderColor: item.color,
-        background: `color-mix(in oklab, ${item.color} 16%, var(--background))`,
+        background: timedBackground(item.color),
       };
 }
 
@@ -286,6 +291,7 @@ export function TimeGrid({
                       gridRow: bar.lane + 1,
                       background: bar.item.color,
                       borderColor: bar.item.color,
+                      color: allDayTextColor(bar.item.color),
                     }}
                   >
                     {clipped ? (
@@ -416,9 +422,8 @@ export function TimeGrid({
                             onSelect(item, event.currentTarget)
                           }
                           className={cn(
-                            "absolute flex flex-col items-stretch justify-start overflow-hidden rounded-md border-l-[3px] px-2 py-0.5 text-left text-xs",
-                            item.pending &&
-                              "border border-l-[3px] border-dashed",
+                            "absolute flex flex-col items-stretch justify-start overflow-hidden rounded-md px-2 py-0.5 text-left text-xs",
+                            item.pending && "border border-dashed",
                             selectedKey === item.key && "ring-2 ring-ring",
                             moving && "shadow-lg",
                           )}
@@ -440,6 +445,11 @@ export function TimeGrid({
                           }}
                         >
                           <span className="flex items-center gap-1 font-medium">
+                            {/* 時刻付きの予定は、先頭にカレンダーの色の丸 (終日の予定は色で塗った帯)。 */}
+                            <span
+                              className="size-1.5 shrink-0 rounded-full"
+                              style={{ background: item.color }}
+                            />
                             <span
                               className={cn(
                                 "truncate",

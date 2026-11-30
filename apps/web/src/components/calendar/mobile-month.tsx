@@ -5,7 +5,12 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { AgendaList } from "@/components/calendar/agenda-list";
-import { CALENDAR_BRAND, weekdayTone } from "@/components/calendar/colors";
+import {
+  allDayTextColor,
+  CALENDAR_BRAND,
+  timedBackground,
+  weekdayTone,
+} from "@/components/calendar/colors";
 import {
   PAN_TRANSITION,
   PeriodSwipe,
@@ -516,7 +521,7 @@ function WeekChips({
             }}
             className={cn(
               "pointer-events-auto absolute flex items-center gap-px overflow-hidden rounded-[3px] px-0.5 text-[10px] leading-[15px]",
-              solid ? "text-white" : "text-foreground",
+              !solid && "text-foreground",
               continuesBefore && segment.from === 0 && "rounded-l-none",
               continuesAfter && segment.to === 6 && "rounded-r-none",
               faded && "opacity-50",
@@ -528,7 +533,8 @@ function WeekChips({
               height: CHIP_ROW - 1,
               left: `calc(100% / 7 * ${segment.from} + ${left}px)`,
               width: `calc(100% / 7 * ${segment.to - segment.from + 1} - ${left + right}px)`,
-              background: solid ? item.color : undefined,
+              background: solid ? item.color : timedBackground(item.color),
+              color: solid ? allDayTextColor(item.color) : undefined,
             }}
           >
             {continuesBefore && segment.from === 0 && (

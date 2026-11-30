@@ -4,7 +4,12 @@ import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useMemo } from "react";
 import { Temporal } from "temporal-polyfill";
-import { CALENDAR_BRAND, weekdayTone } from "@/components/calendar/colors";
+import {
+  allDayTextColor,
+  CALENDAR_BRAND,
+  timedBackground,
+  weekdayTone,
+} from "@/components/calendar/colors";
 import {
   type DisplayItem,
   itemTitle,
@@ -181,11 +186,17 @@ export function MonthGrid({
                             onSelect(item, event.currentTarget)
                           }
                           className={cn(
-                            "flex h-5 min-w-0 items-center gap-1.5 rounded px-1 text-left text-xs hover:bg-muted",
+                            "flex h-5 min-w-0 items-center gap-1.5 rounded px-1 text-left text-xs hover:brightness-95 dark:hover:brightness-125",
                             item.pending && "opacity-70",
                             selectedKey === item.key && "ring-2 ring-ring",
-                            movingKey === item.key && "bg-muted shadow-md",
+                            movingKey === item.key && "shadow-md",
                           )}
+                          // 時刻付きの予定は、テーマに合わせて薄くしたカレンダーの色の地に丸 (終日は色で塗った帯)。
+                          style={
+                            item.pending
+                              ? undefined
+                              : { background: timedBackground(item.color) }
+                          }
                         >
                           <span
                             className={cn(
@@ -260,6 +271,7 @@ export function MonthGrid({
                       width: `calc(100% / 7 * ${bar.to - bar.from + 1} - ${insetLeft + insetRight}px)`,
                       background: bar.item.color,
                       borderColor: bar.item.color,
+                      color: allDayTextColor(bar.item.color),
                     }}
                   >
                     {continuesBefore && (
