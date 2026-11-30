@@ -146,9 +146,12 @@ export function AgendaList({
             </div>
             <div className="flex min-w-0 flex-1 flex-col">
               {rows.map(({ item, time, title }) => {
-                // 終日 (と、日をまたぐ予定の途中の日) は題名を色の帯にし、時刻付きは色の丸と題名
-                // (月の表示と同じ分け方)。
+                // 終日 (と、日をまたぐ予定の途中の日) は行全体をカレンダーの色で塗って白い文字、
+                // 時刻付きは色の丸と、テーマに合わせて薄くした色の地の題名。
                 const allDay = time === "終日";
+                const filled = allDay && !item.pending;
+                /** 塗った行の中の、補足の文字 (時刻・場所など) の色。 */
+                const sub = filled ? "opacity-80" : "text-muted-foreground";
                 return (
                   <button
                     key={item.key}
@@ -156,9 +159,24 @@ export function AgendaList({
                     data-calendar-item={item.key}
                     onClick={(event) => onSelect(item, event.currentTarget)}
                     className={cn(
-                      "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm hover:bg-muted",
-                      selectedKey === item.key && "bg-muted",
+                      "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm",
+                      filled
+                        ? "my-px hover:brightness-95 dark:hover:brightness-110"
+                        : "hover:bg-muted",
+                      allDay && item.pending && "my-px border border-dashed",
+                      selectedKey === item.key &&
+                        (filled ? "ring-2 ring-ring" : "bg-muted"),
                     )}
+                    style={
+                      filled
+                        ? {
+                            background: item.color,
+                            color: allDayTextColor(item.color),
+                          }
+                        : allDay
+                          ? { borderColor: item.color }
+                          : undefined
+                    }
                   >
                     <span
                       className={cn(
@@ -173,7 +191,8 @@ export function AgendaList({
                     />
                     <span
                       className={cn(
-                        "shrink-0 text-muted-foreground tabular-nums",
+                        "shrink-0 tabular-nums",
+                        sub,
                         compact ? "w-24 text-xs" : "w-28",
                       )}
                     >
@@ -183,33 +202,21 @@ export function AgendaList({
                       <span
                         className={cn(
                           item.declined && "opacity-50",
-                          "rounded px-2 py-0.5",
-                          allDay && "font-medium text-xs",
-                          allDay &&
-                            item.pending &&
-                            "border border-dashed bg-transparent! text-foreground",
+                          allDay ? "font-medium" : "rounded px-2 py-0.5",
                         )}
-                        // 終日はカレンダーの色で塗って白い文字、時刻付きはテーマに合わせて薄くした
-                        // 色の地 (先頭に丸)。
                         style={
-                          allDay
-                            ? {
-                                background: item.color,
-                                borderColor: item.color,
-                                color: allDayTextColor(item.color),
-                              }
-                            : item.pending
-                              ? undefined
-                              : { background: timedBackground(item.color) }
+                          allDay || item.pending
+                            ? undefined
+                            : { background: timedBackground(item.color) }
                         }
                       >
                         {title}
                       </span>
                       {item.repeating && (
-                        <RepeatIcon className="ml-1 inline size-3 text-muted-foreground" />
+                        <RepeatIcon className={cn("ml-1 inline size-3", sub)} />
                       )}
                       {item.event.location && !compact && (
-                        <span className="ml-2 text-muted-foreground">
+                        <span className={cn("ml-2", sub)}>
                           <MapPinIcon className="mr-0.5 inline size-3" />
                           {item.event.location}
                         </span>
