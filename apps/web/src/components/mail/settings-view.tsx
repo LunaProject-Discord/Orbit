@@ -7,6 +7,7 @@ import {
   AtSignIcon,
   BellIcon,
   BellOffIcon,
+  CalendarDaysIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   Clock3Icon,
@@ -336,6 +337,13 @@ const PAGES: {
     },
   },
   calendar: {
+    display: {
+      label: "表示",
+      summary: "開いたときの表示",
+      description:
+        "このページの設定は、この端末 (ブラウザー) にだけ保存されます。",
+      icon: CalendarDaysIcon,
+    },
     notifications: {
       label: "予定の通知",
       summary: "招待と変更の通知、終日の予定、カレンダーごとの通知",
@@ -603,6 +611,8 @@ function SettingsPage({ shown, ...props }: Props & { shown: SettingsPageRef }) {
       break;
     case "calendar":
       switch (shown.page) {
+        case "display":
+          return <CalendarDisplayPage />;
         case "notifications":
           return <CalendarNotificationsPage />;
       }
@@ -1341,6 +1351,46 @@ function MailNotificationsPage({ accounts, onAccountUpdated }: Props) {
         )}
       </Section>
     </>
+  );
+}
+
+/** カレンダーの「表示」: 開いたときの表示 (広い画面とスマホで別々)。 */
+function CalendarDisplayPage() {
+  const preferences = usePreferences();
+  const set = updatePreferences;
+  return (
+    <Section title="開いたときの表示">
+      <SettingGroup>
+        <SelectRow
+          label="パソコン・タブレット"
+          description="幅の広い画面 (768px 以上) で、カレンダーを開いたときの表示です。"
+          value={preferences.calendarStartWide}
+          onChange={(calendarStartWide) => set({ calendarStartWide })}
+          options={[
+            ["last", "前回の表示"],
+            ["day", "日"],
+            ["week", "週 (標準)"],
+            ["month", "月"],
+            ["year", "年"],
+            ["agenda", "予定一覧"],
+          ]}
+        />
+        <SelectRow
+          label="スマートフォン"
+          description="幅の狭い画面で、カレンダーを開いたときの表示です。"
+          value={preferences.calendarStartNarrow}
+          onChange={(calendarStartNarrow) => set({ calendarStartNarrow })}
+          options={[
+            ["last", "前回の表示"],
+            ["day", "日"],
+            ["3day", "3 日 (標準)"],
+            ["month", "月"],
+            ["year", "年"],
+            ["agenda", "一覧"],
+          ]}
+        />
+      </SettingGroup>
+    </Section>
   );
 }
 

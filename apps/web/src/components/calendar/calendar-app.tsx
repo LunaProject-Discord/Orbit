@@ -152,7 +152,7 @@ import {
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
 import { listAccounts, useOnline } from "@/lib/offline";
-import { usePreferences } from "@/lib/preferences";
+import { type Preferences, usePreferences } from "@/lib/preferences";
 import { openSettings } from "@/lib/settings-route";
 import { isTypingTarget, resolveShortcut } from "@/lib/shortcuts";
 import {
@@ -223,6 +223,7 @@ export function CalendarApp({ user }: { user: User }) {
   const [now, setNow] = useState(() => Temporal.Now.zonedDateTimeISO(timeZone));
   const today = now.toPlainDate();
 
+  const preferences = usePreferences();
   const initialRoute = useMemo(
     () => parseCalendarRoute(window.location.pathname),
     [],
@@ -233,7 +234,7 @@ export function CalendarApp({ user }: { user: User }) {
   );
   // 広い画面には 3 日が無いので、週にして見せる (狭い画面では週も選べる)。
   const shownView: CalendarView = (() => {
-    const chosen = view ?? (medium ? "week" : "3day");
+    const chosen = view ?? startView(medium, preferences);
     if (medium && chosen === "3day") return "week";
     // スマホには週の表示が無い (狭くて読めないため)。週の URL や前に選んだ週は 3 日で出す。
     if (!medium && chosen === "week") return "3day";
@@ -724,6 +725,17 @@ export function CalendarApp({ user }: { user: User }) {
             : "prev";
     withTransition(kind, update);
   };
+  // 「前回の表示」のために、選んだ表示を画面の幅ごとに覚える (開いたときの既定の表示のままなら
+  // 覚えない)。
+  useEffect(() => {
+    if (view === null) return;
+    try {
+      window.localStorage.setItem(lastViewKey(medium), shownView);
+    } catch {
+      // 保存できなくても表示はそのまま
+    }
+  }, [view, medium, shownView]);
+
   const changeView = (next: CalendarView) => {
     if (next === view) return;
     withTransition("swap", () => {
@@ -2071,4 +2083,32 @@ function addFailure(error: unknown): string {
     }
   }
   return "追加できませんでした。もう一度お試しください。";
+}
+
+/** 前回の表示を覚えておく key。広い画面とスマホで別々。 */
+function lastViewKey(medium: boolean): string {
+  return `calendar.last-view.${medium ? "wide" : "narrow"}`;
+}
+
+/** カレンダーを開いたときの表示 (設定の「表示」の「開いたときの表示」)。 */
+function startView(
+  medium: boolean,
+  preferences: Pick<Preferences, "calendarStartWide" | "calendarStartNarrow">,
+): CalendarView {
+  const chosen = medium
+    ? preferences.calendarStartWide
+    : preferences.calendarStartNarrow;
+  if (chosen !== "last") return chosen;
+  const fallback: CalendarView = medium ? "week" : "3day";
+  try {
+    const saved = window.localStorage.getItem(lastViewKey(medium));
+    const allowed = (medium ? DESKTOP_VIEWS : MOBILE_VIEWS).map(
+      (option) => option.value,
+    );
+    return allowed.includes(saved as CalendarView)
+      ? (saved as CalendarView)
+      : fallback;
+  } catch {
+    return fallback;
+  }
 }
