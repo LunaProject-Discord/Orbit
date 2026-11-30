@@ -4,7 +4,12 @@ import { cn } from "cn";
 import { MapPinIcon, RepeatIcon } from "lucide-react";
 import { useMemo } from "react";
 import { Temporal } from "temporal-polyfill";
-import { CALENDAR_BRAND, weekdayTone } from "@/components/calendar/colors";
+import {
+  allDayTextColor,
+  CALENDAR_BRAND,
+  timedBackground,
+  weekdayTone,
+} from "@/components/calendar/colors";
 import {
   type DisplayItem,
   itemTitle,
@@ -178,19 +183,24 @@ export function AgendaList({
                       <span
                         className={cn(
                           item.declined && "opacity-50",
-                          allDay &&
-                            "rounded px-2 py-0.5 font-medium text-white text-xs",
+                          "rounded px-2 py-0.5",
+                          allDay && "font-medium text-xs",
                           allDay &&
                             item.pending &&
                             "border border-dashed bg-transparent! text-foreground",
                         )}
+                        // 終日はカレンダーの色で塗って白い文字、時刻付きはテーマに合わせて薄くした
+                        // 色の地 (先頭に丸)。
                         style={
                           allDay
                             ? {
                                 background: item.color,
                                 borderColor: item.color,
+                                color: allDayTextColor(item.color),
                               }
-                            : undefined
+                            : item.pending
+                              ? undefined
+                              : { background: timedBackground(item.color) }
                         }
                       >
                         {title}

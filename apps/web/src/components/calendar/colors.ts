@@ -27,3 +27,36 @@ export function weekdayTone(weekday: number, holiday = false): string {
   if (weekday === 6) return "text-sky-600 dark:text-sky-400";
   return "text-muted-foreground";
 }
+
+/** 色の相対輝度 (0〜1)。#rgb / #rrggbb 以外は null。 */
+function luminance(color: string): number | null {
+  const hex = color.trim().replace(/^#/, "");
+  const full =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((digit) => digit + digit)
+          .join("")
+      : hex;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+  const [r, g, b] = [0, 2, 4].map((start) => {
+    const value = Number.parseInt(full.slice(start, start + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * 終日の予定 (カレンダーの色で塗る) の文字色。基本は白。黄色など、白では読めないほど明るい色
+ * (白との明暗の比が 2 未満) のときだけ黒に近い色にする。
+ */
+export function allDayTextColor(color: string): string {
+  const value = luminance(color);
+  if (value === null) return "#ffffff";
+  return 1.05 / (value + 0.05) < 2 ? "#1c1917" : "#ffffff";
+}
+
+/** 時刻付きの予定の地の色。カレンダーの色を、テーマの背景に合わせて薄くした色。 */
+export function timedBackground(color: string): string {
+  return `color-mix(in oklab, ${color} 16%, var(--background))`;
+}
