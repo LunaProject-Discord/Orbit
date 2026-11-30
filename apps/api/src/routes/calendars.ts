@@ -488,6 +488,33 @@ function searchOrder(sort: "date" | "title", order: "asc" | "desc") {
   return [direction(start), direction(events.id)];
 }
 
+/**
+ * 利用者が Orbit で色を選んだ印 (providerState の項目)。同期は providerState を重ねて
+ * 書くので、印は同期で消えない。
+ */
+const COLOR_CUSTOM_KEY = "colorCustom";
+
+/** providerState の真偽値の項目。 */
+function stateFlag(row: CalendarRow, key: string): boolean {
+  const state = row.providerState;
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as Record<string, unknown>)[key] === true
+  );
+}
+
+/**
+ * アカウントの既定のカレンダー (Google の primary、Microsoft の既定の予定表)。
+ * 画面では、利用者が色を選んでいなければアカウントの色で出す。
+ */
+function isAccountDefaultCalendar(row: CalendarRow): boolean {
+  if (!row.accountId) return false;
+  if (row.source === "google") return stateFlag(row, "primary");
+  if (row.source === "microsoft") return stateFlag(row, "isDefault");
+  return false;
+}
+
 /** 画面に返すカレンダー。同期の位置や変更通知の ID は返さない。 */
 function publicCalendar(
   row: CalendarRow,
@@ -503,6 +530,10 @@ function publicCalendar(
     name: row.name,
     description: row.description,
     color: row.color,
+    /** 利用者が Orbit で色を選んだか (選んでいなければ color は同期先の色か null)。 */
+    colorCustom: stateFlag(row, COLOR_CUSTOM_KEY),
+    /** アカウントの既定のカレンダー (色を選んでいなければ、画面ではアカウントの色で出す)。 */
+    accountDefault: isAccountDefaultCalendar(row),
     timeZone: row.timeZone,
     readOnly,
     /**
@@ -1413,9 +1444,20 @@ export function calendarRoutes({
           }
         }
         if (Object.keys(body).length === 0) return row;
+        // 色を選んだら印を付け、null (色を選ばない) に戻したら外す。
+        const providerState =
+          body.color === undefined
+            ? undefined
+            : {
+                ...(typeof row.providerState === "object" &&
+                row.providerState !== null
+                  ? row.providerState
+                  : {}),
+                [COLOR_CUSTOM_KEY]: body.color !== null,
+              };
         const [next] = await tx
           .update(calendars)
-          .set(body)
+          .set(providerState === undefined ? body : { ...body, providerState })
           .where(eq(calendars.id, id))
           .returning();
         await recordChanges(tx, userId, "calendar", [id]);

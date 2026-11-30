@@ -1000,6 +1000,37 @@ describe.skipIf(!adminUrl)("予定の API", () => {
       notifications.length = 0;
     });
 
+    it("アカウントの既定のカレンダーと、利用者が色を選んだ印を返す", async () => {
+      await db
+        .update(calendars)
+        .set({ providerState: { primary: true, accessRole: "owner" } })
+        .where(eq(calendars.id, googleCalendarId));
+      const shown = async () =>
+        ((await send("GET", "")).body.calendars as Json[]).find(
+          (row) => row.id === googleCalendarId,
+        );
+      expect(await shown()).toMatchObject({
+        accountDefault: true,
+        colorCustom: false,
+      });
+      expect(
+        (await send("PATCH", `/${googleCalendarId}`, { color: "#10b981" }))
+          .status,
+      ).toBe(200);
+      expect(await shown()).toMatchObject({
+        color: "#10b981",
+        colorCustom: true,
+      });
+      // ほかの providerState (primary) は残る。
+      const [row] = await db
+        .select({ providerState: calendars.providerState })
+        .from(calendars)
+        .where(eq(calendars.id, googleCalendarId));
+      expect(row?.providerState).toMatchObject({ primary: true });
+      await send("PATCH", `/${googleCalendarId}`, { color: null });
+      expect(await shown()).toMatchObject({ colorCustom: false });
+    });
+
     it("Orbit 内のカレンダーの変更は積まない", async () => {
       const local = await send("POST", "", { name: "ローカル" });
       const created = await send("POST", "/events", {

@@ -15,7 +15,25 @@ const PALETTE = [
   "#64748b",
 ];
 
-export function calendarColor(calendar: Calendar | undefined, index = 0) {
+/**
+ * カレンダーの色。
+ * 1. アカウントの既定のカレンダーで、利用者が色を選んでいなければアカウントの色 (accountColor)
+ * 2. カレンダーの色 (利用者が選んだ色か、同期先の色)
+ * 3. 祝日は赤、ほかは並び順で PALETTE から
+ */
+export function calendarColor(
+  calendar: Calendar | undefined,
+  index = 0,
+  accountColor?: (accountId: string) => string,
+) {
+  if (
+    calendar?.accountDefault &&
+    !calendar.colorCustom &&
+    calendar.accountId &&
+    accountColor
+  ) {
+    return accountColor(calendar.accountId);
+  }
   if (calendar?.color) return calendar.color;
   if (calendar?.source === "holidays") return "#f43f5e";
   return PALETTE[index % PALETTE.length] as string;

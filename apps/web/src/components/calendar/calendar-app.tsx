@@ -68,6 +68,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { accountColorHex } from "@/lib/account-colors";
 import { type Account, ApiError, NetworkError, type User } from "@/lib/api";
 import {
   type Calendar,
@@ -613,9 +614,13 @@ export function CalendarApp({ user }: { user: User }) {
   const colorOf = useCallback(
     (calendar: Calendar) => {
       const target = mergeColorSource(calendar, merged);
-      return calendarColor(target, calendarIndex.get(target.id)?.index ?? 0);
+      return calendarColor(
+        target,
+        calendarIndex.get(target.id)?.index ?? 0,
+        (accountId) => accountColorHex(accounts, accountId),
+      );
     },
-    [calendarIndex, merged],
+    [calendarIndex, merged, accounts],
   );
   const groups = useMemo(
     () => groupCalendars(calendars ?? [], accounts),
@@ -1418,6 +1423,7 @@ export function CalendarApp({ user }: { user: User }) {
       query={query}
       events={results}
       calendars={calendarIndex}
+      colorOf={colorOf}
       timeZone={timeZone}
       sort={searchSort}
       onSort={(key) =>
