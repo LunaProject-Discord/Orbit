@@ -651,13 +651,17 @@ html[data-transition-detail="open"]::view-transition-group(
 }
 /*
  * ボタンの下をすべっていく要素 (サイドバーのロゴ、右側の「今日」など) は、ボタンに近づくと
- * ぼかした地の色に隠れてフェードアウトし、離れるとフェードインする。地の色は、開くときは
- * サイドバー、閉じるときはサイドバーから上のバーの色へ移す。
+ * 地の色に隠れてフェードアウトし、離れるとフェードインする。覆うのはボタンの行 (高さ 56px) の
+ * 左端からボタンまでで、右側だけをぼかす (左上の角や下の「予定を作成」には掛けない)。
+ * 地の色は、開くときはサイドバー、閉じるときはサイドバーから上のバーの色へ移す。
+ *   1 つ目の影: 左端〜ボタンの右端、行の上端〜下端を塗る (x -16〜40px、y -2〜54px。下の「予定を作成」に掛からない高さ)。
+ *   2 つ目の影: ボタンの右側をぼかして薄れさせる。
  */
 html[data-transition="sidebar"]::view-transition-group(calendar-menu-button) {
-  border-radius: 0.5rem;
   background: var(--sidebar);
-  box-shadow: 0 0 12px 8px var(--sidebar);
+  box-shadow:
+    -12px -2px 0 12px var(--sidebar),
+    6px -2px 8px 2px var(--sidebar);
 }
 html[data-transition="sidebar"][data-transition-detail="close"]::view-transition-group(
     calendar-menu-button
@@ -667,11 +671,15 @@ html[data-transition="sidebar"][data-transition-detail="close"]::view-transition
 @keyframes orbit-vt-menu-cover-close {
   from {
     background: var(--sidebar);
-    box-shadow: 0 0 12px 8px var(--sidebar);
+    box-shadow:
+      -12px -2px 0 12px var(--sidebar),
+      6px -2px 8px 2px var(--sidebar);
   }
   to {
     background: var(--background);
-    box-shadow: 0 0 12px 8px var(--background);
+    box-shadow:
+      -12px -2px 0 12px var(--background),
+      6px -2px 8px 2px var(--background);
   }
 }
 /* サイドバーの開閉以外 (前後の移動など) では、サイドバーは入れ替えの動きを付けずにすぐ変える。 */
