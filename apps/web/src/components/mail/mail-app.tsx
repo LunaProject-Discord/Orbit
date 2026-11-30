@@ -603,7 +603,11 @@ const MailView = memo(function MailView({
   const toggleSidebarFolded = () => {
     storeSidebarFolded(!sidebarFolded);
     // 帯とサイドバーを入れ替える動き (Calendar のサイドバーの開閉と同じ。lib/view-transition.ts)。
-    withTransition("sidebar", () => setSidebarFolded(!sidebarFolded));
+    withTransition(
+      "sidebar",
+      () => setSidebarFolded(!sidebarFolded),
+      sidebarFolded ? "open" : "close",
+    );
   };
   const asideRef = useRef<HTMLElement>(null);
   const sidebarPeek = useSidebarPeek(asideRef, sidebarFolded);

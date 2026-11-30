@@ -303,12 +303,16 @@ export function CalendarApp({ user }: { user: User }) {
     setSidebarShown(!loadSidebarFolded());
   }, []);
   const toggleSidebar = () => {
-    withTransition("sidebar", () => {
-      setSidebarShown((current) => {
-        storeSidebarFolded(current);
-        return !current;
-      });
-    });
+    withTransition(
+      "sidebar",
+      () => {
+        setSidebarShown((current) => {
+          storeSidebarFolded(current);
+          return !current;
+        });
+      },
+      sidebarShown ? "close" : "open",
+    );
   };
   const asideRef = useRef<HTMLElement>(null);
   /** 広い画面でサイドバーを閉じている間、左端にカーソルを寄せると一時的に出す (Mail と同じ)。 */
@@ -1598,7 +1602,8 @@ export function CalendarApp({ user }: { user: User }) {
                 shortcut={SIDEBAR_FOLD_KEY_LABEL}
                 aria-controls="calendar-sidebar"
                 aria-expanded={false}
-                className="-ml-2"
+                // 開閉の間、サイドバーの中のハンバーガーと同じものとしてその場に留める (globals.css)。
+                className="-ml-2 [view-transition-name:calendar-menu-button]"
                 onClick={toggleSidebar}
               >
                 <MenuIcon />

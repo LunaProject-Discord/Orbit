@@ -617,6 +617,38 @@ html[data-transition="sidebar"]::view-transition-new(app-sidebar):not(
   ) {
   animation: orbit-vt-fade-in 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
+/*
+ * Calendar のハンバーガーは、開いている間はサイドバーの中、閉じている間は上のバーにあり、どちらも
+ * 同じ位置。開閉の間はサイドバーと一緒に出入りさせず、その場に留めて (二つ見えたり消えたりしない)。
+ */
+::view-transition-old(calendar-menu-button) {
+  display: none;
+}
+::view-transition-new(calendar-menu-button) {
+  animation: none;
+}
+/*
+ * 重なり順: 閉じるときはボタンを右側より手前に (出ていくサイドバーの上に初めから見せる)。
+ * 開くときは右側の下に置き、右側が右へずれるにつれて、入ってくるサイドバーの上に見せる
+ * (右側の「今日」とボタンが重ならない)。
+ */
+::view-transition-group(app-sidebar) {
+  z-index: 0;
+}
+::view-transition-group(app-main) {
+  z-index: 1;
+}
+::view-transition-group(calendar-menu-button) {
+  z-index: 2;
+}
+html[data-transition-detail="open"]::view-transition-group(app-main) {
+  z-index: 2;
+}
+html[data-transition-detail="open"]::view-transition-group(
+    calendar-menu-button
+  ) {
+  z-index: 1;
+}
 /* サイドバーの開閉以外 (前後の移動など) では、サイドバーは入れ替えの動きを付けずにすぐ変える。 */
 html:not([data-transition="sidebar"])::view-transition-old(app-sidebar) {
   display: none;
