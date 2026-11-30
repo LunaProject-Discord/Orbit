@@ -50,6 +50,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AccountMark } from "@/lib/account-icons";
 import type { User } from "@/lib/api";
 import {
@@ -94,6 +95,7 @@ const CONTEXT_PARTS: MenuParts = {
 export function CalendarSidebar({
   user,
   groups,
+  loading = false,
   colorOf,
   today,
   selected,
@@ -119,6 +121,11 @@ export function CalendarSidebar({
 }: {
   user: User;
   groups: CalendarGroup[];
+  /**
+   * カレンダーとアカウントの一覧を読み込んでいる途中か。その間はまとまりを出さず、
+   * メールのサイドバーと同じ仮の行を出す (仮の名前から後で変わるのを見せない)。
+   */
+  loading?: boolean;
   colorOf: (calendar: Calendar) => string;
   today: Temporal.PlainDate;
   selected: Temporal.PlainDate;
@@ -219,7 +226,13 @@ export function CalendarSidebar({
           aria-label="カレンダー"
           className="flex flex-col gap-0.5 px-2 py-1"
         >
-          {groups.map((group) => {
+          {loading && (
+            <div className="flex flex-col gap-2 px-2 py-2" aria-hidden="true">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-5 w-32" />
+            </div>
+          )}
+          {(loading ? [] : groups).map((group) => {
             const isFolded = folded.has(group.key);
             // カレンダーが無い (同期の失敗だけを見せている) まとまりは開閉できない。
             const foldable = group.calendars.length > 0;

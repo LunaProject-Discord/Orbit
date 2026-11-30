@@ -35,6 +35,14 @@ function sortCalendars(calendars: Calendar[]): Calendar[] {
 export function groupCalendars(
   calendars: readonly Calendar[],
   accounts: readonly Account[],
+  options: {
+    /**
+     * アカウントの一覧に無いアカウントのカレンダーを、「アカウント」という仮の名前の
+     * まとまりで出すか。既定では出さない (一覧を読み直すと名前とアイコンが分かるので、
+     * 仮の名前から後で変わるのを見せない)。一覧を取得できなかったときに true にする。
+     */
+    unknownAccounts?: boolean;
+  } = {},
 ): CalendarGroup[] {
   const groups: CalendarGroup[] = [];
   const byAccount = new Map<string, Calendar[]>();
@@ -72,8 +80,8 @@ export function groupCalendars(
       mark: { account, accounts },
     });
   }
-  // アカウントの一覧に無い (読み込み前など) カレンダー。
-  for (const [key, list] of byAccount) {
+  // アカウントの一覧に無いアカウントのカレンダー。
+  for (const [key, list] of options.unknownAccounts ? byAccount : []) {
     groups.push({
       key,
       name: "アカウント",

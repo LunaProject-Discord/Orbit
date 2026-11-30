@@ -162,7 +162,12 @@ import {
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
-import { listAccounts, useOnline } from "@/lib/offline";
+import {
+  listAccounts,
+  loadSavedSidebar,
+  peekSidebar,
+  useOnline,
+} from "@/lib/offline";
 import { type Preferences, usePreferences } from "@/lib/preferences";
 import { openSettings } from "@/lib/settings-route";
 import { isTypingTarget, resolveShortcut } from "@/lib/shortcuts";
@@ -206,6 +211,8 @@ const SEARCH_INPUT_ID = "calendar-search-input";
 const BACK_PENDING_TIMEOUT_MS = 1000;
 /** 検索欄の入力が止まってから検索を始めるまでの時間 (Mail と同じ)。 */
 const SEARCH_DELAY_MS = 300;
+/** アカウントの一覧を読み込む前の、空の一覧 (描画のたびに作り直さない)。 */
+const NO_ACCOUNTS: Account[] = [];
 /**
  * 予定の表示 (日・週・月など) の枠。前後の移動や表示の切り替えでは、この枠だけを動かして入れ替える
  * (globals.css の「画面の切り替えの動き」の calendar-body)。
@@ -254,7 +261,14 @@ export function CalendarApp({ user }: { user: User }) {
     return chosen;
   })();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  // アカウントの一覧 (サイドバーの見出しの名前・アイコン・色)。前に取得したものがあれば
+  // すぐ出す。無ければ、読み込み終えるまで null (メールと同じく、サイドバーに出さない)。
+  const [loadedAccounts, setLoadedAccounts] = useState<Account[] | null>(
+    () => peekSidebar()?.accounts ?? null,
+  );
+  /** アカウントの一覧を取得できなかった (端末にも保存が無い)。 */
+  const [accountsFailed, setAccountsFailed] = useState(false);
+  const accounts = loadedAccounts ?? NO_ACCOUNTS;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarShown, setSidebarShown] = useState(true);
   const [selected, setSelected] = useState<{
@@ -558,14 +572,30 @@ export function CalendarApp({ user }: { user: User }) {
     if (storageFailed) showNotice(STORAGE_ERROR);
   }, [storageFailed]);
 
-  // アカウントの一覧 (サイドバーの見出し)。メールの端末の控えから読む。
-  // カレンダーが変わったら (アカウントの追加など) 読み直す。
+  // アカウントの一覧 (サイドバーの見出し)。端末に保存してある一覧 (メールと共通) を
+  // サーバーの応答より先に出す。サーバーから先に届いていれば、そちらを使う。
+  useEffect(() => {
+    let cancelled = false;
+    void loadSavedSidebar().then((saved) => {
+      if (cancelled || !saved) return;
+      setLoadedAccounts((current) => current ?? saved.accounts);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // サーバーから取得する。カレンダーが変わったら (アカウントの追加など) 読み直す。
   useEffect(() => {
     if (calendars === null) return;
     const controller = new AbortController();
     listAccounts(controller.signal)
-      .then(setAccounts)
-      .catch(() => {});
+      .then((list) => {
+        setLoadedAccounts(list);
+        setAccountsFailed(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAccountsFailed(true);
+      });
     return () => controller.abort();
   }, [calendars]);
 
@@ -638,8 +668,12 @@ export function CalendarApp({ user }: { user: User }) {
     [calendarIndex, merged, accounts],
   );
   const groups = useMemo(
-    () => groupCalendars(calendars ?? [], accounts),
-    [calendars, accounts],
+    () =>
+      groupCalendars(calendars ?? [], accounts, {
+        // 一覧を取得できなかったときだけ、名前の分からないアカウントのまとまりを出す。
+        unknownAccounts: accountsFailed,
+      }),
+    [calendars, accounts, accountsFailed],
   );
   const writable = useMemo(
     () => (calendars ?? []).filter((calendar) => !calendar.readOnly),
@@ -1577,6 +1611,9 @@ export function CalendarApp({ user }: { user: User }) {
     <CalendarSidebar
       user={user}
       groups={groups}
+      loading={
+        calendars === null || (loadedAccounts === null && !accountsFailed)
+      }
       colorOf={colorOf}
       today={today}
       selected={date}
