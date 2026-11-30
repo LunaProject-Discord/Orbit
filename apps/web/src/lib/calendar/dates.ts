@@ -336,9 +336,9 @@ export function minutesOnDay(
 
 /**
  * 予定の日時 (予定の詳細、招待、競合の一覧)。
- * 「12/3 (木) 10:00〜11:00」「12/3 (木) 終日」「12/1〜12/3」「11/30 (月) 23:00〜12/1 (火) 1:00」。
- * 開始の日が一昨日〜明後日なら、先頭に言葉を添える (「明日 12/1 (火) 10:00〜11:00」)。
- * 開始か終了が今年以外なら、日付はどちらも年付きの短い日付にする。
+ * 「12/3 (木) 10:00〜11:00」「12/3 (木) 終日」「12/1〜12/3」「12/3 (木) 23:00〜12/4 (金) 1:00」。
+ * 一昨日〜明後日の日は、日付の代わりに言葉で出す (「今日 11:00〜13:00」「明日 終日」
+ * 「明日 12:00〜12/3 (木) 9:00」)。開始か終了が今年以外なら、日付はどちらも年付きの短い日付にする。
  */
 export function formatOccurrenceWhen(
   local: LocalOccurrence,
@@ -350,17 +350,16 @@ export function formatOccurrenceWhen(
   const withYear = first.year !== today.year || last.year !== today.year;
   const oneDay = Temporal.PlainDate.compare(first, last) === 0;
   const day = (date: Temporal.PlainDate) =>
+    dayWord(date, today, style) ??
     formatDayWithWeekday(dateParts(date), style, withYear);
-  const word = dayWord(first, today, style);
-  const prefix = word ? `${word} ` : "";
   if (local.allDay) {
-    if (oneDay) return `${prefix}${day(first)} 終日`;
+    if (oneDay) return `${day(first)} 終日`;
     return `${formatDayOnly(dateParts(first), style, withYear)}〜${formatDayOnly(dateParts(last), style, withYear)}`;
   }
   const start = formatTime(local.start, style);
   const end = formatTime(local.end, style);
-  if (oneDay) return `${prefix}${day(first)} ${start}〜${end}`;
-  return `${prefix}${day(first)} ${start}〜${day(last)} ${end}`;
+  if (oneDay) return `${day(first)} ${start}〜${end}`;
+  return `${day(first)} ${start}〜${day(last)} ${end}`;
 }
 
 /**

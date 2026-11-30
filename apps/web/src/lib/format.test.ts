@@ -5,6 +5,7 @@ import {
   formatDateWith,
   formatExactDate,
   formatFullDate,
+  formatHeaderDate,
   formatListDate,
   formatScheduledDate,
   formatTableDate,
@@ -98,6 +99,31 @@ describe("formatTableDate", () => {
     expect(formatTableDate(at(2026, 10, 27, 9, 35), now)).toBe(
       "2026/11/27 9:35",
     );
+  });
+});
+
+describe("formatHeaderDate", () => {
+  const now = new Date(2026, 10, 30, 10, 0);
+  const at = (...parts: [number, number, number, number, number]) =>
+    new Date(...parts).toISOString();
+
+  it("一昨日までは言葉と時刻、それより前は長い日付と短い時刻", () => {
+    expect(formatHeaderDate(at(2026, 10, 30, 9, 35), now)).toBe("今日 9:35");
+    expect(formatHeaderDate(at(2026, 10, 29, 18, 40), now)).toBe("昨日 18:40");
+    expect(formatHeaderDate(at(2026, 10, 28, 7, 10), now)).toBe("一昨日 7:10");
+    expect(formatHeaderDate(at(2026, 10, 27, 9, 35), now)).toBe(
+      "2026年11月27日 (金) 9:35",
+    );
+  });
+
+  it("言葉を使わない設定では、常に長い日付と短い時刻", () => {
+    expect(
+      formatHeaderDate(
+        at(2026, 10, 30, 9, 35),
+        now,
+        style({ relativeDays: false }),
+      ),
+    ).toBe("2026年11月30日 (月) 9:35");
   });
 });
 

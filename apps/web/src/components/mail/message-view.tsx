@@ -108,7 +108,12 @@ import {
   handlesExternalLinks,
   interceptExternalLinks,
 } from "@/lib/external-links";
-import { addressLabel, formatFullDate, formatListDate } from "@/lib/format";
+import {
+  addressLabel,
+  formatFullDate,
+  formatHeaderDate,
+  formatListDate,
+} from "@/lib/format";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
 import {
@@ -1880,7 +1885,6 @@ function MessageContent({
     hasRemoteImages(message.bodyHtml);
 
   const collapsed = preferences.messageHeader === "collapsed";
-  const fullDate = formatFullDate(message.receivedAt, dateStyle);
   // 返信先は、差出人と違うときだけ出す (同じアドレスを指定しているメールが多い)。
   const senders = new Set(
     message.from.map((item) => item.address.toLowerCase()),
@@ -2104,12 +2108,12 @@ function MessageContent({
                   </>
                 )}
                 {message.to.length === 0 && <span className="flex-1" />}
-                {/* 幅に関係なく、長い日付と短い時刻で出す (狭い幅では宛先が先に縮む)。 */}
+                {/* 一昨日までは「昨日 18:40」、それより前は長い日付と短い時刻 (幅では変えない)。 */}
                 <ExactTime
                   value={message.receivedAt}
                   className="shrink-0 whitespace-nowrap text-xs tabular-nums"
                 >
-                  {fullDate}
+                  {formatHeaderDate(message.receivedAt, new Date(), dateStyle)}
                 </ExactTime>
                 {toggle}
               </div>
