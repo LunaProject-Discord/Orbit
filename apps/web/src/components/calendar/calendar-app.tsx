@@ -302,6 +302,51 @@ export function CalendarApp({ user }: { user: User }) {
   useEffect(() => {
     setSidebarShown(!loadSidebarFolded());
   }, []);
+  /**
+   * 予定一覧で、いま上に留まっている月 (上の帯の見出しに出す)。一覧は前後へ伸びながら
+   * スクロールし続けるので、開いた日ではなく見ている位置の月を出す。
+   */
+  const [agendaMonth, setAgendaMonth] = useState<Temporal.PlainDate | null>(
+    null,
+  );
+  // 開く日が変わると一覧を作り直すので、date でもつなぎ直す。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: date は一覧を作り直したときの合図
+  useEffect(() => {
+    if (shownView !== "agenda") {
+      setAgendaMonth(null);
+      return;
+    }
+    const scroller = document.querySelector<HTMLElement>(
+      "[data-agenda-scroller]",
+    );
+    if (!scroller) return;
+    const update = () => {
+      const top = scroller.getBoundingClientRect().top + 1;
+      let key: string | null = null;
+      for (const section of scroller.querySelectorAll<HTMLElement>(
+        "[data-agenda-month]",
+      )) {
+        if (key !== null && section.getBoundingClientRect().top > top) break;
+        key = section.dataset.agendaMonth ?? null;
+      }
+      setAgendaMonth((current) => {
+        if (!key) return null;
+        const next = Temporal.PlainDate.from(`${key}-01`);
+        return current && Temporal.PlainDate.compare(current, next) === 0
+          ? current
+          : next;
+      });
+    };
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    // 前後に期間を足したときも見出しを合わせる。
+    const observer = new MutationObserver(update);
+    observer.observe(scroller, { childList: true, subtree: true });
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [shownView, date]);
   const toggleSidebar = () => {
     withTransition(
       "sidebar",
@@ -1625,7 +1670,11 @@ export function CalendarApp({ user }: { user: User }) {
               <ChevronRightIcon />
             </ToolbarButton>
             <h1 className="ml-1 min-w-0 shrink truncate font-semibold text-lg">
-              {results ? "検索結果" : viewTitle(shownView, date, today)}
+              {results
+                ? "検索結果"
+                : shownView === "agenda" && agendaMonth
+                  ? viewTitle("month", agendaMonth)
+                  : viewTitle(shownView, date, today)}
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!showSidebar && (
@@ -1702,7 +1751,11 @@ export function CalendarApp({ user }: { user: User }) {
               {shownView === "year"
                 ? viewTitle("year", date)
                 : shortMonthTitle(
-                    shownView === "month" ? date : range.from,
+                    shownView === "agenda" && agendaMonth
+                      ? agendaMonth
+                      : shownView === "month"
+                        ? date
+                        : range.from,
                     today,
                   )}
             </h1>
