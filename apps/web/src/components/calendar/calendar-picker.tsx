@@ -177,9 +177,10 @@ export function CalendarPicker({
               <SelectItem
                 key={calendar.id}
                 value={calendar.id}
-                className="pl-2"
+                // 見出しの下に入れ子にする: 色の四角を見出しの名前の位置まで字下げする
+                // (サイドバーのアカウントの中のカレンダーと同じ)。シートは余白が広い (globals.css)。
+                className="pl-9 [[data-menu-sheet]_&]:pl-[2.625rem]!"
               >
-                {/* 色の四角を、見出しのアカウントの印 (20px) の中央にそろえる。 */}
                 <span className="flex size-5 shrink-0 items-center justify-center">
                   <ColorSwatch color={colorOf(calendar)} />
                 </span>
