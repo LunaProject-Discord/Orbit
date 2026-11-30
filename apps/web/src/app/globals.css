@@ -649,6 +649,31 @@ html[data-transition-detail="open"]::view-transition-group(
   ) {
   z-index: 1;
 }
+/*
+ * ボタンの下をすべっていく要素 (サイドバーのロゴ、右側の「今日」など) は、ボタンに近づくと
+ * ぼかした地の色に隠れてフェードアウトし、離れるとフェードインする。地の色は、開くときは
+ * サイドバー、閉じるときはサイドバーから上のバーの色へ移す。
+ */
+html[data-transition="sidebar"]::view-transition-group(calendar-menu-button) {
+  border-radius: 0.5rem;
+  background: var(--sidebar);
+  box-shadow: 0 0 12px 8px var(--sidebar);
+}
+html[data-transition="sidebar"][data-transition-detail="close"]::view-transition-group(
+    calendar-menu-button
+  ) {
+  animation: orbit-vt-menu-cover-close 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes orbit-vt-menu-cover-close {
+  from {
+    background: var(--sidebar);
+    box-shadow: 0 0 12px 8px var(--sidebar);
+  }
+  to {
+    background: var(--background);
+    box-shadow: 0 0 12px 8px var(--background);
+  }
+}
 /* サイドバーの開閉以外 (前後の移動など) では、サイドバーは入れ替えの動きを付けずにすぐ変える。 */
 html:not([data-transition="sidebar"])::view-transition-old(app-sidebar) {
   display: none;
@@ -669,6 +694,10 @@ html:not([data-transition="sidebar"])::view-transition-new(app-sidebar) {
   height: auto;
   object-fit: none;
   object-position: left top;
+}
+/* 右側の絵は透けている所がある (地の色は body) ので、開閉の間は地の色を敷いて下のものを隠す。 */
+html[data-transition="sidebar"]::view-transition-new(app-main) {
+  background: var(--background);
 }
 ::view-transition-group(app-main) {
   overflow: clip;
