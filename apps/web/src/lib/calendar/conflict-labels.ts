@@ -4,11 +4,7 @@ import type {
   EventFields,
   Reminder,
 } from "@/lib/calendar/api";
-import {
-  formatMonthDayWeekday,
-  formatTimeRange,
-  toLocal,
-} from "@/lib/calendar/dates";
+import { formatOccurrenceWhen, toLocal } from "@/lib/calendar/dates";
 import type {
   ConflictAction,
   ConflictItem,
@@ -117,10 +113,7 @@ export function timeLabel(
     timeZone,
   );
   if (!local) return "-";
-  const range = formatTimeRange(local);
-  return local.allDay && range !== "終日"
-    ? range
-    : `${formatMonthDayWeekday(local.firstDay)} ${range}`;
+  return formatOccurrenceWhen(local);
 }
 
 const NONE = "(なし)";

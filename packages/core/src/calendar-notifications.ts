@@ -1,4 +1,12 @@
 import { Temporal } from "temporal-polyfill";
+import {
+  type DateFormats,
+  type DateParts,
+  DEFAULT_DATE_FORMATS,
+  formatDateParts,
+  formatDayWithWeekday,
+  relativeDayWord,
+} from "./date-format.js";
 import type { InviteErrorCode, RsvpStatus } from "./event-invite.js";
 import type { PlannedReminder } from "./reminders.js";
 
@@ -396,30 +404,13 @@ export function cleanNotificationText(
 }
 
 const UNTITLED = "(タイトルなし)";
-const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
-
-/**
- * 日付と時刻の書き方。端末は利用者の設定 (dateFormat) に合わせたものを渡せる。
- * 省くと「11月28日(土)」「10:00」。
- */
-export type CalendarTextFormat = {
-  date(date: Temporal.PlainDate): string;
-  time(time: Temporal.PlainTime): string;
-};
-
-export const DEFAULT_CALENDAR_TEXT_FORMAT: CalendarTextFormat = {
-  date: (date) =>
-    `${date.month}月${date.day}日(${WEEKDAYS[date.dayOfWeek - 1]})`,
-  time: (time) =>
-    `${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}`,
-};
-
 export type CalendarTextOptions = {
   /** 表示に使うタイムゾーン (利用者のタイムゾーン)。 */
   timeZone: string;
   /** 「今日」を決める時刻 (epoch ms)。 */
   now: number;
-  format?: CalendarTextFormat;
+  /** 日付と時刻の書式 (利用者の設定「日付と時刻」)。省くと標準の書式。 */
+  formats?: DateFormats;
   /** private は題名と本文を伏せる。 */
   detail?: CalendarNotificationDetail;
 };
@@ -429,18 +420,38 @@ export type CalendarTextTiming =
   | { allDay: false; startAt: string; endAt: string }
   | { allDay: true; startDate: string; endDate: string };
 
+const plainDateParts = (date: Temporal.PlainDate): DateParts => ({
+  year: date.year,
+  month: date.month,
+  day: date.day,
+  weekday: date.dayOfWeek % 7,
+});
+
 /**
- * 日時の文言。今日なら時刻だけ、それ以外は日付付き。終日は「今日 (終日)」「明日 (終日)」
- * 「11月30日(月) (終日)」、複数日は「11月30日(月)〜12月2日(水)」。
+ * 日時の文言。今日・明日・明後日は言葉 (「今日 10:00〜11:00」「明日 (終日)」)、それ以外は
+ * 曜日を添えた月日 (「12/3 (木) 10:00〜11:00」)。開始か終了が今年以外なら、日付はどちらも
+ * 年付きの短い日付にする。書式は利用者の設定に従う。
  */
 export function formatEventWhen(
   timing: CalendarTextTiming,
   options: CalendarTextOptions,
 ): string {
-  const format = options.format ?? DEFAULT_CALENDAR_TEXT_FORMAT;
+  const formats = options.formats ?? DEFAULT_DATE_FORMATS;
   const today = Temporal.Instant.fromEpochMilliseconds(options.now)
     .toZonedDateTimeISO(options.timeZone)
     .toPlainDate();
+  const word = (date: Temporal.PlainDate) =>
+    formats.relativeDays
+      ? relativeDayWord(
+          today.until(date, { largestUnit: "days" }).days,
+          "future",
+        )
+      : null;
+  const time = (value: Temporal.ZonedDateTime) =>
+    formatDateParts(
+      { hour: value.hour, minute: value.minute, second: value.second },
+      formats.shortTimeFormat,
+    );
   if (timing.allDay) {
     const start = Temporal.PlainDate.from(timing.startDate);
     const endExclusive = Temporal.PlainDate.from(timing.endDate);
@@ -448,12 +459,14 @@ export function formatEventWhen(
       Temporal.PlainDate.compare(endExclusive, start) > 0
         ? endExclusive.subtract({ days: 1 })
         : start;
+    const withYear = start.year !== today.year || last.year !== today.year;
+    const day = (date: Temporal.PlainDate) =>
+      word(date) ??
+      formatDayWithWeekday(plainDateParts(date), formats, withYear);
     if (Temporal.PlainDate.compare(last, start) > 0) {
-      return `${format.date(start)}〜${format.date(last)}`;
+      return `${day(start)}〜${day(last)}`;
     }
-    if (start.equals(today)) return "今日 (終日)";
-    if (start.equals(today.add({ days: 1 }))) return "明日 (終日)";
-    return `${format.date(start)} (終日)`;
+    return `${day(start)} (終日)`;
   }
   const start = Temporal.Instant.from(timing.startAt).toZonedDateTimeISO(
     options.timeZone,
@@ -462,17 +475,19 @@ export function formatEventWhen(
     options.timeZone,
   );
   const startDate = start.toPlainDate();
-  const startText = startDate.equals(today)
-    ? format.time(start.toPlainTime())
-    : `${format.date(startDate)} ${format.time(start.toPlainTime())}`;
+  const endDate = end.toPlainDate();
+  const withYear = startDate.year !== today.year || endDate.year !== today.year;
+  const day = (date: Temporal.PlainDate) =>
+    word(date) ?? formatDayWithWeekday(plainDateParts(date), formats, withYear);
+  const startText = `${day(startDate)} ${time(start)}`;
   if (Temporal.ZonedDateTime.compare(end, start) <= 0) return startText;
-  const endText = end.toPlainDate().equals(startDate)
-    ? format.time(end.toPlainTime())
-    : `${format.date(end.toPlainDate())} ${format.time(end.toPlainTime())}`;
+  const endText = endDate.equals(startDate)
+    ? time(end)
+    : `${day(endDate)} ${time(end)}`;
   return `${startText}〜${endText}`;
 }
 
-/** 開始の文言 (「10:00」「11月28日(土) 10:00」。終日は formatEventWhen と同じ)。 */
+/** 開始の文言 (「今日 10:00」「12/3 (木) 10:00」。終日は formatEventWhen と同じ)。 */
 function formatEventStart(
   timing: CalendarTextTiming,
   options: CalendarTextOptions,
@@ -525,7 +540,7 @@ export function toReminderMessage(
   };
 }
 
-/** 招待の文言。「招待: 定例会議」「山田 太郎 さんから · 11月28日(土) 10:00〜11:00」。 */
+/** 招待の文言。「招待: 定例会議」「山田 太郎 さんから · 明日 10:00〜11:00」。 */
 export function inviteText(
   snapshot: EventNoticeSnapshot,
   options: CalendarTextOptions,

@@ -30,6 +30,7 @@ import {
 } from "@/lib/calendar/offline";
 import { openCalendarEvent, toCalendarEventTarget } from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
+import { currentDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { subscribeEvents } from "@/lib/events";
 import { isNativeApp } from "@/lib/native/app";
@@ -283,6 +284,7 @@ export class CalendarNotificationRuntime {
       timeZone: localTimeZone(),
       allDay: settings.allDay,
       detail: settings.detail,
+      formats: currentDateStyle(),
     };
   }
 

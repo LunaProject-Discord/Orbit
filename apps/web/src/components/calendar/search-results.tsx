@@ -5,11 +5,12 @@ import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { Temporal } from "temporal-polyfill";
 import { calendarColor } from "@/components/calendar/colors";
 import type { Calendar, CalendarEvent } from "@/lib/calendar/api";
-import { formatMonthDayWeekday, formatTime } from "@/lib/calendar/dates";
+import { formatDayLabel, formatTime, todayIn } from "@/lib/calendar/dates";
 import type {
   EventSearchSort,
   EventSearchSortKey,
 } from "@/lib/calendar/search-sort";
+import { useDateStyle } from "@/lib/date-format-settings";
 
 /**
  * 予定の検索結果。押すとその日を開く。上の見出し (日時・タイトル) を押すと並び順が変わる
@@ -35,6 +36,8 @@ export function SearchResults({
   onSort: (key: EventSearchSortKey) => void;
   onOpen: (event: CalendarEvent, day: Temporal.PlainDate) => void;
 }) {
+  const dateStyle = useDateStyle();
+  const today = todayIn(timeZone);
   if (events.length === 0) {
     return (
       <p className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground text-sm">
@@ -52,7 +55,7 @@ export function SearchResults({
             sortKey="date"
             sort={sort}
             onSort={onSort}
-            className="w-[11.125rem] shrink-0 pl-[1.875rem]"
+            className="w-[12.125rem] shrink-0 pl-[1.875rem]"
           />
           <SortHeader
             label="タイトル"
@@ -90,11 +93,9 @@ export function SearchResults({
                       : calendarColor(undefined, 0),
                   }}
                 />
-                <span className="w-36 shrink-0 text-muted-foreground tabular-nums">
-                  {day.year !== Temporal.Now.plainDateISO(timeZone).year &&
-                    `${day.year}年`}
-                  {formatMonthDayWeekday(day)}
-                  {start ? ` ${formatTime(start)}` : ""}
+                <span className="w-40 shrink-0 text-muted-foreground tabular-nums">
+                  {formatDayLabel(day, today, dateStyle)}
+                  {start ? ` ${formatTime(start, dateStyle)}` : ""}
                 </span>
                 <span className="min-w-0 flex-1 truncate">
                   {event.summary?.trim() || "(タイトルなし)"}

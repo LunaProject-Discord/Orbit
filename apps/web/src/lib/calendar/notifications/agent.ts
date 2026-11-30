@@ -1,8 +1,8 @@
 import {
   type CalendarNotificationDetail,
-  type CalendarTextFormat,
   toReminderMessage,
 } from "@orbit/core/calendar-notifications";
+import type { DateFormats } from "@orbit/core/date-format";
 import {
   calendarNotifies,
   DEVICE_REMINDER_DEBOUNCE_MS,
@@ -144,7 +144,8 @@ export type ReminderAgentSettings = {
   allDay: { minutes: number } | null;
   /** private なら題名と本文を伏せる。 */
   detail: CalendarNotificationDetail;
-  format?: CalendarTextFormat;
+  /** 日付と時刻の書式 (設定「日付と時刻」)。省くと標準の書式。 */
+  formats?: DateFormats;
 };
 
 /** 組み直した結果 (Android がサーバーへ報告する予約の範囲)。 */
@@ -244,7 +245,7 @@ export function buildDeviceReminders(
         timeZone: settings.timeZone,
         now: item.fireAt,
         detail: settings.detail,
-        ...(settings.format ? { format: settings.format } : {}),
+        ...(settings.formats ? { formats: settings.formats } : {}),
       },
     );
     return {
