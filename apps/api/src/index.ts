@@ -5,9 +5,15 @@ import { createApp } from "./app.js";
 import { createAuth } from "./auth.js";
 import { loadEnv } from "./env.js";
 import { SetupCode } from "./lib/admin-setup.js";
+import { watchBimiPrefetch } from "./lib/bimi-prefetch.js";
 import { EventsHub } from "./lib/events-hub.js";
 import { watchSearchIndex } from "./lib/search-index.js";
-import { expireIconsOnNewBuild, iconCacheBuild } from "./lib/sender-icons.js";
+import {
+  createSenderIconService,
+  defaultIconDeps,
+  expireIconsOnNewBuild,
+  iconCacheBuild,
+} from "./lib/sender-icons.js";
 import {
   createConsoleMailer,
   createGraphMailer,
@@ -84,6 +90,10 @@ try {
     error instanceof Error ? error.message : error,
   );
 }
+const senderIcons = createSenderIconService(
+  db,
+  defaultIconDeps(env.allowPrivateMailHosts),
+);
 const hub = new EventsHub(env.databaseUrl);
 await hub.start();
 
@@ -108,10 +118,13 @@ const app = createApp({
   updatePolicy: env.updatePolicy,
   appReleasesDir: env.appReleasesDir,
   publicUrl: env.publicUrl,
+  senderIcons,
 });
 
 // 検索の索引は同期ワーカーが裏で作る。できるまでは索引を使わずに探す。
 const stopSearchIndexWatch = watchSearchIndex(db);
+// 差出人が確かめられたメールの BIMI のロゴを裏で先に取りに行く (bimi-prefetch.ts)。
+const stopBimiPrefetch = watchBimiPrefetch(db, senderIcons);
 
 const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
   console.log(`API サーバーを起動しました: http://localhost:${info.port}`);
@@ -120,6 +133,7 @@ const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
 async function shutdown() {
   server.close();
   stopSearchIndexWatch();
+  stopBimiPrefetch();
   await hub.stop();
   await pool.end();
   process.exit(0);

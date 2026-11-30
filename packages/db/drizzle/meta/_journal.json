@@ -407,6 +407,13 @@
       "when": 1796001848217,
       "tag": "0057_calendar_holidays",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796005435800,
+      "tag": "0058_sender_check_pending_version",
+      "breakpoints": true
     }
   ]
 }

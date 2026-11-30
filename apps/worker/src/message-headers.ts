@@ -78,21 +78,26 @@ function parseListUnsubscribe(value: string | undefined): string[] {
 
 /**
  * ヘッダーの補完がまだのメール (項目を足す前に取り込んだもの)。裏で少しずつ補う。
- * 認証結果 (sender_check) を足す前に取り込んだメールは、ここには含めない。
- * 全件を書き換えると、そのたびに検索用の列と索引も作り直されて DB が重くなるため、
- * 利用者が開いたメールや一覧に見えている行だけを、本文の先読みと同じ仕組みで補う
- * (senderCheckPending、body-fetch.ts)。
  */
 export const headersPending = isNull(messages.headersFetchedAt);
 
 /**
- * 送信元の確認結果がまだ無いメール、または古い決まり (信頼する判定サーバーとの照合の前) で
- * 作った結果のメール。開いたときや一覧に見えたときに補う。
+ * 送信元の確認結果がまだ無いメール、または古い決まり (信頼する判定サーバーとの照合の前など) で
+ * 作った結果のメール。開いたときや一覧に見えたときにすぐ補い (body-fetch.ts)、残りも裏で少しずつ補う。
+ * 部分索引 messages_sender_check_pending_idx (packages/db の schema.ts) の条件と同じ式にするため、
+ * 版はパラメーターではなく文字列で埋め込む (パラメーターだと索引が使われないことがある)。
  */
 export const senderCheckPending = or(
   isNull(messages.senderCheck),
-  sql`(${messages.senderCheck}->>'version') is distinct from ${String(SENDER_CHECK_VERSION)}`,
+  sql`(${messages.senderCheck}->>'version') is distinct from ${sql.raw(`'${SENDER_CHECK_VERSION}'`)}`,
 );
+
+/**
+ * 裏でヘッダーを取り直すメール。ヘッダーの補完がまだのものと、送信元の確認結果が無い・古いもの。
+ * 取り直すとそのたびに検索用の列と索引も作り直されて DB が重くなるため、
+ * 呼び出し側は少しずつ (1 回分ごとに headerBackfillPause を挟んで) 進める。
+ */
+export const headerBackfillPending = or(headersPending, senderCheckPending);
 
 /** 同期するアカウント (信頼する判定サーバーを決めるのに使う列)。 */
 export type AuthTrustSource = Partial<

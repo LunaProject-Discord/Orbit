@@ -83,7 +83,7 @@ export async function loadBodyTarget(
  * 取得する順番と数の制限は BodyQueue が決める。取得できたら変更を記録し、
  * 端末は通常の変更通知で本文を読み直す。取得済みのメールへの依頼は何もしない。
  * 送信元の確認結果がまだ無いメール (その項目を足す前に取り込んだもの) は、
- * ここで認証結果のヘッダーも取得する。全件を裏で補うと DB が重くなるため、見られたものだけ補う。
+ * ここで認証結果のヘッダーも取得する。裏の補完 (headerBackfillPending) は少しずつしか進まないため、見られたものは先に補う。
  */
 export class BodyRequests {
   private readonly queue: BodyQueue;
