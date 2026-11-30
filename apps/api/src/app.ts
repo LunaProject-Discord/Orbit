@@ -32,6 +32,7 @@ import {
   createSenderIconService,
   defaultIconDeps,
   iconCacheBuild,
+  type SenderIconService,
 } from "./lib/sender-icons.js";
 import { createSsoClientResolver } from "./lib/sso-providers.js";
 import type { SystemMailer } from "./lib/system-mail.js";
@@ -111,6 +112,8 @@ export type AppOptions = {
   appReleasesDir: string | null;
   /** 外から見た API の URL (API_PUBLIC_URL)。 */
   publicUrl: string;
+  /** 差出人のアイコンの取得 (裏の先読みと共有する)。省略すると作る。 */
+  senderIcons?: SenderIconService;
 };
 
 export function createApp({
@@ -133,6 +136,7 @@ export function createApp({
   build,
   updatePolicy,
   appReleasesDir,
+  senderIcons,
   publicUrl,
 }: AppOptions) {
   const app = new Hono();
@@ -331,10 +335,9 @@ export function createApp({
     senderIconRoutes({
       allowGravatar: (userId) => senderIconGravatarAllowed(db, userId),
       cacheTag: iconCacheBuild(build) ?? "dev",
-      icons: createSenderIconService(
-        db,
-        defaultIconDeps(allowPrivateMailHosts),
-      ),
+      icons:
+        senderIcons ??
+        createSenderIconService(db, defaultIconDeps(allowPrivateMailHosts)),
     }),
   );
   // /messages/:id より先に、送信 (/messages/send、/messages/outgoing) と

@@ -117,4 +117,39 @@ describe.skipIf(!adminUrl)("差出人のアイコンのキャッシュ", () => {
     // 手元の開発 (版なし) では何もしない。
     expect(await expireIconsOnNewBuild(db, null, () => time)).toBe(false);
   });
+
+  it("BIMI の先読み (prefetchBimi) は、証明書の無いロゴも探して覚え、古ければ取り直す", async () => {
+    let time = Date.parse("2026-11-30T00:00:00Z");
+    let logoRequests = 0;
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+    const deps: IconDeps = {
+      fetchBytes: async (url) => {
+        if (url !== "https://logo.prefetch.example.net/logo.svg") return null;
+        logoRequests++;
+        return { contentType: "image/svg+xml", body: Buffer.from(svg), url };
+      },
+      resolveTxt: async (name) =>
+        name === "default._bimi.prefetch.example.net"
+          ? [["v=BIMI1; l=https://logo.prefetch.example.net/logo.svg"]]
+          : [],
+    };
+    const service = createSenderIconService(db, deps, () => time);
+    expect(await service.prefetchBimi("prefetch.example.net")).toBe(
+      "bimi-logo",
+    );
+    expect(logoRequests).toBe(1);
+    // 表示するときは覚えたものを使う。
+    expect(
+      (await service.find("news@prefetch.example.net", ["bimi", "bimi-logo"]))
+        ?.source,
+    ).toBe("bimi-logo");
+    expect(logoRequests).toBe(1);
+    // 取ったばかりなら先読みでも取り直さない。古くなったら取り直す。
+    await service.prefetchBimi("prefetch.example.net");
+    expect(logoRequests).toBe(1);
+    time += REFRESH_MIN_AGE_MS + 1;
+    await service.prefetchBimi("prefetch.example.net");
+    expect(logoRequests).toBe(2);
+  });
 });

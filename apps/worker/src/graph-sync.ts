@@ -32,7 +32,7 @@ import {
 } from "./mailbox-store.js";
 import {
   authTrustOf,
-  headersPending,
+  headerBackfillPending,
   listInfoFromGraph,
 } from "./message-headers.js";
 import { type AttachmentInfo, clean, makeSnippet } from "./message-parse.js";
@@ -551,7 +551,8 @@ export async function fetchGraphBodies(
 
 /**
  * 代理送信 (sender) とメーリングリストの情報をまだ取り込んでいないメッセージを、
- * 新しい順に 1 回分だけ補う。これらの項目を足す前に本文まで取り込んだメールが対象
+ * 新しい順に 1 回分だけ補う。これらの項目を足す前に本文まで取り込んだメールと、
+ * 送信元の確認結果が無い・古い決まりで作ったメールが対象
  * (本文がまだのメールは、本文の取得のときに一緒に取り込む)。
  * 取得対象が残っていれば true を返す (呼び出し側が続けて呼ぶ)。
  */
@@ -571,7 +572,7 @@ export async function fetchGraphHeaders(
     .where(
       and(
         eq(messages.accountId, account.id),
-        headersPending,
+        headerBackfillPending,
         isNotNull(messages.bodyFetchedAt),
       ),
     )
@@ -647,6 +648,8 @@ export async function fetchGraphMessageHeaders(
   return (
     list.listId !== null ||
     list.listUnsubscribe.length > 0 ||
+    // 差出人が確かめられた (アイコンの取得元が変わる) か、注意が付いたとき。
+    list.senderCheck.verified ||
     list.senderCheck.warnings.length > 0 ||
     (sender ?? []).some(
       (item) => !fromAddresses.has(item.address.toLowerCase()),
