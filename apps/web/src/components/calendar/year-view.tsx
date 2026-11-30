@@ -50,9 +50,10 @@ export function YearView({
     <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <div
         className={cn(
-          "flex",
-          // 狭い画面は 12 か月を画面の高さに収める (スクロールさせない)。
-          compact ? "h-full min-h-[480px] items-stretch" : "items-start",
+          "flex items-stretch",
+          // 狭い画面は 12 か月を画面の高さに収める (スクロールさせない)。広い画面は窓の高さいっぱいに
+          // 均等に並べ、低い窓では月の高さの下限を守ってスクロールさせる。
+          compact ? "h-full min-h-[480px]" : "min-h-full",
           PAN_TRANSITION,
         )}
         style={{
@@ -69,7 +70,9 @@ export function YearView({
               compact
                 ? // 下は「作成」ボタン (高さ 56px + 下 16px) に隠れない分を空ける。
                   "grid-cols-3 grid-rows-4 gap-x-2.5 gap-y-2 px-3 pt-2 pb-[76px]"
-                : "grid-cols-2 gap-x-8 gap-y-6 px-6 py-5 lg:grid-cols-3 xl:grid-cols-4",
+                : // 列の数は右側の幅で決める (サイドバーの開閉でも釣り合うように。ふつうは 4 列 × 3 行)。
+                  // 行は残りの高さを等分し、低い窓では下限 (曜日と 6 週が読める高さ) を守ってスクロールする。
+                  "auto-rows-[minmax(12rem,1fr)] grid-cols-2 gap-x-10 gap-y-3 px-8 py-4 @xl/pane:grid-cols-3 @3xl/pane:grid-cols-4",
             )}
           >
             {Array.from({ length: 12 }, (_, index) => {
@@ -115,7 +118,7 @@ function YearMonth({
   return (
     <section
       aria-label={`${month.year}年${month.month}月`}
-      className={cn(compact && "flex min-h-0 flex-col")}
+      className="flex min-h-0 flex-col"
     >
       <button
         type="button"
@@ -133,7 +136,7 @@ function YearMonth({
           "grid grid-cols-7 text-center text-muted-foreground",
           compact
             ? "min-h-0 flex-1 grid-rows-[auto_repeat(6,minmax(0,1fr))] text-[9px] leading-3"
-            : "text-[11px] leading-4",
+            : "flex-1 grid-rows-[auto_repeat(6,minmax(1.5rem,1fr))] text-[11px] leading-4 @6xl/pane:text-xs",
         )}
       >
         {WEEKDAY_LABELS.map((label, index) => (
@@ -148,7 +151,7 @@ function YearMonth({
           const key = day.toString();
           const outside = day.month !== month.month;
           if (outside) {
-            return <span key={key} className={compact ? "min-h-0" : "h-7"} />;
+            return <span key={key} className="min-h-0" />;
           }
           const isToday = Temporal.PlainDate.compare(day, today) === 0;
           const weekday = weekdayIndex(day);
@@ -163,13 +166,15 @@ function YearMonth({
               aria-current={isToday ? "date" : undefined}
               className={cn(
                 "relative flex items-center justify-center tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                compact ? "min-h-0 text-[10px]" : "h-7 text-xs",
+                compact
+                  ? "min-h-0 text-[10px]"
+                  : "min-h-6 text-xs @6xl/pane:text-[13px]",
               )}
             >
               <span
                 className={cn(
                   "flex items-center justify-center rounded-full hover:bg-muted",
-                  compact ? "size-4" : "size-6",
+                  compact ? "size-4" : "size-6 @6xl/pane:size-7",
                   weekday === 0 || weekday === 6 || holiday
                     ? weekdayTone(weekday, holiday)
                     : "text-foreground",

@@ -9,6 +9,8 @@ import { flushSync } from "react-dom";
  * - "swap": 表示の種類を変える (少し縮めながら入れ替える)
  * - "sidebar": サイドバーを開く・閉じる (サイドバーは横から出入りし、右側は広がる・縮む)
  *
+ * detail を渡すと html の data-transition-detail に入れる (サイドバーを開くか閉じるか: "open" / "close")。
+ *
  * API の無いブラウザー (古い WebView など)、動きを減らす設定 (OS の設定、設定画面の「動き」)
  * のときは、そのまま切り替える。
  */
@@ -33,7 +35,11 @@ function motionOff(): boolean {
   );
 }
 
-export function withTransition(kind: TransitionKind, update: () => void) {
+export function withTransition(
+  kind: TransitionKind,
+  update: () => void,
+  detail?: string,
+) {
   if (typeof document === "undefined") {
     update();
     return;
@@ -45,15 +51,21 @@ export function withTransition(kind: TransitionKind, update: () => void) {
   }
   const root = document.documentElement;
   root.dataset.transition = kind;
+  if (detail) root.dataset.transitionDetail = detail;
+  else delete root.dataset.transitionDetail;
   try {
     const transition = doc.startViewTransition(() => {
       flushSync(update);
     });
     transition.finished.finally(() => {
-      if (root.dataset.transition === kind) delete root.dataset.transition;
+      if (root.dataset.transition === kind) {
+        delete root.dataset.transition;
+        delete root.dataset.transitionDetail;
+      }
     });
   } catch {
     delete root.dataset.transition;
+    delete root.dataset.transitionDetail;
     update();
   }
 }

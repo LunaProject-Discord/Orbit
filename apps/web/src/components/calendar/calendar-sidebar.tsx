@@ -176,7 +176,8 @@ export function CalendarSidebar({
               variant="ghost"
               size="icon-sm"
               aria-label="サイドバーを閉じる"
-              className="-ml-2"
+              // 開閉の間、上のバーのハンバーガーと同じものとしてその場に留める (globals.css)。
+              className="-ml-2 [view-transition-name:calendar-menu-button]"
               onClick={onToggleSidebar}
             >
               <MenuIcon />

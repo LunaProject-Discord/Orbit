@@ -77,6 +77,7 @@ export function AgendaList({
   compact = false,
   emptyLabel = "この期間に予定はありません。",
   emptyAtTop = false,
+  monthHeaders = true,
   onSelect,
 }: {
   items: DisplayItem[];
@@ -90,6 +91,11 @@ export function AgendaList({
   emptyLabel?: string;
   /** 予定が無いときの文言を、枠の中央ではなく上に寄せる (月の下の一覧)。 */
   emptyAtTop?: boolean;
+  /**
+   * 月ごとに「2026年12月」の見出しを付け、スクロール中は上に留める (次の月の見出しが来たら
+   * 押し上げられて入れ替わる)。日付もその日の予定の間は見出しの下に留める。
+   */
+  monthHeaders?: boolean;
   onSelect: SelectHandler;
 }) {
   const days = useMemo(() => agendaDays(items, from, to), [items, from, to]);
@@ -108,126 +114,172 @@ export function AgendaList({
       </p>
     );
   }
-  return (
-    <div className={cn("flex flex-col", !compact && "max-w-3xl px-6 py-4")}>
-      {days.map(({ day, rows }) => {
-        const isToday = Temporal.PlainDate.compare(day, today) === 0;
-        const weekday = weekdayIndex(day);
-        return (
-          <div
-            key={day.toString()}
-            data-calendar-day={day.toString()}
+  const months: { key: string; label: string; days: typeof days }[] = [];
+  for (const entry of days) {
+    /** 「2026-12」。上の帯の見出し (calendar-app.tsx) が、いま上にある月を探すのにも使う。 */
+    const key = `${entry.day.year}-${String(entry.day.month).padStart(2, "0")}`;
+    const last = months.at(-1);
+    if (last?.key === key) last.days.push(entry);
+    else
+      months.push({
+        key,
+        label: `${entry.day.year}年${entry.day.month}月`,
+        days: [entry],
+      });
+  }
+  const renderDay = ({ day, rows }: (typeof days)[number]) => {
+    const isToday = Temporal.PlainDate.compare(day, today) === 0;
+    const weekday = weekdayIndex(day);
+    return (
+      <div
+        key={day.toString()}
+        data-calendar-day={day.toString()}
+        className={cn(
+          "flex border-b",
+          compact ? "flex-col gap-1 px-4 pb-3" : "gap-6 py-3",
+          compact && !monthHeaders && "pt-3",
+        )}
+      >
+        <div
+          className={cn(
+            "shrink-0",
+            compact ? "flex items-baseline gap-2" : "w-28",
+            // 日付は、その日の予定の間は月の見出しの下に留める。
+            monthHeaders &&
+              (compact
+                ? "sticky top-10 z-[5] bg-background pt-3 pb-1"
+                : "sticky top-14 self-start"),
+          )}
+        >
+          <p
+            className="font-display font-semibold"
+            style={isToday ? { color: CALENDAR_BRAND } : undefined}
+          >
+            {formatMonthDay(day)}
+          </p>
+          <p
             className={cn(
-              "flex border-b py-3",
-              compact ? "flex-col gap-1 px-4" : "gap-6",
+              "text-sm",
+              weekdayTone(weekday, holidays.has(day.toString())),
             )}
           >
-            <div
-              className={cn(
-                "shrink-0",
-                compact ? "flex items-baseline gap-2" : "w-28",
-              )}
-            >
-              <p
-                className="font-display font-semibold"
-                style={isToday ? { color: CALENDAR_BRAND } : undefined}
-              >
-                {formatMonthDay(day)}
-              </p>
-              <p
+            {WEEKDAY_LABELS[weekday]}曜日{isToday && " · 今日"}
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {rows.map(({ item, time, title }) => {
+            // 終日 (と、日をまたぐ予定の途中の日) は行全体をカレンダーの色で塗って白い文字、
+            // 時刻付きは先頭の色の丸と題名 (地の色は付けない)。
+            const allDay = time === "終日";
+            const filled = allDay && !item.pending;
+            /** 塗った行の中の、補足の文字 (時刻・場所など) の色。 */
+            const sub = filled ? "opacity-80" : "text-muted-foreground";
+            return (
+              <button
+                key={item.key}
+                type="button"
+                data-calendar-item={item.key}
+                onClick={(event) => onSelect(item, event.currentTarget)}
                 className={cn(
-                  "text-sm",
-                  weekdayTone(weekday, holidays.has(day.toString())),
+                  "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm",
+                  filled
+                    ? "my-px hover:brightness-95 dark:hover:brightness-110"
+                    : "hover:bg-muted",
+                  allDay && item.pending && "my-px border border-dashed",
+                  selectedKey === item.key &&
+                    (filled ? "ring-2 ring-ring" : "bg-muted"),
+                )}
+                style={
+                  filled
+                    ? {
+                        background: item.color,
+                        color: allDayTextColor(item.color),
+                      }
+                    : allDay
+                      ? { borderColor: item.color }
+                      : undefined
+                }
+              >
+                <span
+                  className={cn(
+                    "size-2.5 shrink-0 rounded-full",
+                    allDay && "invisible",
+                    item.pending && "border-2 bg-transparent!",
+                  )}
+                  style={{
+                    background: item.color,
+                    borderColor: item.color,
+                  }}
+                />
+                <span
+                  className={cn(
+                    "shrink-0 tabular-nums",
+                    sub,
+                    compact ? "w-24 text-xs" : "w-28",
+                  )}
+                >
+                  {time}
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  <span
+                    className={cn(
+                      item.declined && "opacity-50",
+                      allDay && "font-medium",
+                    )}
+                  >
+                    {title}
+                  </span>
+                  {item.repeating && (
+                    <RepeatIcon className={cn("ml-1 inline size-3", sub)} />
+                  )}
+                  {item.event.location && !compact && (
+                    <span className={cn("ml-2", sub)}>
+                      <MapPinIcon className="mr-0.5 inline size-3" />
+                      {item.event.location}
+                    </span>
+                  )}
+                </span>
+                {item.pending && (
+                  <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+                    未返信
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div
+      className={cn(
+        "flex flex-col",
+        !compact && "max-w-3xl px-6",
+        !compact && !monthHeaders && "py-4",
+        !compact && monthHeaders && "pb-4",
+      )}
+    >
+      {monthHeaders
+        ? months.map((month) => (
+            <section
+              key={month.key}
+              aria-label={month.label}
+              data-agenda-month={month.key}
+            >
+              {/* 月の見出し。上に留め、次の月の見出しが来たら押し上げられる (section の中だけで留まる)。 */}
+              <h2
+                className={cn(
+                  "sticky top-0 z-10 flex items-center border-b bg-background font-display font-semibold",
+                  compact ? "h-10 px-4 text-sm" : "-mx-6 h-11 px-6",
                 )}
               >
-                {WEEKDAY_LABELS[weekday]}曜日{isToday && " · 今日"}
-              </p>
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col">
-              {rows.map(({ item, time, title }) => {
-                // 終日 (と、日をまたぐ予定の途中の日) は行全体をカレンダーの色で塗って白い文字、
-                // 時刻付きは先頭の色の丸と題名 (地の色は付けない)。
-                const allDay = time === "終日";
-                const filled = allDay && !item.pending;
-                /** 塗った行の中の、補足の文字 (時刻・場所など) の色。 */
-                const sub = filled ? "opacity-80" : "text-muted-foreground";
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    data-calendar-item={item.key}
-                    onClick={(event) => onSelect(item, event.currentTarget)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-md px-1 py-1.5 text-left text-sm",
-                      filled
-                        ? "my-px hover:brightness-95 dark:hover:brightness-110"
-                        : "hover:bg-muted",
-                      allDay && item.pending && "my-px border border-dashed",
-                      selectedKey === item.key &&
-                        (filled ? "ring-2 ring-ring" : "bg-muted"),
-                    )}
-                    style={
-                      filled
-                        ? {
-                            background: item.color,
-                            color: allDayTextColor(item.color),
-                          }
-                        : allDay
-                          ? { borderColor: item.color }
-                          : undefined
-                    }
-                  >
-                    <span
-                      className={cn(
-                        "size-2.5 shrink-0 rounded-full",
-                        allDay && "invisible",
-                        item.pending && "border-2 bg-transparent!",
-                      )}
-                      style={{
-                        background: item.color,
-                        borderColor: item.color,
-                      }}
-                    />
-                    <span
-                      className={cn(
-                        "shrink-0 tabular-nums",
-                        sub,
-                        compact ? "w-24 text-xs" : "w-28",
-                      )}
-                    >
-                      {time}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      <span
-                        className={cn(
-                          item.declined && "opacity-50",
-                          allDay && "font-medium",
-                        )}
-                      >
-                        {title}
-                      </span>
-                      {item.repeating && (
-                        <RepeatIcon className={cn("ml-1 inline size-3", sub)} />
-                      )}
-                      {item.event.location && !compact && (
-                        <span className={cn("ml-2", sub)}>
-                          <MapPinIcon className="mr-0.5 inline size-3" />
-                          {item.event.location}
-                        </span>
-                      )}
-                    </span>
-                    {item.pending && (
-                      <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
-                        未返信
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
+                {month.label}
+              </h2>
+              {month.days.map(renderDay)}
+            </section>
+          ))
+        : days.map(renderDay)}
     </div>
   );
 }
