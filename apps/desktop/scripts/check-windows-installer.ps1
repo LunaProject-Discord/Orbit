@@ -8,6 +8,9 @@
 param(
   [Parameter(Mandatory = $true)][string]$Setup,
   [string]$Legacy = "",
+  # 診断用 (一時的): 1 つ前の版と、公開済みの版のインストーラー。
+  [string]$Previous = "",
+  [string]$Released = "",
   [Parameter(Mandatory = $true)][string]$Out
 )
 $ErrorActionPreference = "Stop"
@@ -172,6 +175,90 @@ Stop-Orbit
 Run (Join-Path $installDir "uninstall.exe") @("/S") | Out-Null
 Wait-Uninstaller
 Check-Removed "後片付け"
+
+# ---- 診断 (一時的) --------------------------------------------------------------------------------
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class OrbitWindows {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static List<string> List() {
+    var list = new List<string>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var t = new StringBuilder(256); var c = new StringBuilder(256); uint pid;
+      GetWindowText(h, t, 256); GetClassName(h, c, 256); GetWindowThreadProcessId(h, out pid);
+      list.Add(pid + " [" + c + "] " + t);
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+}
+"@
+
+# 撮った画面のうち、インストーラーの画面が写っているものの真ん中と最後を、ログに書き出す (小さな JPEG を base64 で)。
+function Show-Screen([string]$prefix) {
+  $hits = @()
+  foreach ($file in (Get-ChildItem (Join-Path $Out "$prefix-*.png") -ErrorAction SilentlyContinue | Sort-Object Name)) {
+    $bitmap = [System.Drawing.Bitmap]::FromFile($file.FullName)
+    $pixel = $bitmap.GetPixel([int]($bitmap.Width / 2) - 150, [int]($bitmap.Height / 2) - 120)
+    $bitmap.Dispose()
+    if ($pixel.R -ge 14 -and $pixel.R -le 26 -and $pixel.G -ge 16 -and $pixel.G -le 28 -and $pixel.B -ge 36 -and $pixel.B -le 48) { $hits += $file }
+  }
+  Write-Host "  ${prefix}: インストーラーの画面が写っている画像は $($hits.Count) 枚"
+  if ($hits.Count -eq 0) { return }
+  $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }
+  $quality = New-Object System.Drawing.Imaging.EncoderParameters 1
+  $quality.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]55)
+  foreach ($index in @([int]($hits.Count / 2), ($hits.Count - 1)) | Select-Object -Unique) {
+    $bitmap = [System.Drawing.Bitmap]::FromFile($hits[$index].FullName)
+    $rect = New-Object System.Drawing.Rectangle ([int]($bitmap.Width / 2) - 240), ([int]($bitmap.Height / 2) - 170), 480, 340
+    $crop = $bitmap.Clone($rect, $bitmap.PixelFormat)
+    $stream = New-Object System.IO.MemoryStream
+    $crop.Save($stream, $codec, $quality)
+    Write-Host "SCREEN:${prefix}:${index}:$([Convert]::ToBase64String($stream.ToArray()))"
+    $crop.Dispose(); $bitmap.Dispose(); $stream.Dispose()
+  }
+}
+foreach ($prefix in @("install", "reinstall", "reupdate", "uninstall")) { Show-Screen $prefix }
+
+# 公開済みのインストーラーを、動いている 1 つ前の版の上から、自動更新と同じ引数で入れる (報告された止まり方の再現)。
+if ($Previous -ne "" -and $Released -ne "") {
+  Write-Host "== 診断: 動いている 1 つ前の版の上から、公開済みのインストーラーを /P /UPDATE /R で入れる"
+  Write-Host "  1 つ前の版: 終了コード $(Run $Previous @('/S'))"
+  Stop-Orbit
+  Start-Process -FilePath (Join-Path $installDir "orbit-desktop.exe") -ArgumentList @("--app=mail") | Out-Null
+  Start-Sleep -Seconds 8
+  Write-Host "  入れる前の Orbit のプロセス: $((Get-Process -Name 'orbit-desktop' -ErrorAction SilentlyContinue | Measure-Object).Count)"
+  $recording = Start-Recording "diag" 50
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  $process = Start-Process -FilePath $Released -ArgumentList @("/P", "/UPDATE", "/R") -PassThru
+  foreach ($at in @(5, 15, 40, 75)) {
+    if ($process.WaitForExit(($at * 1000) - [int]$watch.ElapsedMilliseconds)) { break }
+    Write-Host "  $at 秒たっても終わっていません。出ている窓:"
+    [OrbitWindows]::List() | ForEach-Object { Write-Host "    $_" }
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "orbit*" -or $_.Name -like "Orbit*" -or $_.Name -like "Un*" -or $_.Name -eq "msiexec" } |
+      ForEach-Object { Write-Host "    プロセス: $($_.Id) $($_.Name)" }
+  }
+  if ($process.HasExited) {
+    Write-Host "  診断: $([math]::Round($watch.Elapsed.TotalSeconds, 1)) 秒で終わりました (終了コード $($process.ExitCode))"
+  } else {
+    Write-Host "  診断: 75 秒たっても終わりませんでした (止まっています)"
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+  }
+  $recording.WaitForExit() | Out-Null
+  Show-Screen "diag"
+  Stop-Orbit
+  if (Test-Path (Join-Path $installDir "uninstall.exe")) {
+    Run (Join-Path $installDir "uninstall.exe") @("/S") | Out-Null
+    Wait-Uninstaller
+  }
+}
 
 if ($failures.Count -gt 0) {
   Write-Host "確かめられなかったこと:"
