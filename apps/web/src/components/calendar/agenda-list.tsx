@@ -7,7 +7,6 @@ import { Temporal } from "temporal-polyfill";
 import {
   allDayTextColor,
   CALENDAR_BRAND,
-  timedBackground,
   weekdayTone,
 } from "@/components/calendar/colors";
 import {
@@ -147,7 +146,7 @@ export function AgendaList({
             <div className="flex min-w-0 flex-1 flex-col">
               {rows.map(({ item, time, title }) => {
                 // 終日 (と、日をまたぐ予定の途中の日) は行全体をカレンダーの色で塗って白い文字、
-                // 時刻付きは色の丸と、テーマに合わせて薄くした色の地の題名。
+                // 時刻付きは先頭の色の丸と題名 (地の色は付けない)。
                 const allDay = time === "終日";
                 const filled = allDay && !item.pending;
                 /** 塗った行の中の、補足の文字 (時刻・場所など) の色。 */
@@ -202,13 +201,8 @@ export function AgendaList({
                       <span
                         className={cn(
                           item.declined && "opacity-50",
-                          allDay ? "font-medium" : "rounded px-2 py-0.5",
+                          allDay && "font-medium",
                         )}
-                        style={
-                          allDay || item.pending
-                            ? undefined
-                            : { background: timedBackground(item.color) }
-                        }
                       >
                         {title}
                       </span>
