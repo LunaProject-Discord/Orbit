@@ -1,5 +1,5 @@
 import { CHANNEL_CHANGES, type ChangeNotification } from "@orbit/core";
-import { changes, type Database } from "@orbit/db";
+import { changes, type Database, type HolidayChangeRecorder } from "@orbit/db";
 import { sql } from "drizzle-orm";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -47,3 +47,12 @@ export async function notifyAccountChanged(
 export function isDistinct(ids: string[]): boolean {
   return new Set(ids).size === ids.length;
 }
+
+/** 祝日のカレンダーの処理 (@orbit/db の holiday-calendars.ts) に渡す、変更履歴の記録。 */
+export const recordHolidayChanges: HolidayChangeRecorder = (
+  tx,
+  userId,
+  entity,
+  op,
+  ids,
+) => recordChanges(tx, userId, entity, ids, op);

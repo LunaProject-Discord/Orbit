@@ -1,5 +1,7 @@
 import {
   ALL_DAY_MIN_MINUTES,
+  holidayRegion,
+  MAX_HOLIDAY_REGIONS,
   MAX_NOTIFICATION_ACTIONS,
   NOTIFICATION_ACTIONS,
   REMINDER_MAX_MINUTES,
@@ -140,4 +142,16 @@ export const calendarNotificationSettingsBody = z.object({
     .refine(isTimeZone, { message: "invalid_time_zone" })
     .nullable()
     .optional(),
+});
+
+/**
+ * 祝日のカレンダーの設定 (PUT /settings/calendar-holidays)。regions は国や地域の ID
+ * (@orbit/core の HOLIDAY_REGIONS) を選んだ順に。空なら祝日を出さない。
+ */
+export const calendarHolidaySettings = z.object({
+  regions: z
+    .array(z.string().refine((id) => holidayRegion(id) !== undefined))
+    .max(MAX_HOLIDAY_REGIONS)
+    .refine((ids) => new Set(ids).size === ids.length),
+  language: z.enum(["ja", "en", "local"]),
 });

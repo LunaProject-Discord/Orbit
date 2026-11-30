@@ -11,6 +11,7 @@ export * from "./fcm.js";
 export * from "./google-calendar.js";
 export * from "./google-oauth.js";
 export * from "./graph-webhook.js";
+export * from "./holiday-regions.js";
 export * from "./holidays-jp.js";
 export * from "./host-check.js";
 export * from "./icalendar.js";

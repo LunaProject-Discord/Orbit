@@ -13,7 +13,13 @@ import {
   type SendPayload,
   sweepAttachments,
 } from "@orbit/core";
-import { createDb, drafts, outbox } from "@orbit/db";
+import {
+  createDb,
+  drafts,
+  HOLIDAY_BATCH,
+  outbox,
+  refreshDueHolidayCalendars,
+} from "@orbit/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { AccountManager } from "./account-manager.js";
 import {
@@ -29,6 +35,7 @@ import {
   refreshDueSubscriptions,
   SUBSCRIPTION_BATCH,
 } from "./calendar-subscriptions.js";
+import { recordHolidayChanges } from "./changes.js";
 import { buildChangesIndex } from "./changes-index.js";
 import {
   combineSenders,
@@ -208,11 +215,35 @@ const refreshSubscriptions = async () => {
 void refreshSubscriptions();
 const subscriptionTimer = setInterval(refreshSubscriptions, 60_000);
 
+// 祝日のカレンダーを、Google の公開している祝日のカレンダーから 1 日 1 回取得し直す
+// (取得できなければ前回の予定を残し、1 時間後にやり直す)。1 分ごとに時期を確かめる。
+let refreshingHolidays = false;
+const refreshHolidays = async () => {
+  if (refreshingHolidays || stopping) return;
+  refreshingHolidays = true;
+  try {
+    while (!stopping) {
+      const count = await refreshDueHolidayCalendars(db, {
+        record: recordHolidayChanges,
+        allowPrivate: process.env.ALLOW_PRIVATE_MAIL_HOSTS === "true",
+      });
+      if (count < HOLIDAY_BATCH) break;
+    }
+  } catch (error) {
+    console.error("祝日のカレンダーを確かめられませんでした。", error);
+  } finally {
+    refreshingHolidays = false;
+  }
+};
+void refreshHolidays();
+const holidayTimer = setInterval(refreshHolidays, 60_000);
+
 async function shutdown() {
   stopping = true;
   clearInterval(sweepTimer);
   clearInterval(staleInviteTimer);
   clearInterval(subscriptionTimer);
+  clearInterval(holidayTimer);
   await notificationDispatcher.stop();
   await reminderIndexer.stop();
   await calendarManager.stop();
