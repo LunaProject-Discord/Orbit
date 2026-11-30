@@ -8,6 +8,8 @@ import {
   PenSquareIcon,
   PlusIcon,
   SearchIcon,
+  Trash2Icon,
+  Undo2Icon,
 } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -37,6 +39,7 @@ import {
   type FolderDialogTarget,
 } from "@/components/mail/folder-dialogs";
 import { ListLayoutMenu } from "@/components/mail/list-layout-menu";
+import { ListSelectionToolbar } from "@/components/mail/list-selection-toolbar";
 import { MailboxOverridesDialog } from "@/components/mail/mailbox-overrides-dialog";
 import {
   MessageList,
@@ -44,7 +47,12 @@ import {
 } from "@/components/mail/message-list";
 import { MessageView } from "@/components/mail/message-view";
 import { MoveDialog } from "@/components/mail/move-dialog";
-import { OutgoingList } from "@/components/mail/outgoing-list";
+import {
+  OutgoingList,
+  outgoingKey,
+  outgoingRemovable,
+  queuedKey,
+} from "@/components/mail/outgoing-list";
 import { PaneResizer } from "@/components/mail/pane-resizer";
 import {
   PermanentDeleteDialog,
@@ -86,6 +94,7 @@ import {
   type UnifiedDialogTarget,
 } from "@/components/mail/unified-dialog";
 import { UnifiedSettings } from "@/components/mail/unified-settings";
+import { ToolbarButton } from "@/components/toolbar-button";
 import { Button } from "@/components/ui/button";
 import { AccountListMark } from "@/lib/account-icons";
 import {
@@ -267,6 +276,7 @@ import {
   resolveShortcut,
   SELECT_ALL_SCOPE_ATTRIBUTE,
   selectAllTargetsList,
+  shortcutLabels,
 } from "@/lib/shortcuts";
 import {
   addCategory,
@@ -1762,7 +1772,7 @@ const MailView = memo(function MailView({
 
   /** 行のチェックを切り替える。range が true なら、起点からその行までをまとめて選ぶ。 */
   function handleToggleCheck(id: string, range: boolean) {
-    const order = (messages ?? []).map((message) => message.id);
+    const order = listIds;
     const anchor = anchorRef.current;
     setCheckedIds((current) =>
       range
@@ -2626,6 +2636,73 @@ const MailView = memo(function MailView({
     });
   }
 
+  /**
+   * 下書きをまとめて破棄する。元に戻せないので、複数のときは確認してから行う
+   * (skipConfirm は Shift を押しながらの操作)。
+   */
+  function discardDrafts(ids: string[], skipConfirm: boolean) {
+    if (ids.length === 0) return;
+    const run = () => {
+      for (const id of ids) void handleDiscardDraft(id);
+      clearSelection();
+    };
+    if (ids.length > 1 && !skipConfirm) {
+      setDeleteConfirm({
+        count: ids.length,
+        wording: {
+          title: `${ids.length.toLocaleString()} 件の下書きを破棄しますか？`,
+          description:
+            "破棄した下書きは、付けていたファイルごとサーバーからも消え、元に戻せません。",
+          confirm: "破棄",
+        },
+        run,
+      });
+      return;
+    }
+    run();
+  }
+
+  /**
+   * 送信待ちの一覧で選んだメールの送信を、まとめて取り消す (送信できなかったものは破棄する)。
+   * すでに送信が始まっているものは取り消せないので、対象にしない。
+   */
+  function removeOutgoingRows(keys: string[], skipConfirm: boolean) {
+    const selected = new Set(keys);
+    const queuedItems = queuedSends.filter((item) =>
+      selected.has(queuedKey(item.id)),
+    );
+    const mails = outgoing.filter(
+      (mail) => selected.has(outgoingKey(mail.id)) && outgoingRemovable(mail),
+    );
+    const count = queuedItems.length + mails.length;
+    if (count === 0) {
+      setNotice({
+        message: "選んだメールは送信中のため、取り消せません。",
+        tone: "info",
+      });
+      return;
+    }
+    const run = () => {
+      for (const item of queuedItems) handleRemoveQueued(item);
+      for (const mail of mails) handleRemoveOutgoing(mail);
+      clearSelection();
+    };
+    if (count > 1 && !skipConfirm) {
+      setDeleteConfirm({
+        count,
+        wording: {
+          title: `${count.toLocaleString()} 件の送信を取り消しますか？`,
+          description:
+            "取り消したメールは送信されず、送信できなかったメールは破棄されます。元に戻せません。",
+          confirm: "取り消す",
+        },
+        run,
+      });
+      return;
+    }
+    run();
+  }
+
   /** 再ログインが必要な Google / Microsoft のアカウントで、ログイン画面へ移る。 */
   function handleReauth(account: Account) {
     const provider = oauthProviderOf(account);
@@ -3166,6 +3243,28 @@ const MailView = memo(function MailView({
         : undefined,
     [selectedAccountId, accounts],
   );
+  /** 下書きの一覧に出す、どのアカウントで書いている下書きかのマーク (アカウントが複数あるとき)。 */
+  const draftAccountMark = useMemo(
+    () =>
+      (accounts?.length ?? 0) > 1
+        ? (accountId: string) => {
+            const account = accounts?.find((item) => item.id === accountId);
+            return account
+              ? {
+                  mark: (
+                    <AccountListMark
+                      accounts={accounts ?? []}
+                      account={account}
+                      dotClass="size-1.5"
+                    />
+                  ),
+                  name: account.displayName || account.email,
+                }
+              : null;
+          }
+        : undefined,
+    [accounts],
+  );
   /** 狭い画面でサイドバーを開くボタン。 */
   const menuButton = (className: string) => (
     <Button
@@ -3249,10 +3348,31 @@ const MailView = memo(function MailView({
             message.threadMessageIds.includes(selectedMessageId),
         ))) ||
     null;
-  const checkedRows = (messages ?? []).filter((message) =>
-    checkedIds.has(message.id),
-  );
-  const selecting = selectMode || checkedRows.length > 0;
+  /** メールではないものの一覧 (下書き、送信待ち) を表示している。選択は同じ仕組みで行う。 */
+  const itemList = draftsSelected
+    ? "drafts"
+    : special === "outgoing"
+      ? "outgoing"
+      : null;
+  /** 表示中の一覧の行の ID (並び順)。複数選択の対象。 */
+  const listIds =
+    itemList === "drafts"
+      ? (visibleDrafts ?? []).map((item) => item.id)
+      : itemList === "outgoing"
+        ? [
+            ...queuedSends.map((item) => queuedKey(item.id)),
+            ...outgoing.map((mail) => outgoingKey(mail.id)),
+          ]
+        : (messages ?? []).map((message) => message.id);
+  const checkedRows =
+    itemList === null
+      ? (messages ?? []).filter((message) => checkedIds.has(message.id))
+      : [];
+  /** 下書き・送信待ちの一覧でチェックを付けた行の ID。 */
+  const checkedItemIds =
+    itemList === null ? [] : listIds.filter((id) => checkedIds.has(id));
+  const selecting =
+    selectMode || checkedRows.length > 0 || checkedItemIds.length > 0;
 
   // 開いたメールの前後の行も用意しておく (J / K やスワイプで次へ移ったときに、すぐ表示できる)。
   const openRowId = selectedMessage?.id ?? null;
@@ -3370,11 +3490,9 @@ const MailView = memo(function MailView({
     if (isSelectAllKey(event)) {
       if (!selectAllTargetsList(event.target, lastPointerRef.current)) return;
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
-      if (draftsSelected || special === "outgoing") return;
-      const list = messages ?? [];
-      if (list.length === 0) return;
+      if (listIds.length === 0) return;
       event.preventDefault();
-      setCheckedIds(new Set(list.map((message) => message.id)));
+      setCheckedIds(new Set(listIds));
       return;
     }
     // 設定でショートカットキーを止めていても、Esc で閉じる操作は残す。
@@ -3403,8 +3521,20 @@ const MailView = memo(function MailView({
       if (focusSearch()) event.preventDefault();
       return;
     }
-    // 下書きの一覧を表示している間は、メールの一覧への操作は受け付けない。
-    if (draftsSelected || special === "outgoing") return;
+    // 下書きと送信待ちの一覧では、選んだ行への操作 (選択の解除、破棄・取り消し) だけを受け付ける。
+    if (itemList !== null) {
+      if (!selecting) return;
+      if (command === "close") {
+        event.preventDefault();
+        clearSelection();
+      } else if (command === "delete" && checkedItemIds.length > 0) {
+        event.preventDefault();
+        if (itemList === "drafts") {
+          discardDrafts(checkedItemIds, skipsDeleteConfirm(event));
+        } else removeOutgoingRows(checkedItemIds, skipsDeleteConfirm(event));
+      }
+      return;
+    }
     const list = messages ?? [];
     const index = selectedMessage ? list.indexOf(selectedMessage) : -1;
 
@@ -4099,7 +4229,43 @@ const MailView = memo(function MailView({
               )
             )}
             <div className="flex shrink-0 flex-col">
-              {selecting ? (
+              {selecting && itemList !== null ? (
+                <ListSelectionToolbar
+                  label={
+                    itemList === "drafts"
+                      ? "選択した下書きの操作"
+                      : "選択した送信待ちのメールの操作"
+                  }
+                  count={checkedItemIds.length}
+                  total={listIds.length}
+                  emptyText={
+                    itemList === "drafts" ? "下書きを選択" : "メールを選択"
+                  }
+                  onSelectAll={(checked) =>
+                    setCheckedIds(new Set(checked ? listIds : []))
+                  }
+                  onClose={clearSelection}
+                >
+                  <ToolbarButton
+                    disabled={checkedItemIds.length === 0}
+                    label={itemList === "drafts" ? "破棄" : "送信を取り消す"}
+                    shortcut={shortcutLabels.delete}
+                    onClick={(event) =>
+                      itemList === "drafts"
+                        ? discardDrafts(
+                            checkedItemIds,
+                            skipsDeleteConfirm(event),
+                          )
+                        : removeOutgoingRows(
+                            checkedItemIds,
+                            skipsDeleteConfirm(event),
+                          )
+                    }
+                  >
+                    {itemList === "drafts" ? <Trash2Icon /> : <Undo2Icon />}
+                  </ToolbarButton>
+                </ListSelectionToolbar>
+              ) : selecting ? (
                 <SelectionToolbar
                   rows={checkedRows}
                   total={messages?.length ?? 0}
@@ -4159,27 +4325,34 @@ const MailView = memo(function MailView({
                     short
                     className="shrink-0 md:hidden"
                   />
-                  {!draftsSelected &&
-                    special !== "outgoing" &&
-                    (messages?.length ?? 0) > 0 && (
-                      <Hint label="メールを選択" shortcut="X">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="メールを選択"
-                          onClick={() => setSelectMode(true)}
-                          // タッチ操作ではボタンが大きくなるので、アイコンの右端が一覧の右端に揃うよう寄せる。
-                          className={cn(
-                            !(showSearch && !medium) &&
-                              !layoutMenu &&
-                              !headerSearch &&
-                              "-mr-2 pointer-coarse:-mr-2.5",
-                          )}
-                        >
-                          <ListChecksIcon />
-                        </Button>
-                      </Hint>
-                    )}
+                  {listIds.length > 0 && (
+                    <Hint
+                      label={
+                        itemList === "drafts" ? "下書きを選択" : "メールを選択"
+                      }
+                      {...(itemList === null ? { shortcut: "X" } : {})}
+                    >
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={
+                          itemList === "drafts"
+                            ? "下書きを選択"
+                            : "メールを選択"
+                        }
+                        onClick={() => setSelectMode(true)}
+                        // タッチ操作ではボタンが大きくなるので、アイコンの右端が一覧の右端に揃うよう寄せる。
+                        className={cn(
+                          !(showSearch && !medium) &&
+                            !layoutMenu &&
+                            !headerSearch &&
+                            "-mr-2 pointer-coarse:-mr-2.5",
+                        )}
+                      >
+                        <ListChecksIcon />
+                      </Button>
+                    </Hint>
+                  )}
                   {/* 一覧の表示とメールを表示する場所を選ぶメニュー。 */}
                   {layoutMenu && (
                     <ListLayoutMenu
@@ -4279,6 +4452,14 @@ const MailView = memo(function MailView({
                     onReschedule={handleRescheduleOutgoing}
                     onEditQueued={handleEditQueued}
                     onRemoveQueued={handleRemoveQueued}
+                    selection={{
+                      scrollRef: listScrollRef,
+                      checkedIds,
+                      selecting,
+                      onToggleCheck: handleToggleCheck,
+                      onBandSelect: handleBandSelect,
+                      onRemoveMany: removeOutgoingRows,
+                    }}
                   />
                 ) : draftsSelected ? (
                   <DraftList
@@ -4286,7 +4467,20 @@ const MailView = memo(function MailView({
                     accounts={accounts ?? []}
                     openId={draft?.idempotencyKey ?? null}
                     onOpen={handleOpenDraft}
-                    onDiscard={(item) => handleDiscardDraft(item.id)}
+                    onDiscard={discardDrafts}
+                    scrollRef={listScrollRef}
+                    checkedIds={checkedIds}
+                    selecting={selecting}
+                    onToggleCheck={handleToggleCheck}
+                    onBandSelect={handleBandSelect}
+                    {...(draftAccountMark
+                      ? { accountMark: draftAccountMark }
+                      : {})}
+                    // メールの一覧で「削除」にしている向きのスワイプで破棄する。
+                    swipeDiscard={{
+                      left: swipeSettings.left === "delete",
+                      right: swipeSettings.right === "delete",
+                    }}
                   />
                 ) : (
                   <MessageList
