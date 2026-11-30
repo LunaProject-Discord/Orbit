@@ -83,6 +83,7 @@ import {
   accountColorStyle,
 } from "@/lib/account-colors";
 import { type AccountIconName, AccountMark } from "@/lib/account-icons";
+import type { CalendarStartView } from "@/lib/api";
 import {
   type Account,
   type ComposeFormat,
@@ -117,6 +118,11 @@ import {
   useCalendarNotificationSettings,
   useStoredDeviceCalendarNotifications,
 } from "@/lib/calendar/notification-settings";
+import {
+  changeCalendarStartView,
+  refreshCalendarStartView,
+  useCalendarStartView,
+} from "@/lib/calendar/start-view-settings";
 import { htmlHasContent } from "@/lib/compose";
 import {
   changeDefaultComposeFormat,
@@ -356,7 +362,7 @@ const PAGES: {
       label: "表示",
       summary: "開いたときの表示",
       description:
-        "このページの設定は、この端末 (ブラウザー) にだけ保存されます。",
+        "このページの設定は、すべての端末で共通です。「前回の表示」は、端末ごとに前回の表示を開きます。",
       icon: CalendarDaysIcon,
     },
     holidays: {
@@ -1380,16 +1386,25 @@ function MailNotificationsPage({ accounts, onAccountUpdated }: Props) {
 
 /** カレンダーの「表示」: 開いたときの表示 (広い画面とスマホで別々)。 */
 function CalendarDisplayPage() {
-  const preferences = usePreferences();
-  const set = updatePreferences;
+  const setting = useCalendarStartView();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    void refreshCalendarStartView();
+  }, []);
+  const set = (patch: Partial<CalendarStartView>) => {
+    setError(false);
+    void changeCalendarStartView({ ...setting, ...patch }).then((ok) =>
+      setError(!ok),
+    );
+  };
   return (
     <Section title="開いたときの表示">
       <SettingGroup>
         <SelectRow
           label="パソコン・タブレット"
           description="幅の広い画面 (768px 以上) で、カレンダーを開いたときの表示です。"
-          value={preferences.calendarStartWide}
-          onChange={(calendarStartWide) => set({ calendarStartWide })}
+          value={setting.wide}
+          onChange={(wide) => set({ wide })}
           options={[
             ["last", "前回の表示"],
             ["day", "日"],
@@ -1402,8 +1417,8 @@ function CalendarDisplayPage() {
         <SelectRow
           label="スマートフォン"
           description="幅の狭い画面で、カレンダーを開いたときの表示です。"
-          value={preferences.calendarStartNarrow}
-          onChange={(calendarStartNarrow) => set({ calendarStartNarrow })}
+          value={setting.narrow}
+          onChange={(narrow) => set({ narrow })}
           options={[
             ["last", "前回の表示"],
             ["day", "日"],
@@ -1414,6 +1429,11 @@ function CalendarDisplayPage() {
           ]}
         />
       </SettingGroup>
+      {error && (
+        <p role="alert" className="text-destructive text-xs">
+          開いたときの表示を保存できませんでした。通信の状態を確認して、もう一度選んでください。
+        </p>
+      )}
     </Section>
   );
 }

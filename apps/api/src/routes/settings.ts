@@ -24,6 +24,7 @@ import { recordChanges, recordHolidayChanges } from "../lib/changes.js";
 import {
   calendarHolidaySettings,
   calendarNotificationSettingsBody,
+  calendarStartViewSettings,
   composeFormatSettings,
   dateFormatSettings,
   notificationActionSettings,
@@ -71,6 +72,7 @@ export function settingsRoutes({
         calendarNotifications: userSettings.calendarNotifications,
         timeZone: userSettings.timeZone,
         calendarHolidays: userSettings.calendarHolidays,
+        calendarStartView: userSettings.calendarStartView,
       })
       .from(userSettings)
       .where(eq(userSettings.userId, c.var.user.id));
@@ -88,6 +90,8 @@ export function settingsRoutes({
       timeZone: row?.timeZone ?? null,
       // 祝日のカレンダーの国や地域と祝日名の言語。保存していなければ日本、日本語。
       calendarHolidays: readHolidaySettings(row?.calendarHolidays),
+      // カレンダーを開いたときの表示。保存していなければ null (画面側が標準の値を使う)。
+      calendarStartView: row?.calendarStartView ?? null,
     });
   });
 
@@ -198,6 +202,25 @@ export function settingsRoutes({
       });
       await announce(db, userId);
       return c.json(saved satisfies CalendarNotificationSettingsBody);
+    },
+  );
+
+  /** カレンダーを開いたときの表示 (広い画面とスマホ) を保存する。 */
+  app.put(
+    "/calendar-start-view",
+    zValidator("json", calendarStartViewSettings),
+    async (c) => {
+      const calendarStartView = c.req.valid("json");
+      const userId = c.var.user.id;
+      await db
+        .insert(userSettings)
+        .values({ userId, calendarStartView })
+        .onConflictDoUpdate({
+          target: userSettings.userId,
+          set: { calendarStartView },
+        });
+      await announce(db, userId);
+      return c.json({ calendarStartView });
     },
   );
 
