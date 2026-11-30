@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  type HolidayLanguage,
+  type HolidayRegion,
+  type HolidaySettings,
+  MAX_HOLIDAY_REGIONS,
+} from "@orbit/core/holiday-regions";
 import { ALL_DAY_DEFAULT_CHOICES } from "@orbit/core/reminders";
 import { cn } from "cn";
 import {
@@ -11,6 +17,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   Clock3Icon,
+  FlagIcon,
   InfoIcon,
   ListIcon,
   LogOutIcon,
@@ -32,7 +39,7 @@ import {
   TypeIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { AboutSettings } from "@/components/mail/about-settings";
 import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
 import {
@@ -91,6 +98,14 @@ import {
   calendarNotifySupported,
   listCalendars,
 } from "@/lib/calendar/api";
+import {
+  availableHolidayRegions,
+  changeHolidaySettings,
+  holidayCalendarOf,
+  refreshHolidaySettings,
+  selectedHolidayRegions,
+  useHolidaySettings,
+} from "@/lib/calendar/holiday-settings";
 import {
   allDayReminderText,
   CalendarNotifyUnsupportedError,
@@ -343,6 +358,12 @@ const PAGES: {
       description:
         "このページの設定は、この端末 (ブラウザー) にだけ保存されます。",
       icon: CalendarDaysIcon,
+    },
+    holidays: {
+      label: "祝日",
+      summary: "祝日を表示する国や地域、祝日名の言語",
+      description: "このページの設定は、すべての端末で共通です。",
+      icon: FlagIcon,
     },
     notifications: {
       label: "予定の通知",
@@ -613,6 +634,8 @@ function SettingsPage({ shown, ...props }: Props & { shown: SettingsPageRef }) {
       switch (shown.page) {
         case "display":
           return <CalendarDisplayPage />;
+        case "holidays":
+          return <CalendarHolidaysPage />;
         case "notifications":
           return <CalendarNotificationsPage />;
       }
@@ -1391,6 +1414,205 @@ function CalendarDisplayPage() {
         />
       </SettingGroup>
     </Section>
+  );
+}
+
+/** 祝日名の言語の選択肢。 */
+const HOLIDAY_LANGUAGE_OPTIONS: readonly (readonly [
+  HolidayLanguage,
+  string,
+])[] = [
+  ["ja", "日本語"],
+  ["en", "英語"],
+  ["local", "その国や地域の言語"],
+];
+
+/** 国や地域を足す選択肢の、何も選んでいない状態の値。 */
+const HOLIDAY_ADD_NONE = "";
+
+/**
+ * カレンダーの「祝日」: 祝日を表示する国や地域 (複数) と、祝日名の言語。祝日はサーバーが
+ * Google カレンダーの公開している祝日のカレンダーから取得する。
+ */
+function CalendarHolidaysPage() {
+  const settings = useHolidaySettings();
+  const [calendars, setCalendars] = useState<Calendar[] | null>(null);
+  const [error, setError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const addId = useId();
+  const loadCalendars = useCallback((signal?: AbortSignal) => {
+    listCalendars(signal)
+      .then(setCalendars)
+      .catch(() => {
+        // 取得できなければ (オフラインなど)、取得の状態を出さない。
+      });
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshHolidaySettings({ force: true });
+    loadCalendars(controller.signal);
+    return () => controller.abort();
+  }, [loadCalendars]);
+  if (settings.status === "loading") {
+    return <p className="text-muted-foreground text-sm">読み込み中…</p>;
+  }
+  if (settings.status === "error") {
+    return (
+      <p role="alert" className="text-destructive text-xs">
+        祝日の設定を読み込めませんでした。通信の状態を確認して、ページを開き直してください。
+      </p>
+    );
+  }
+  if (settings.status !== "ready") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        このサーバーでは、祝日の国や地域を選べません。サーバーを更新すると選べるようになります。
+      </p>
+    );
+  }
+  const value = settings.value;
+  const selected = selectedHolidayRegions(value);
+  const available = availableHolidayRegions(value);
+  const full = selected.length >= MAX_HOLIDAY_REGIONS;
+  const change = (next: HolidaySettings) => {
+    setError(false);
+    setSaving(true);
+    void changeHolidaySettings(next).then((saved) => {
+      setSaving(false);
+      setError(!saved);
+      // 足した国や地域の取得の状態を出し直す。
+      loadCalendars();
+    });
+  };
+  const regionName = (region: HolidayRegion) =>
+    value.language === "en" ? region.en : region.ja;
+  const status = (region: HolidayRegion): string | undefined => {
+    // 保存中は、足したばかりの国や地域のカレンダーがまだ無い。
+    if (calendars === null) return undefined;
+    const calendar = holidayCalendarOf(calendars, region, value);
+    if (!calendar) return saving ? "祝日を取得しています…" : undefined;
+    if (calendar.lastError) {
+      return region.id === "jp"
+        ? `${calendar.lastError} 取得できるまでは、Orbit が持っている祝日を表示します。`
+        : calendar.lastError;
+    }
+    if (!calendar.lastSyncedAt) {
+      return region.id === "jp"
+        ? "祝日をまだ取得していません。取得できるまでは、Orbit が持っている祝日を表示します。"
+        : "祝日をまだ取得していません。しばらくすると表示されます。";
+    }
+    return undefined;
+  };
+  return (
+    <>
+      <Section
+        title="国や地域"
+        description="選んだ国や地域の祝日を、カレンダーの「祝日」にまとめて表示します。祝日は Google カレンダーが公開している祝日のデータから 1 日に 1 回取得し、取得できないときは前回の祝日をそのまま表示します。"
+      >
+        <SettingGroup>
+          {selected.length === 0 && (
+            <div className="px-3 py-2.5">
+              <p className="text-muted-foreground text-sm">
+                国や地域を選んでいないので、祝日は表示しません。
+              </p>
+            </div>
+          )}
+          {selected.map((region) => (
+            <SettingRow
+              key={region.id}
+              label={regionName(region)}
+              description={status(region)}
+            >
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`${regionName(region)}の祝日を外す`}
+                title="外す"
+                onClick={() =>
+                  change({
+                    ...value,
+                    regions: value.regions.filter((id) => id !== region.id),
+                  })
+                }
+              >
+                <XIcon />
+              </Button>
+            </SettingRow>
+          ))}
+          <SettingRow
+            label="国や地域を追加"
+            labelFor={addId}
+            description={
+              full
+                ? `選べるのは ${MAX_HOLIDAY_REGIONS} か所までです。`
+                : undefined
+            }
+          >
+            <Select
+              items={[
+                { value: HOLIDAY_ADD_NONE, label: "選択…" },
+                ...available.map((region) => ({
+                  value: region.id,
+                  label: regionName(region),
+                })),
+              ]}
+              value={HOLIDAY_ADD_NONE}
+              disabled={full || available.length === 0}
+              onValueChange={(id) => {
+                if (!id || value.regions.includes(id)) return;
+                change({ ...value, regions: [...value.regions, id] });
+              }}
+            >
+              <SelectTrigger id={addId} size="sm" className="max-w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end" className="w-auto">
+                {available.map((region) => (
+                  <SelectItem key={region.id} value={region.id}>
+                    {regionName(region)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
+        </SettingGroup>
+        {selected.length > 1 && (
+          <SettingGroup>
+            <SelectRow
+              label="休日の色にする祝日"
+              description="この国や地域の祝日の日付を、日曜日と同じ色にします。ほかの国や地域の祝日は、予定として表示するだけです。"
+              value={selected[0]?.id ?? ""}
+              onChange={(id) =>
+                change({
+                  ...value,
+                  regions: [id, ...value.regions.filter((item) => item !== id)],
+                })
+              }
+              options={selected.map((region) => [
+                region.id,
+                regionName(region),
+              ])}
+            />
+          </SettingGroup>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive text-xs">
+            変更を保存できませんでした。通信の状態を確認して、もう一度お試しください。
+          </p>
+        )}
+      </Section>
+      <Section title="祝日名">
+        <SettingGroup>
+          <SelectRow
+            label="祝日名の言語"
+            description="Google のデータで日本語の名前があるのは日本の祝日だけなので、「日本語」ではほかの国や地域の祝日は英語になります。「その国や地域の言語」では、ドイツの祝日はドイツ語、韓国の祝日は韓国語のように表示します。"
+            value={value.language}
+            onChange={(language) => change({ ...value, language })}
+            options={HOLIDAY_LANGUAGE_OPTIONS}
+          />
+        </SettingGroup>
+      </Section>
+    </>
   );
 }
 

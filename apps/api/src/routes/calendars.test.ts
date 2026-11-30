@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import {
   type CalendarSyncNotification,
   CHANNEL_CALENDAR_SYNC,
-  HOLIDAYS_VERSION,
+  type HolidayRegion,
+  holidayIcsUrl,
+  holidayRegion,
   type ImipPlan,
 } from "@orbit/core";
 import {
@@ -160,8 +162,9 @@ describe.skipIf(!adminUrl)("予定の API", () => {
         userId: user.id,
         source: "holidays",
         name: "日本の祝日",
-        // 予定の確かめに祝日が混ざらないよう、入れ直し済みにしておく。
-        etag: `${HOLIDAYS_VERSION}/${new Date().toISOString().slice(0, 4)}`,
+        // 予定の確かめに祝日が混ざらないよう、そろえ済みの形 (日本、日本語) にしておく。
+        remoteId: "jp",
+        url: holidayIcsUrl(holidayRegion("jp") as HolidayRegion, "ja"),
       })
       .returning({ id: calendars.id });
     readOnlyId = holidays?.id as string;
@@ -792,15 +795,21 @@ describe.skipIf(!adminUrl)("予定の API", () => {
     expect((await range("2026-11-29", "2027-01-01")).occurrences).toEqual([]);
   });
 
-  it("祝日のカレンダーを用意し、版が同じなら入れ直さない", async () => {
-    await ensureHolidays(db, thirdId, "2026-11-27");
+  it("祝日のカレンダーを用意し、そろっていれば書き換えない", async () => {
+    await ensureHolidays(db, thirdId, new Date("2026-11-27T00:00:00Z"));
     const [holidays] = await db
       .select()
       .from(calendars)
       .where(
         and(eq(calendars.userId, thirdId), eq(calendars.source, "holidays")),
       );
-    expect(holidays).toMatchObject({ readOnly: true, name: "日本の祝日" });
+    // 取得を待たずに、持っているデータ (内閣府の一覧) を入れる。取得は worker が行う。
+    expect(holidays).toMatchObject({
+      readOnly: true,
+      name: "日本の祝日",
+      remoteId: "jp",
+      lastSyncedAt: null,
+    });
     const rows = await db
       .select({ summary: events.summary, startDate: events.startDate })
       .from(events)
@@ -812,7 +821,7 @@ describe.skipIf(!adminUrl)("予定の API", () => {
     // 2036 年 (今年の 10 年後) まで入る。
     expect(rows.some((row) => row.startDate?.startsWith("2036-"))).toBe(true);
     const updatedAt = holidays?.updatedAt;
-    await ensureHolidays(db, thirdId, "2026-11-28");
+    await ensureHolidays(db, thirdId, new Date("2026-11-28T00:00:00Z"));
     const [again] = await db
       .select({ updatedAt: calendars.updatedAt })
       .from(calendars)

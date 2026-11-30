@@ -13,8 +13,6 @@ import {
   type EventTiming,
   eventFieldValues,
   expandOccurrences,
-  HOLIDAYS_VERSION,
-  holidayEvents,
   type ImipEvent,
   type ImipPlan,
   type InviteErrorCode,
@@ -41,6 +39,7 @@ import {
   type Database,
   enqueueImip as defaultEnqueueImip,
   type EventWithExtras,
+  ensureHolidayCalendars,
   eventAttendees,
   eventConflicts,
   eventReminders,
@@ -69,7 +68,7 @@ import {
   ownAddresses,
   selfIsMe,
 } from "../lib/calendar-identity.js";
-import { recordChanges } from "../lib/changes.js";
+import { recordChanges, recordHolidayChanges } from "../lib/changes.js";
 import {
   assertInviteLimit,
   type CalendarSchedulingInfo,
@@ -2493,65 +2492,13 @@ async function wasDeleted(tx: Tx, userId: string, id: string) {
 }
 
 /**
- * 日本の祝日のカレンダーを用意する (既定で有効)。無ければ作り、祝日のデータの版が
- * 変わっていれば予定を入れ直す。消せないカレンダーなので、オフにするには非表示にする。
+ * 祝日のカレンダーを、利用者の設定の国や地域 (無ければ日本。祝日は既定で有効) とそろえる。
+ * 取得は worker が行う (@orbit/db の holiday-calendars.ts)。
  */
 export async function ensureHolidays(
   db: Database,
   userId: string,
-  today = new Date().toISOString().slice(0, 10),
+  now = new Date(),
 ) {
-  const [current] = await db
-    .select({ id: calendars.id, etag: calendars.etag })
-    .from(calendars)
-    .where(and(eq(calendars.userId, userId), eq(calendars.source, "holidays")))
-    .limit(1);
-  // 祝日は今年の 10 年後まで入れるので、年が変わったときも入れ直す。
-  const version = `${HOLIDAYS_VERSION}/${today.slice(0, 4)}`;
-  if (current?.etag === version) return;
-  await db.transaction(async (tx) => {
-    // 同時に呼ばれても 1 つだけ作るように、利用者ごとに順番にする。
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`holidays:${userId}`}))`,
-    );
-    const [row] = await tx
-      .select({ id: calendars.id, etag: calendars.etag })
-      .from(calendars)
-      .where(
-        and(eq(calendars.userId, userId), eq(calendars.source, "holidays")),
-      )
-      .limit(1);
-    if (row?.etag === version) return;
-    let calendarId = row?.id;
-    if (!calendarId) {
-      const [created] = await tx
-        .insert(calendars)
-        .values({
-          userId,
-          source: "holidays",
-          name: "日本の祝日",
-          color: "#f43f5e",
-          timeZone: "Asia/Tokyo",
-          readOnly: true,
-          etag: version,
-          lastSyncedAt: new Date(),
-        })
-        .returning({ id: calendars.id });
-      if (!created) return;
-      calendarId = created.id;
-    } else {
-      await tx
-        .update(calendars)
-        .set({ etag: version, lastSyncedAt: new Date() })
-        .where(eq(calendars.id, calendarId));
-    }
-    const { upserted, deleted } = await replaceCalendarEvents(
-      tx,
-      { userId, calendarId },
-      holidayEvents(today),
-    );
-    await recordChanges(tx, userId, "calendar", [calendarId]);
-    await recordChanges(tx, userId, "event", upserted);
-    await recordChanges(tx, userId, "event", deleted, "delete");
-  });
+  return ensureHolidayCalendars(db, userId, recordHolidayChanges, now);
 }

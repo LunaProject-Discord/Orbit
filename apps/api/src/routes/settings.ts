@@ -5,15 +5,24 @@ import {
   CHANNEL_CALENDAR_NOTIFICATION_SETTINGS,
   CHANNEL_CHANGES,
   type ChangeNotification,
+  type HolidaySettings,
   readCalendarNotificationSettings,
+  readHolidaySettings,
   readNotificationActions,
 } from "@orbit/core";
-import { calendars, type Database, userSettings } from "@orbit/db";
+import {
+  calendars,
+  type Database,
+  ensureHolidayCalendars,
+  refreshDueHolidayCalendars,
+  userSettings,
+} from "@orbit/db";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv, RouteDeps } from "../context.js";
-import { recordChanges } from "../lib/changes.js";
+import { recordChanges, recordHolidayChanges } from "../lib/changes.js";
 import {
+  calendarHolidaySettings,
   calendarNotificationSettingsBody,
   composeFormatSettings,
   dateFormatSettings,
@@ -37,7 +46,18 @@ async function announce(db: Database, userId: string) {
  * 差出人のアイコンに Gravatar を使うか)。
  * フォントや行の間隔など、端末ごとに違ってよい設定は端末側に保存する。
  */
-export function settingsRoutes({ db }: Pick<RouteDeps, "db">) {
+export function settingsRoutes({
+  db,
+  allowPrivateMailHosts = false,
+  holidayFetch,
+  holidayWaitMs = 8000,
+}: Pick<RouteDeps, "db"> &
+  Partial<Pick<RouteDeps, "allowPrivateMailHosts">> & {
+    /** 祝日の取得の方法 (テストで差し替える)。 */
+    holidayFetch?: typeof fetch;
+    /** 祝日の設定を保存したときに、最初の取得を待つ長さ (ミリ秒)。 */
+    holidayWaitMs?: number;
+  }) {
   const app = new Hono<AppEnv>();
 
   app.get("/", async (c) => {
@@ -50,6 +70,7 @@ export function settingsRoutes({ db }: Pick<RouteDeps, "db">) {
         composeFormat: userSettings.composeFormat,
         calendarNotifications: userSettings.calendarNotifications,
         timeZone: userSettings.timeZone,
+        calendarHolidays: userSettings.calendarHolidays,
       })
       .from(userSettings)
       .where(eq(userSettings.userId, c.var.user.id));
@@ -65,8 +86,50 @@ export function settingsRoutes({ db }: Pick<RouteDeps, "db">) {
         row?.calendarNotifications,
       ),
       timeZone: row?.timeZone ?? null,
+      // 祝日のカレンダーの国や地域と祝日名の言語。保存していなければ日本、日本語。
+      calendarHolidays: readHolidaySettings(row?.calendarHolidays),
     });
   });
+
+  /**
+   * 祝日のカレンダーの国や地域と祝日名の言語を保存し、カレンダーをそろえる (足りなければ作り、
+   * 外した国や地域のものは消す)。新しく足した分は、ここで最初の取得まで行う (長くかかるときは
+   * 待たずに返し、続きは worker の次の確認に任せる)。
+   */
+  app.put(
+    "/calendar-holidays",
+    zValidator("json", calendarHolidaySettings),
+    async (c) => {
+      const calendarHolidays: HolidaySettings = c.req.valid("json");
+      const userId = c.var.user.id;
+      await db
+        .insert(userSettings)
+        .values({ userId, calendarHolidays })
+        .onConflictDoUpdate({
+          target: userSettings.userId,
+          set: { calendarHolidays },
+        });
+      await ensureHolidayCalendars(db, userId, recordHolidayChanges);
+      const refresh = refreshDueHolidayCalendars(db, {
+        userId,
+        record: recordHolidayChanges,
+        fetchImpl: holidayFetch,
+        allowPrivate: allowPrivateMailHosts,
+      }).catch((error) => {
+        console.warn("祝日を取得できませんでした。", error);
+      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        refresh,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, holidayWaitMs);
+        }),
+      ]);
+      clearTimeout(timer);
+      await announce(db, userId);
+      return c.json({ calendarHolidays });
+    },
+  );
 
   /**
    * 予定の通知の設定と利用者のタイムゾーンを保存する (段取り 9、設計 6.2・6.3)。

@@ -400,6 +400,13 @@
       "when": 1795940810823,
       "tag": "0056_sender_check_no_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796001848217,
+      "tag": "0057_calendar_holidays",
+      "breakpoints": true
     }
   ]
 }
