@@ -99,7 +99,7 @@ import {
 import { useDateStyle } from "@/lib/date-format-settings";
 import { setTitleBarTitle } from "@/lib/desktop/title-bar-menu";
 import { insertIntoField } from "@/lib/emoji/insert";
-import { formatFullDate, formatShortTime, formatSize } from "@/lib/format";
+import { formatScheduledDate, formatShortTime, formatSize } from "@/lib/format";
 import { sendMailOrQueue, useOnline } from "@/lib/offline";
 import { randomUuid } from "@/lib/uuid";
 
@@ -741,7 +741,11 @@ export function ComposeWindow({
               >
                 <span className="flex-1">{preset.label}</span>
                 <span className="text-muted-foreground text-xs tabular-nums">
-                  {formatFullDate(preset.at.toISOString(), dateStyle)}
+                  {formatScheduledDate(
+                    preset.at.toISOString(),
+                    new Date(),
+                    dateStyle,
+                  )}
                 </span>
               </DropdownMenuItem>
             ))}

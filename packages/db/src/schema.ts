@@ -1203,7 +1203,7 @@ export type SwipeSettings = { left: SwipeAction; right: SwipeAction };
 
 /**
  * 日付と時刻の形式 (Windows の「地域」の設定と同じ書き方の書式)。
- * listDate は一覧の日付 (auto は今日なら時刻だけ、datetime は常に日付と時刻)。
+ * listDate は一覧の、一昨日より前の日付 (auto は日付だけ、datetime は日付と時刻)。
  */
 export type DateFormatSettings = {
   listDate: "auto" | "datetime";

@@ -21,7 +21,10 @@ export type DateFormats = {
 
 /** 日時の出し方 (設定で変えられる)。 */
 export type DateStyle = DateFormats & {
-  /** auto は今日なら時刻だけ、datetime は常に日付と時刻。 */
+  /**
+   * 一覧の、一昨日より前の日付の出し方。auto は日付だけ、datetime は日付と時刻。
+   * 一昨日までは、どちらも「今日 9:05」のように言葉と時刻で出す。
+   */
   listDate: "auto" | "datetime";
 };
 
@@ -113,20 +116,35 @@ function parse(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** 今日なら null、今年なら月日、それ以外は短い日付。 */
-function dayPart(date: Date, now: Date, style: DateStyle): string | null {
-  if (date.toDateString() === now.toDateString()) return null;
-  return formatDateWith(
-    date,
-    date.getFullYear() === now.getFullYear()
-      ? style.monthDayFormat
-      : style.shortDateFormat,
-  );
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 今日から何日離れた日か (昨日は -1、明日は 1)。日付は端末のタイムゾーンの 0 時で区切る。 */
+function dayOffset(date: Date, now: Date): number {
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // 夏時間で 1 日が 23 / 25 時間になる日があるので、丸める。
+  return Math.round((day.getTime() - today.getTime()) / DAY_MS);
+}
+
+const PAST_DAY_WORDS = ["今日", "昨日", "一昨日"];
+const FUTURE_DAY_WORDS = ["今日", "明日", "明後日"];
+
+/** 今日・昨日・一昨日なら、その言葉。それより前や先の日は null。 */
+function pastDayWord(date: Date, now: Date): string | null {
+  const offset = dayOffset(date, now);
+  return offset <= 0 ? (PAST_DAY_WORDS[-offset] ?? null) : null;
+}
+
+/** 今日・明日・明後日なら、その言葉。それより先や前の日は null。 */
+function futureDayWord(date: Date, now: Date): string | null {
+  const offset = dayOffset(date, now);
+  return offset >= 0 ? (FUTURE_DAY_WORDS[offset] ?? null) : null;
 }
 
 /**
- * 一覧用の短い日時。今日なら時刻、今年なら月日、それ以外は短い日付。
- * 設定で「常に日付と時刻」にしていれば、日付の後ろに時刻も付ける。
+ * 一覧用の短い日時。一昨日までは「今日 9:05」「昨日 18:40」「一昨日 7:10」、
+ * それより前は今年なら月日、去年以前は短い日付。
+ * 設定で「常に日付と時刻」にしていれば、一昨日より前の日付にも時刻を付ける。
  */
 export function formatListDate(
   value: string,
@@ -136,14 +154,20 @@ export function formatListDate(
   const date = parse(value);
   if (!date) return "";
   const time = formatDateWith(date, style.shortTimeFormat);
-  const day = dayPart(date, now, style);
-  if (style.listDate !== "datetime") return day ?? time;
-  return `${day ?? formatDateWith(date, style.monthDayFormat)} ${time}`;
+  const word = pastDayWord(date, now);
+  if (word) return `${word} ${time}`;
+  const day = formatDateWith(
+    date,
+    date.getFullYear() === now.getFullYear()
+      ? style.monthDayFormat
+      : style.shortDateFormat,
+  );
+  return style.listDate === "datetime" ? `${day} ${time}` : day;
 }
 
 /**
- * テーブル表示の日時の列。今日なら時刻だけ、それ以外は短い日付と時刻
- * (標準は 2026/11/24 9:35。Thunderbird のテーブル表示と同じ考え方)。
+ * テーブル表示の日時の列。一昨日までは「今日 9:05」「昨日 18:40」「一昨日 7:10」、
+ * それより前は短い日付と時刻 (標準は 2026/11/24 9:35)。
  */
 export function formatTableDate(
   value: string,
@@ -153,7 +177,8 @@ export function formatTableDate(
   const date = parse(value);
   if (!date) return "";
   const time = formatDateWith(date, style.shortTimeFormat);
-  if (date.toDateString() === now.toDateString()) return time;
+  const word = pastDayWord(date, now);
+  if (word) return `${word} ${time}`;
   return `${formatDateWith(date, style.shortDateFormat)} ${time}`;
 }
 
@@ -199,19 +224,19 @@ export function formatExactDate(
 }
 
 /**
- * 幅の狭い見出し用の日時。時刻は必ず付け、日付は分かる分だけ省く
- * (今日なら時刻だけ、今年なら月日と時刻、それ以外は短い日付と時刻)。
+ * 予約送信の日時。明後日までは「今日 20:00」「明日 8:00」「明後日 8:00」、
+ * それより先 (と過ぎた日) はメールの見出しと同じ長い日付と短い時刻。
  */
-export function formatCompactDate(
+export function formatScheduledDate(
   value: string,
   now = new Date(),
   style: DateStyle = defaultStyle,
 ): string {
   const date = parse(value);
   if (!date) return "";
-  const time = formatDateWith(date, style.shortTimeFormat);
-  const day = dayPart(date, now, style);
-  return day === null ? time : `${day} ${time}`;
+  const word = futureDayWord(date, now);
+  if (!word) return formatFullDate(value, style);
+  return `${word} ${formatDateWith(date, style.shortTimeFormat)}`;
 }
 
 export function addressLabel(address: Address | undefined): string {

@@ -11,7 +11,7 @@ import { ScheduleDialog } from "@/components/mail/schedule-send";
 import { Button } from "@/components/ui/button";
 import type { OutgoingMail } from "@/lib/api";
 import { useDateStyle } from "@/lib/date-format-settings";
-import { addressLabel, formatFullDate } from "@/lib/format";
+import { addressLabel, formatScheduledDate } from "@/lib/format";
 import type { QueuedSend } from "@/lib/offline";
 
 type Props = {
@@ -130,7 +130,7 @@ export function OutgoingList({
                     : online
                       ? "送信中…"
                       : item.input.scheduledAt
-                        ? `接続後に予約します (${formatFullDate(item.input.scheduledAt, dateStyle)})`
+                        ? `接続後に予約します (${formatScheduledDate(item.input.scheduledAt, new Date(), dateStyle)})`
                         : "接続後に自動で送信します"}
                 </p>
                 <p className="truncate text-muted-foreground">
@@ -207,7 +207,7 @@ export function OutgoingList({
                   {failed
                     ? "送信できませんでした"
                     : scheduled && mail.scheduledAt
-                      ? `${formatFullDate(mail.scheduledAt, dateStyle)} に送信予定`
+                      ? `${formatScheduledDate(mail.scheduledAt, new Date(), dateStyle)} に送信予定`
                       : waiting
                         ? "再送信しています"
                         : "送信中…"}
