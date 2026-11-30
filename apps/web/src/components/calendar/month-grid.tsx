@@ -22,6 +22,7 @@ import {
   weekdayIndex,
 } from "@/lib/calendar/dates";
 import { layoutBars } from "@/lib/calendar/layout";
+import { useDateStyle } from "@/lib/date-format-settings";
 
 /** 1 つの日に並べる行 (帯の段と時刻付きの予定) の上限。 */
 const MAX_ROWS = 4;
@@ -51,6 +52,7 @@ export function MonthGrid({
   /** ドラッグで動かしている予定。 */
   movingKey?: string | null;
 }) {
+  const dateStyle = useDateStyle();
   const weeks = useMemo(() => {
     const result: Temporal.PlainDate[][] = [];
     for (let index = 0; index < days.length; index += 7) {
@@ -209,7 +211,7 @@ export function MonthGrid({
                             }}
                           />
                           <span className="shrink-0 text-muted-foreground tabular-nums">
-                            {formatTime(item.local.start)}
+                            {formatTime(item.local.start, dateStyle)}
                           </span>
                           <span
                             className={cn(

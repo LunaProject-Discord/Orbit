@@ -17,6 +17,7 @@ import {
   type SelectHandler,
 } from "@/components/calendar/types";
 import {
+  formatMinutes,
   formatTime,
   minutesOnDay,
   showsInAllDayRow,
@@ -24,6 +25,7 @@ import {
   weekdayIndex,
 } from "@/lib/calendar/dates";
 import { layoutBars, layoutTimed } from "@/lib/calendar/layout";
+import { useDateStyle } from "@/lib/date-format-settings";
 
 /** 1 時間の高さ (px)。 */
 const HOUR = 52;
@@ -86,6 +88,7 @@ export function TimeGrid({
   /** ドラッグで日時を変えられる予定か (上下の端をつかめるようにする)。 */
   canMove?: (item: DisplayItem) => boolean;
 }) {
+  const dateStyle = useDateStyle();
   const scrollRef = useRef<HTMLDivElement>(null);
   // 時間の格子のスクロールバーの幅。見出しと終日の段の右端をそろえるのに使う。スマホなど
   // バーを重ねて出す端末では 0 なので、右に余白を作らない。
@@ -359,7 +362,9 @@ export function TimeGrid({
                 style={{ height: HOUR }}
               >
                 {hour > 0 && (
-                  <span className="absolute -top-2 right-2">{hour}:00</span>
+                  <span className="absolute -top-2 right-2">
+                    {formatMinutes(hour * 60, dateStyle)}
+                  </span>
                 )}
               </div>
             ))}
@@ -464,8 +469,8 @@ export function TimeGrid({
                           </span>
                           {height > 30 && (
                             <span className="block truncate text-muted-foreground tabular-nums">
-                              {formatTime(item.local.start)}〜
-                              {formatTime(item.local.end)}
+                              {formatTime(item.local.start, dateStyle)}〜
+                              {formatTime(item.local.end, dateStyle)}
                               {item.event.location && height > 50
                                 ? ` · ${item.event.location}`
                                 : ""}

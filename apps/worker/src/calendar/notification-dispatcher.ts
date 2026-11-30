@@ -5,6 +5,7 @@ import {
   CHANNEL_CALENDAR_NOTICE,
   calendarScheduling,
   cancelText,
+  type DateFormats,
   DEFAULT_REMINDER_TIME_ZONE,
   deviceCoversReminder,
   type EventNoticeSnapshot,
@@ -21,6 +22,7 @@ import {
   type PlannedReminder,
   REMINDER_DISPATCH_INTERVAL_MS,
   readCalendarNotificationSettings,
+  readDateFormats,
   reminderTag,
   signEventNotificationAction,
   toReminderMessage,
@@ -107,6 +109,8 @@ type DispatcherOptions = {
 type UserNoticeSettings = {
   settings: CalendarNotificationSettings;
   timeZone: string;
+  /** 日付と時刻の書式 (利用者の設定「日付と時刻」)。 */
+  formats: DateFormats;
 };
 
 export type DispatchResult = { reminders: number; notices: number };
@@ -223,6 +227,7 @@ export class NotificationDispatcher {
               userId: userSettings.userId,
               timeZone: userSettings.timeZone,
               calendarNotifications: userSettings.calendarNotifications,
+              dateFormat: userSettings.dateFormat,
             })
             .from(userSettings)
             .where(inArray(userSettings.userId, [...userIds]))
@@ -233,6 +238,7 @@ export class NotificationDispatcher {
         {
           settings: readCalendarNotificationSettings(row.calendarNotifications),
           timeZone: row.timeZone ?? DEFAULT_REMINDER_TIME_ZONE,
+          formats: readDateFormats(row.dateFormat),
         },
       ]),
     );
@@ -241,6 +247,7 @@ export class NotificationDispatcher {
         map.set(userId, {
           settings: readCalendarNotificationSettings(null),
           timeZone: DEFAULT_REMINDER_TIME_ZONE,
+          formats: readDateFormats(null),
         });
       }
     }
@@ -395,6 +402,7 @@ export class NotificationDispatcher {
           timeZone: user.timeZone,
           now,
           detail: user.settings.detail,
+          formats: user.formats,
         });
         const list = deliveries.get(job.userId) ?? [];
         list.push({
@@ -578,6 +586,7 @@ export class NotificationDispatcher {
       timeZone: user.timeZone,
       now,
       detail: user.settings.detail,
+      formats: user.formats,
     };
     const messages: CalendarPushMessage[] = [];
     // 招待はカレンダーごとにまとめる。
