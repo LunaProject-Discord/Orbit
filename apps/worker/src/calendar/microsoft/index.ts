@@ -11,6 +11,9 @@ import {
 } from "@orbit/core";
 import {
   CalendarAuthError,
+  type CalendarPropName,
+  type CalendarPropsResult,
+  type CalendarPropsWrite,
   type CalendarProvider,
   type CalendarProviderDeps,
   type CalendarRow,
@@ -249,6 +252,8 @@ export function createMicrosoftProvider(
   const provider: CalendarProvider = {
     source: "microsoft",
     defaultPollSeconds: deps.defaultPollSeconds ?? 900,
+
+    updateCalendar: updateMicrosoftCalendar,
 
     async listCalendars(ctx) {
       const graph = new CalendarGraph(ctx);
@@ -740,6 +745,93 @@ function calendarColor(item: GraphCalendar): string | null {
     return item.hexColor.toLowerCase();
   }
   return (item.color && PRESET_COLORS[item.color]) || null;
+}
+
+/** 色にいちばん近いプリセットの名前 (Graph の calendar.color に書けるのはプリセットだけ)。 */
+export function nearestPreset(color: string): string {
+  const rgb = (hex: string) => {
+    const value = Number.parseInt(hex.slice(1), 16);
+    return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+  };
+  const [r, g, b] = rgb(color);
+  let best = "auto";
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const [name, hex] of Object.entries(PRESET_COLORS)) {
+    const [pr, pg, pb] = rgb(hex);
+    const distance =
+      ((r ?? 0) - (pr ?? 0)) ** 2 +
+      ((g ?? 0) - (pg ?? 0)) ** 2 +
+      ((b ?? 0) - (pb ?? 0)) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = name;
+    }
+  }
+  return best;
+}
+
+/**
+ * カレンダーの属性を書き換える (PATCH /me/calendars/{id})。
+ * - 名前: name。既定の予定表など、変えられないものは断られる (Orbit だけ)。
+ * - 色: Graph が受け付けるのはプリセットの名前だけなので、いちばん近いものにする
+ *   (書いたあとの相手側の色を比べる元にし、Orbit では選んだ色のまま出す)。null は auto。
+ * - 説明: Graph のカレンダーには無いので書かない (Orbit だけ)。
+ */
+async function updateMicrosoftCalendar(
+  ctx: ProviderContext,
+  calendar: CalendarRow,
+  props: CalendarPropsWrite,
+): Promise<CalendarPropsResult> {
+  const skipped: CalendarPropName[] = [];
+  if (props.description !== undefined) skipped.push("description");
+  const body: Record<string, unknown> = {};
+  if (props.name !== undefined) body.name = props.name;
+  if (props.color !== undefined) {
+    body.color = props.color === null ? "auto" : nearestPreset(props.color);
+  }
+  if (Object.keys(body).length === 0 || !calendar.remoteId) {
+    return {
+      written: {},
+      skipped: [...skipped, ...(Object.keys(body) as CalendarPropName[])],
+    };
+  }
+  const graph = new CalendarGraph(ctx);
+  const path = `/me/calendars/${encodeURIComponent(calendar.remoteId)}`;
+  const tryPatch = async (part: Record<string, unknown>) => {
+    try {
+      const response = await graph.request<GraphCalendar>("PATCH", path, {
+        body: part,
+      });
+      return response.body ?? null;
+    } catch (error) {
+      // 4xx (権限が無い、変えられない予定表) は書かない。ほかは投げて、次の周回でやり直す。
+      if (
+        error instanceof GraphError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 429
+      ) {
+        return false as const;
+      }
+      throw error;
+    }
+  };
+  const written: CalendarPropsWrite = {};
+  // 名前と色は別々に書く (既定の予定表は名前を断られても、色は書けるため)。
+  if (body.name !== undefined) {
+    const result = await tryPatch({ name: body.name });
+    if (result === false) skipped.push("name");
+    else written.name = result?.name ?? (props.name as string);
+  }
+  if (body.color !== undefined) {
+    const result = await tryPatch({ color: body.color });
+    if (result === false) skipped.push("color");
+    else
+      written.color = result
+        ? calendarColor(result)
+        : (PRESET_COLORS[body.color as string] ?? null);
+  }
+  return { written, skipped };
 }
 
 function isGone(error: GraphError) {
