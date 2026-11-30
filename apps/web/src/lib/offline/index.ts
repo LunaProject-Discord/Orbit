@@ -279,18 +279,21 @@ export function peekSidebar(): SavedSidebar | null {
  */
 export async function loadSavedSidebar(): Promise<SavedSidebar | null> {
   const memo = peekSidebar();
-  if (memo) return memo;
+  if (memo?.mailboxes) return memo;
   const cache = (await current())?.cache;
-  if (!cache) return null;
-  const [accounts, mailboxes] = await Promise.all([
-    cache.loadAccounts().catch(() => undefined),
+  if (!cache) return memo;
+  // アカウントだけ先に分かっている (サーバーから届いた、控えにフォルダが無い) ときも、
+  // フォルダは端末の保存先から読む。フォルダが無いと、アカウントを開いて中を見られない。
+  const [savedAccounts, savedMailboxes] = await Promise.all([
+    memo ? undefined : cache.loadAccounts().catch(() => undefined),
     cache.loadMailboxes().catch(() => undefined),
   ]);
   // 読んでいる間にサーバーから届いていれば、新しい方を返す。
-  const latest = peekSidebar();
-  if (latest) return latest;
+  restoreSidebar();
+  const accounts =
+    accountsMemo && accountsMemo.length > 0 ? accountsMemo : savedAccounts;
   if (!accounts || accounts.length === 0) return null;
-  return { accounts, mailboxes: mailboxes ?? null };
+  return { accounts, mailboxes: mailboxesMemo ?? savedMailboxes ?? null };
 }
 
 /** 1 つのアカウントのフォルダ (移動先を選ぶときに使う)。 */
