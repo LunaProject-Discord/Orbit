@@ -30,6 +30,8 @@ Var OrbitMigrated
 Var OrbitLegacyDesktop
 Var OrbitLegacyUninstaller
 Var OrbitLegacyDir
+Var OrbitLog
+Var OrbitTick
 
 ; 画面の大きさ (拡大率 100% での px)。
 !define ORBIT_WIDTH 440
@@ -70,6 +72,8 @@ Var OrbitLegacyDir
   LangString orbitFinishing ${LANG_ENGLISH} "Almost done…"
   LangString orbitInstallFailed ${LANG_JAPANESE} "Orbit をインストールできませんでした。もう一度インストーラーを実行してください。"
   LangString orbitInstallFailed ${LANG_ENGLISH} "Orbit could not be installed. Please run the installer again."
+  LangString orbitFileInUse ${LANG_JAPANESE} "Orbit の本体 (orbit-desktop.exe) をほかのアプリ (ウイルス対策のソフトなど) が使っているため、置き換えられませんでした。パソコンを再起動してから、もう一度インストーラーを実行してください。"
+  LangString orbitFileInUse ${LANG_ENGLISH} "Another app (such as antivirus software) is using Orbit's program file (orbit-desktop.exe), so it could not be replaced. Restart your PC and run the installer again."
   LangString orbitClose ${LANG_JAPANESE} "閉じる"
   LangString orbitClose ${LANG_ENGLISH} "Close"
   LangString orbitUninstallTitle ${LANG_JAPANESE} "Orbit をアンインストールしますか?"
@@ -88,6 +92,22 @@ Var OrbitLegacyDir
   LangString orbitUninstalled ${LANG_ENGLISH} "Orbit has been uninstalled."
   LangString orbitUninstallFailed ${LANG_JAPANESE} "Orbit をアンインストールできませんでした。Orbit を終了してから、もう一度お試しください。"
   LangString orbitUninstallFailed ${LANG_ENGLISH} "Orbit could not be uninstalled. Quit Orbit and try again."
+!macroend
+
+; どこまで進んだかを %TEMP%\orbit-installer.log に書き足す (止まったり失敗したりしたときに、場所が分かるように)。
+; 文字は英数字だけにする (FileWrite は ANSI で書くため)。先頭の数字は Windows の起動からのミリ秒。
+; エラーの印 (${Errors}) を消すので、直前の命令の失敗を見る所の間には置かない。
+!macro ORBIT_LOG TEXT
+  System::Call "kernel32::GetTickCount() i .s"
+  Pop $OrbitTick
+  ClearErrors
+  FileOpen $OrbitLog "$TEMP\orbit-installer.log" a
+  ${IfNot} ${Errors}
+    FileSeek $OrbitLog 0 END
+    FileWrite $OrbitLog "$OrbitTick ${TEXT}$\r$\n"
+    FileClose $OrbitLog
+  ${EndIf}
+  ClearErrors
 !macroend
 
 ; 画面の下の状態の文字だけを変える (詳細の一覧は出さない)。
@@ -124,6 +144,78 @@ Var OrbitLegacyDir
   !insertmacro ORBIT_PX $R7 ${W}
   !insertmacro ORBIT_PX $R8 ${H}
   System::Call "user32::SetWindowPos(p ${HWND}, p 0, i R5, i R6, i R7, i R8, i 0x14)"
+!macroend
+
+; 動いている Orbit を、確認を出さずに終わらせる (Install / Uninstall の最初)。
+; 標準の CheckIfAppIsRunning は、画面を出して入れるときに「OK を押すと終了します」の確認を出し、
+; 終わらせるときも Restart Manager がアプリの応答を待つ。Orbit は閉じてもトレイに残るので、
+; 確認がほかの窓の後ろに隠れたり、応答待ちで進み具合が止まって見えたりする。
+; 先にここで終わらせておけば、標準の確認は「動いていない」として何もしない。
+; /T (子のプロセスも) は付けない。自動更新ではインストーラー自身が Orbit の子として起動されるため。
+!macro ORBIT_CLOSE_RUNNING
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"'
+  Pop $R0
+  !insertmacro ORBIT_LOG "close running: taskkill exit $R0"
+  ${If} $R0 = 0
+    ; 終わったプロセスがファイルを手放すのを待つ。
+    Sleep 1000
+  ${EndIf}
+!macroend
+
+; 続けられない失敗を、その場で知らせて終わる。Abort は使わない: この画面にはキャンセルのボタンも
+; 詳細の一覧も無いので、Abort だと何も出ないまま進み具合の棒が止まって見える (v0.3.0 で起きた)。
+!macro ORBIT_FAIL MESSAGE
+  !insertmacro ORBIT_LOG "FAILED (see message box)"
+  ${IfNot} ${Silent}
+    MessageBox MB_ICONSTOP|MB_TOPMOST "${MESSAGE}"
+  ${EndIf}
+  SetErrorLevel 1
+  Quit
+!macroend
+
+; 本体の exe を置き換えられる (消せる) 状態にする。Tauri 標準の CheckIfAppIsRunning の代わり。
+; 標準の確認は、Orbit 以外 (ウイルス対策のソフトなど) が exe を開いているだけでも
+; 「終わらせる権限がない」として Abort する。実際に McAfee が開いたままにしていて v0.3.0 が入らなかった。
+; ここでは Orbit を終わらせたうえで、
+;   1. 書き込みで開ければそのまま上書きできる
+;   2. 開けなくても名前を変えられれば、新しい exe を元の名前で置ける (古い方は後で消す)
+; のどちらかになるまで 15 秒ほど待ち、だめなら理由を出して終わる。
+!macro ORBIT_FREE_MAIN_BINARY
+  !insertmacro ORBIT_CLOSE_RUNNING
+  ; 前に名前を変えて残した古い exe を片付ける (まだ使われていれば残る)。
+  Delete "$INSTDIR\${MAINBINARYNAME}.old-*.exe"
+  StrCpy $R4 0 ; 1 = 置き換えられる
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $R2 0
+    ${DoWhile} $R2 < 30
+      ClearErrors
+      FileOpen $R1 "$INSTDIR\${MAINBINARYNAME}.exe" a
+      ${IfNot} ${Errors}
+        FileClose $R1
+        StrCpy $R4 1
+        !insertmacro ORBIT_LOG "main binary: writable (try $R2)"
+        ${ExitDo}
+      ${EndIf}
+      System::Call "kernel32::GetTickCount() i .R3"
+      ClearErrors
+      Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.old-$R3.exe"
+      ${IfNot} ${Errors}
+        StrCpy $R4 1
+        !insertmacro ORBIT_LOG "main binary: in use by another process, renamed aside (try $R2)"
+        Delete /REBOOTOK "$INSTDIR\${MAINBINARYNAME}.old-$R3.exe"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R2 $R2 + 1
+      Sleep 500
+    ${Loop}
+  ${Else}
+    StrCpy $R4 1
+  ${EndIf}
+  ClearErrors
+  ${If} $R4 = 0
+    !insertmacro ORBIT_LOG "main binary: still in use, giving up"
+    !insertmacro ORBIT_FAIL "$(orbitFileInUse)"
+  ${EndIf}
 !macroend
 
 ; ---- ショートカット --------------------------------------------------------------------------------
@@ -273,17 +365,28 @@ Var OrbitLegacyDir
       StrCpy $3 100
     ${EndIf}
     System::Call "user32::LoadImageW(p 0, w '$PLUGINSDIR\orbit-logo-$3.bmp', i 0, i 0, i 0, i 0x10) p .r2"
+    ; 画像の大きさ (BITMAP の bmWidth / bmHeight)。部品は画像と同じ大きさで作る。
+    ; 画像より大きい部品にすると、余った所が Windows の既定の色 (明るい灰色) で塗られて帯に見える。
+    System::Call "*(i 0, i 0, i 0, i 0, i 0, p 0) p .r8"
+    System::Call "gdi32::GetObjectW(p r2, i 24, p r8)"
+    System::Call "*$8(i, i .r5, i .r7)"
+    System::Free $8
     ${If} $R1 = 1
-      StrCpy $4 0
-      !insertmacro ORBIT_PX $5 ${ORBIT_WIDTH}
+      !insertmacro ORBIT_PX $4 ${ORBIT_WIDTH}
+      IntOp $4 $4 - $5
+      IntOp $4 $4 / 2
     ${Else}
       !insertmacro ORBIT_PX $4 40
-      !insertmacro ORBIT_PX $5 168
     ${EndIf}
+    ; 高さ 72px (100% のとき) の枠の中で、縦の真ん中に置く。
     !insertmacro ORBIT_PX $6 $R0
-    !insertmacro ORBIT_PX $7 72
-    ; WS_CHILD | WS_VISIBLE | SS_BITMAP | SS_CENTERIMAGE
-    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x5000020E, i r4, i r6, i r5, i r7, p $OrbitInner, p 0, p 0, p 0) p .r0"
+    !insertmacro ORBIT_PX $9 72
+    IntOp $9 $9 - $7
+    IntOp $9 $9 / 2
+    IntOp $6 $6 + $9
+    ; WS_CHILD | WS_VISIBLE | SS_BITMAP
+    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x5000000E, i r4, i r6, i r5, i r7, p $OrbitInner, p 0, p 0, p 0) p .r0"
+    SetCtlColors $0 "" "${ORBIT_BG}"
     SendMessage $0 ${STM_SETIMAGE} 0 $2
   FunctionEnd
 
@@ -301,7 +404,10 @@ Var OrbitLegacyDir
 
     ; 状態の文字 (中央ぞろえ)
     GetDlgItem $0 $OrbitInner 1006
+    ; 文字の種類 (スタイルの下位 5 ビット) を入れ替えて SS_CENTER にする。元は SS_LEFTNOWORDWRAP (0xC) なので、
+    ; 1 を足すだけだと SS_OWNERDRAW (0xD) になり、文字がまったく描かれない。
     System::Call "user32::GetWindowLongW(p r0, i -16) i .r1"
+    IntOp $1 $1 & 0xFFFFFFE0
     IntOp $1 $1 | 0x1
     System::Call "user32::SetWindowLongW(p r0, i -16, i r1)"
     SetCtlColors $0 "${ORBIT_SUBTEXT}" "${ORBIT_BG}"
@@ -359,6 +465,7 @@ Var OrbitLegacyDir
       ${EndIf}
     ${EndIf}
 
+    !insertmacro ORBIT_LOG "legacy: found $OrbitLegacyUninstaller dir=$OrbitLegacyDir"
     !insertmacro ORBIT_STATUS "$(orbitMigrating)"
     ${If} ${FileExists} "$DESKTOP\${ORBIT_LEGACY_NAME}.lnk"
       StrCpy $OrbitLegacyDesktop 1
@@ -415,10 +522,18 @@ Var OrbitLegacyDir
       ${StrCase} $R1 $R0 "L"
       ${StrLoc} $R2 $R1 "msiexec" ">"
       StrCmp $R2 0 0 wix_loop
+      !insertmacro ORBIT_LOG "wix: removing $R0"
       !insertmacro ORBIT_STATUS "$(orbitMigrating)"
-      ExecWait '$R0 /passive /norestart'
-      StrCpy $WixMode 1
+      ClearErrors
+      ExecWait '$R0 /passive /norestart' $R3
       !insertmacro ORBIT_STATUS "$(orbitInstalling)"
+      ; 取り除けなかった (管理者の確認を断った、など) ときは、同じ項目を何度も動かさないようにここでやめる。
+      ${If} ${Errors}
+      ${OrIf} $R3 <> 0
+        DetailPrint "MSI 版を取り除けませんでした (終了コード $R3)"
+        Goto wix_done
+      ${EndIf}
+      StrCpy $WixMode 1
       ; 消したので、一覧の数え方がずれる。最初から数え直す。
       StrCpy $0 0
       Goto wix_loop

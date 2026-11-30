@@ -327,6 +327,7 @@ Function .onInit
 FunctionEnd
 
 Section WebView2
+  !insertmacro ORBIT_LOG "---- install ${VERSION} cmdline=$CMDLINE instdir=$INSTDIR"
   SetDetailsPrint textonly
   ; Check if Webview2 is already installed and skip this section
   ${If} ${RunningX64}
@@ -352,7 +353,7 @@ Section WebView2
           DetailPrint "$(webview2DownloadSuccess)"
         ${Else}
           DetailPrint "$(webview2DownloadError)"
-          Abort "$(webview2AbortError)"
+          !insertmacro ORBIT_FAIL "$(webview2AbortError)"
         ${EndIf}
         StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
         Goto install_webview2
@@ -384,7 +385,7 @@ Section WebView2
           DetailPrint "$(webview2InstallSuccess)"
         ${Else}
           DetailPrint "$(webview2InstallError)"
-          Abort "$(webview2AbortError)"
+          !insertmacro ORBIT_FAIL "$(webview2AbortError)"
         ${EndIf}
       webview2_done:
     ${EndIf}
@@ -418,25 +419,34 @@ Section WebView2
     !endif
   ${EndIf}
   SetDetailsPrint none
+  !insertmacro ORBIT_LOG "webview2: done (version $4)"
 SectionEnd
 
 Section Install
   !insertmacro ORBIT_STATUS "$(orbitInstalling)"
   SetOutPath $INSTDIR
+  !insertmacro ORBIT_LOG "install: start"
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
+  !insertmacro ORBIT_LOG "install: freeing main binary"
+  !insertmacro ORBIT_FREE_MAIN_BINARY
+  !insertmacro ORBIT_LOG "install: main binary free"
 
   ; 旧名 (Orbit Mail) と MSI 版を取り除く (windows/orbit.nsh)
   Call OrbitMigrateLegacy
+  !insertmacro ORBIT_LOG "install: legacy check done"
   Call OrbitRemoveWixInstall
+  !insertmacro ORBIT_LOG "install: wix check done"
   SetOutPath $INSTDIR
 
   ; Copy main executable
+  !insertmacro ORBIT_LOG "install: copying main binary"
   File "${MAINBINARYSRCPATH}"
+  !insertmacro ORBIT_LOG "install: main binary copied"
 
   ; Copy resources
   {{#each resources_dirs}}
@@ -465,6 +475,8 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
+
+  !insertmacro ORBIT_LOG "install: files and registrations done"
 
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -510,13 +522,17 @@ Section Install
   !endif
 
   ; Create shortcuts (アプリごと。windows/orbit.nsh)
+  !insertmacro ORBIT_LOG "install: creating shortcuts"
   Call OrbitCreateShortcuts
+  !insertmacro ORBIT_LOG "install: shortcuts done"
 
   !insertmacro ORBIT_STATUS "$(orbitFinishing)"
 
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
+
+  !insertmacro ORBIT_LOG "install: finished"
 
   ; 終わったら画面を閉じる (.onInstSuccess で起動する)
   SetAutoClose true
@@ -538,6 +554,7 @@ Function .onInstSuccess
 FunctionEnd
 
 Function .onInstFailed
+  !insertmacro ORBIT_LOG "install: FAILED"
   ${IfNot} ${Silent}
     MessageBox MB_ICONSTOP "$(orbitInstallFailed)"
     Call OrbitShowCloseButton
@@ -572,7 +589,8 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
+  !insertmacro ORBIT_FREE_MAIN_BINARY
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

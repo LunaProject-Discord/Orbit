@@ -3,6 +3,8 @@
 # 1. 旧名 (Orbit Mail) の版を入れてから、自動更新と同じ引数 (/P /UPDATE) で新しい版を入れ、置き換わったことを確かめる。
 # 2. アンインストール (/S) で、ショートカットや登録が消えることを確かめる。
 # 3. 何も入っていない状態から、画面を出して入れる (ユーザーがダブルクリックしたとき)。画面を撮っておく。
+# 3b. Orbit が動いているところへ入れ直す (画面あり、自動更新の引数)。確認で止まらずに入ること。
+# 3c. ほかのプロセスが本体の exe を開いたままでも、止まらないこと。
 # 4. アンインストールの確認の画面を撮る。
 param(
   [Parameter(Mandatory = $true)][string]$Setup,
@@ -36,7 +38,13 @@ function Run([string]$file, [string[]]$arguments) {
   } else {
     Start-Process -FilePath $file -PassThru
   }
-  if (-not $process.WaitForExit(180000)) { throw "$file が終わりません" }
+  if (-not $process.WaitForExit(180000)) {
+    # 止まった原因が分かるように、出ている窓の題名を書き出してから終わらせる。
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -ne "" } |
+      ForEach-Object { Write-Host "  窓: $($_.Name) 「$($_.MainWindowTitle)」" }
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    throw "$file が終わりません"
+  }
   return $process.ExitCode
 }
 
@@ -135,7 +143,53 @@ Check-Installed "新規"
 Check (Test-Path (Join-Path $desktop "Orbit Mail.lnk")) "新規: デスクトップに Orbit Mail がある"
 $recording.WaitForExit() | Out-Null
 
-# 3. アンインストールの確認の画面
+# 3. Orbit が動いている (閉じてもトレイに残る) ところへ入れ直す。確認を出さずに終わらせて、止まらずに入ること。
+function Reinstall-Over-Running([string]$label, [string[]]$arguments, [string]$prefix) {
+  Write-Host "== 動いている Orbit の上から入れる ($label)"
+  Start-Process -FilePath (Join-Path $installDir "orbit-desktop.exe") -ArgumentList @("--app=mail") | Out-Null
+  Start-Sleep -Seconds 6
+  Check ($null -ne (Get-Process -Name "orbit-desktop" -ErrorAction SilentlyContinue)) "${label}: 入れる前に Orbit が動いている"
+  $recording = Start-Recording $prefix 20
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  $code = Run $Setup $arguments
+  $seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+  Write-Host "  かかった時間: $seconds 秒"
+  Check ($code -eq 0) "${label}: インストーラーが成功した"
+  Check ($seconds -lt 60) "${label}: 60 秒以内に終わった ($seconds 秒)"
+  Start-Sleep -Seconds 3
+  Stop-Orbit
+  Check-Installed $label
+  $recording.WaitForExit() | Out-Null
+}
+Reinstall-Over-Running "入れ直し (画面あり)" @() "reinstall"
+Reinstall-Over-Running "入れ直し (自動更新の引数)" @("/P", "/UPDATE") "reupdate"
+
+# 3c. Orbit 以外 (ウイルス対策のソフトなど) が本体の exe を開いたままのとき。
+#     名前を変えられる開き方なら古い exe をよけて入る。変えられない開き方なら、止まらずに失敗として終わる。
+Write-Host "== ほかのプロセスが exe を開いたままの上から入れる"
+$mainExe = Join-Path $installDir "orbit-desktop.exe"
+$held = [System.IO.File]::Open($mainExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]"Read, Delete"))
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$code = Run $Setup @("/P", "/UPDATE")
+$seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+$held.Dispose()
+Check ($code -eq 0) "開いたまま (名前は変えられる): インストーラーが成功した"
+Check ($seconds -lt 60) "開いたまま (名前は変えられる): 60 秒以内に終わった ($seconds 秒)"
+Stop-Orbit
+Check-Installed "開いたまま (名前は変えられる)"
+
+$held = [System.IO.File]::Open($mainExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$code = Run $Setup @("/S")
+$seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+$held.Dispose()
+Check ($code -ne 0) "開いたまま (名前も変えられない): 失敗として終わった (終了コード $code)"
+Check ($seconds -lt 60) "開いたまま (名前も変えられない): 60 秒以内に終わった ($seconds 秒)"
+Check (Test-Path $mainExe) "開いたまま (名前も変えられない): 元の exe が残っている"
+Check (@(Get-ChildItem (Join-Path $installDir "orbit-desktop.old-*.exe") -ErrorAction SilentlyContinue).Count -eq 0) "開いたまま: よけた古い exe が次のインストールで片付いた"
+Stop-Orbit
+
+# 4. アンインストールの確認の画面
 Write-Host "== アンインストールの確認の画面"
 $recording = Start-Recording "uninstall" 8
 Start-Process -FilePath (Join-Path $installDir "uninstall.exe") | Out-Null
@@ -144,6 +198,67 @@ Stop-Orbit
 Run (Join-Path $installDir "uninstall.exe") @("/S") | Out-Null
 Wait-Uninstaller
 Check-Removed "後片付け"
+
+# ---- 画面とログの書き出し --------------------------------------------------------------------------------
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class OrbitWindows {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static List<string> List() {
+    var list = new List<string>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var t = new StringBuilder(256); var c = new StringBuilder(256); uint pid;
+      GetWindowText(h, t, 256); GetClassName(h, c, 256); GetWindowThreadProcessId(h, out pid);
+      list.Add(pid + " [" + c + "] " + t);
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+}
+"@
+
+# 撮った画面のうち、インストーラーの画面が写っているものの真ん中と最後を、ログに書き出す (小さな JPEG を base64 で)。
+function Show-Screen([string]$prefix) {
+  $hits = @()
+  foreach ($file in (Get-ChildItem (Join-Path $Out "$prefix-*.png") -ErrorAction SilentlyContinue | Sort-Object Name)) {
+    $bitmap = [System.Drawing.Bitmap]::FromFile($file.FullName)
+    $pixel = $bitmap.GetPixel([int]($bitmap.Width / 2) - 150, [int]($bitmap.Height / 2) - 120)
+    $bitmap.Dispose()
+    if ($pixel.R -ge 14 -and $pixel.R -le 26 -and $pixel.G -ge 16 -and $pixel.G -le 28 -and $pixel.B -ge 36 -and $pixel.B -le 48) { $hits += $file }
+  }
+  Write-Host "  ${prefix}: インストーラーの画面が写っている画像は $($hits.Count) 枚"
+  if ($hits.Count -eq 0) { return }
+  $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }
+  $quality = New-Object System.Drawing.Imaging.EncoderParameters 1
+  $quality.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]55)
+  foreach ($index in @([int]($hits.Count / 2), ($hits.Count - 1)) | Select-Object -Unique) {
+    $bitmap = [System.Drawing.Bitmap]::FromFile($hits[$index].FullName)
+    $rect = New-Object System.Drawing.Rectangle ([int]($bitmap.Width / 2) - 240), ([int]($bitmap.Height / 2) - 170), 480, 340
+    $crop = $bitmap.Clone($rect, $bitmap.PixelFormat)
+    $stream = New-Object System.IO.MemoryStream
+    $crop.Save($stream, $codec, $quality)
+    Write-Host "SCREEN:${prefix}:${index}:$([Convert]::ToBase64String($stream.ToArray()))"
+    $crop.Dispose(); $bitmap.Dispose(); $stream.Dispose()
+  }
+}
+foreach ($prefix in @("install", "reinstall", "reupdate", "uninstall")) { Show-Screen $prefix }
+
+# インストーラーが残した進み具合のログ (%TEMP%\orbit-installer.log)。
+$installerLog = Join-Path $env:TEMP "orbit-installer.log"
+Check (Test-Path $installerLog) "ログ: orbit-installer.log が作られた"
+if (Test-Path $installerLog) {
+  $lines = @(Get-Content $installerLog)
+  Check (@($lines | Where-Object { $_ -like "*install: finished*" }).Count -ge 3) "ログ: 入れ終わりの行が 3 回分以上ある"
+  Write-Host "  orbit-installer.log の最後の 20 行:"
+  $lines | Select-Object -Last 20 | ForEach-Object { Write-Host "    $_" }
+}
 
 if ($failures.Count -gt 0) {
   Write-Host "確かめられなかったこと:"
