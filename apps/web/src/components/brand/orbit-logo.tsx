@@ -244,9 +244,11 @@ export function OrbitLogo({
     >
       <OrbitMark product={product} className="size-auto h-full" />
       <svg
-        viewBox={`0 -80 ${width} 84`}
+        // 文字の上端は -78、丸い字の下端は +5.2 (行き過ぎ) まで出るので、上下に余裕を持たせる。
+        // 高さ 96 の 71% は、従来の高さ 84 の 62% と同じ文字の大きさ。overflow-visible は端の丸めでも切れないように。
+        viewBox={`0 -86 ${width} 96`}
         aria-hidden="true"
-        className="h-[62%] w-auto shrink-0 fill-current"
+        className="h-[71%] w-auto shrink-0 overflow-visible fill-current"
       >
         <path d={WORDMARK_ORBIT.d} />
         {name && (
@@ -305,7 +307,10 @@ export function OrbitStackedLogo({
       role="img"
       aria-label={NAMES[product]}
       viewBox={`0 0 ${width} 1000`}
-      className={cn("h-6 w-auto shrink-0 fill-current", className)}
+      className={cn(
+        "h-6 w-auto shrink-0 overflow-visible fill-current",
+        className,
+      )}
     >
       <defs>
         <linearGradient id={ink} x1="0" y1="0" x2="1" y2="1">
