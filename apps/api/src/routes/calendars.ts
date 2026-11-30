@@ -3,6 +3,8 @@ import { zValidator } from "@hono/zod-validator";
 import {
   ATTENDEE_EDITABLE_FIELDS,
   CALENDAR_WRITEBACK_SOURCES,
+  type CalendarSyncNotification,
+  CHANNEL_CALENDAR_SYNC,
   calendarIsQuiet,
   calendarNotifies,
   calendarNotifyDefault,
@@ -36,6 +38,10 @@ import {
 } from "@orbit/core";
 import {
   accounts,
+  CALENDAR_COLOR_CUSTOM,
+  CALENDAR_PENDING_PROPS,
+  CALENDAR_REMOTE_PROPS,
+  type CalendarPropValues,
   calendars,
   changes,
   type Database,
@@ -46,6 +52,7 @@ import {
   eventReminders,
   eventSearch,
   events,
+  pendingCalendarProps,
   replaceCalendarEvents,
 } from "@orbit/db";
 import {
@@ -492,7 +499,9 @@ function searchOrder(sort: "date" | "title", order: "asc" | "desc") {
  * 利用者が Orbit で色を選んだ印 (providerState の項目)。同期は providerState を重ねて
  * 書くので、印は同期で消えない。
  */
-const COLOR_CUSTOM_KEY = "colorCustom";
+const COLOR_CUSTOM_KEY = CALENDAR_COLOR_CUSTOM;
+/** 名前・説明・色を同期先へ書き戻すカレンダーの種類。 */
+const SYNCED_PROP_SOURCES = new Set(["google", "microsoft", "caldav"]);
 
 /** providerState の真偽値の項目。 */
 function stateFlag(row: CalendarRow, key: string): boolean {
@@ -1405,16 +1414,28 @@ export function calendarRoutes({
       const body = c.req.valid("json");
       const userId = c.var.user.id;
       const updated = await db.transaction(async (tx) => {
-        const row = await ownCalendar(tx, userId, id);
-        if (!row) return "not_found" as const;
-        // 名前・説明・タイムゾーンは Orbit 内のカレンダーだけ変えられる (ほかは同期で上書きされる)。
-        // 購読の名前は Orbit が持つだけなので変えられる。
+        const found = await ownCalendar(tx, userId, id);
+        if (!found) return "not_found" as const;
+        // 同期するカレンダーの名前・説明・色は同期先へ書き戻す (worker の writeCalendarProps)。
+        // worker と同じ鍵で待ってから読み直す (書き戻し待ちを取りこぼさないため)。
+        const synced = SYNCED_PROP_SOURCES.has(found.source);
+        const touchesProps =
+          body.name !== undefined ||
+          body.description !== undefined ||
+          body.color !== undefined;
+        let row = found;
+        if (synced && touchesProps && found.accountId) {
+          await lockCalendarAccount(tx, found.accountId);
+          row = (await ownCalendar(tx, userId, id)) ?? found;
+        }
+        // 名前・説明は Orbit 内と同期するカレンダーで変えられる (購読は名前だけ。Orbit が持つだけ)。
+        // タイムゾーンは Orbit 内のカレンダーだけ (ほかは同期で上書きされる)。
         const local = row.source === "local";
-        const renamable = local || row.source === "ics";
+        const renamable = local || synced || row.source === "ics";
         if (
           (!renamable && body.name !== undefined) ||
-          (!local &&
-            (body.description !== undefined || body.timeZone !== undefined))
+          (!local && !synced && body.description !== undefined) ||
+          (!local && body.timeZone !== undefined)
         ) {
           return "read_only" as const;
         }
@@ -1444,20 +1465,59 @@ export function calendarRoutes({
           }
         }
         if (Object.keys(body).length === 0) return row;
+        const state: Record<string, unknown> = {
+          ...(typeof row.providerState === "object" &&
+          row.providerState !== null
+            ? row.providerState
+            : {}),
+        };
+        const set: Partial<typeof calendars.$inferInsert> = { ...body };
         // 色を選んだら印を付け、null (色を選ばない) に戻したら外す。
+        if (body.color !== undefined) {
+          state[CALENDAR_COLOR_CUSTOM] = body.color !== null;
+        }
+        if (synced && touchesProps) {
+          const pending: CalendarPropValues = {
+            ...(pendingCalendarProps(state) ?? {}),
+          };
+          if (body.name !== undefined) pending.name = body.name;
+          if (body.description !== undefined) {
+            pending.description = body.description;
+          }
+          if (body.color !== undefined) {
+            if (body.color === null) {
+              // 色を選ばないに戻したら、同期先の色に戻す (同期先へは書かない)。
+              const remote = state[CALENDAR_REMOTE_PROPS] as
+                | CalendarPropValues
+                | undefined;
+              set.color = remote?.color ?? null;
+              delete pending.color;
+            } else {
+              pending.color = body.color;
+            }
+          }
+          if (Object.keys(pending).length > 0) {
+            state[CALENDAR_PENDING_PROPS] = pending;
+          } else {
+            delete state[CALENDAR_PENDING_PROPS];
+          }
+        }
         const providerState =
-          body.color === undefined
+          body.color === undefined && !(synced && touchesProps)
             ? undefined
-            : {
-                ...(typeof row.providerState === "object" &&
-                row.providerState !== null
-                  ? row.providerState
-                  : {}),
-                [COLOR_CUSTOM_KEY]: body.color !== null,
-              };
+            : state;
+        if (synced && touchesProps && row.accountId) {
+          const notification: CalendarSyncNotification = {
+            accountId: row.accountId,
+            reason: "outbox",
+          };
+          await tx.execute(
+            sql`select pg_notify(${CHANNEL_CALENDAR_SYNC}, ${JSON.stringify(notification)})`,
+          );
+        }
         const [next] = await tx
           .update(calendars)
-          .set(providerState === undefined ? body : { ...body, providerState })
+          .set(providerState === undefined ? set : { ...set, providerState })
           .where(eq(calendars.id, id))
           .returning();
         await recordChanges(tx, userId, "calendar", [id]);

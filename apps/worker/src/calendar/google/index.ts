@@ -5,6 +5,9 @@ import {
   normalizeRecurrenceId,
 } from "@orbit/core";
 import type {
+  CalendarPropName,
+  CalendarPropsResult,
+  CalendarPropsWrite,
   CalendarProvider,
   CalendarProviderDeps,
   CalendarRow,
@@ -25,6 +28,7 @@ import {
   BIRTHDAYS_REMOTE_ID,
   birthdaysCalendar,
   calendarFromGoogle,
+  colorOf,
   createToGoogle,
   eventFromGoogle,
   type GoogleCalendarListEntry,
@@ -275,6 +279,101 @@ function birthdaysRejected(): WriteResult {
   };
 }
 
+/** 地の色に重ねる文字の色 (Google の foregroundColor)。明るい色には黒、ほかは白。 */
+function foregroundOf(color: string): string {
+  const value = Number.parseInt(color.slice(1), 16);
+  const channel = (shift: number) => {
+    const c = ((value >> shift) & 0xff) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+  return luminance > 0.45 ? "#000000" : "#ffffff";
+}
+
+/**
+ * カレンダーの属性を書き換える。
+ * - 色: calendarList (利用者ごとの設定) の backgroundColor。誰のカレンダーでも書ける。
+ *   null (色を選ばない) は Google では戻せないので書かない (Orbit だけ)。
+ * - 名前: 持ち主なら calendars の summary、ほかは calendarList の summaryOverride。
+ * - 説明: 持ち主だけ calendars の description。ほかは書けない (Orbit だけ)。
+ * 誕生日のカレンダー (Orbit が作る仮のもの) はどれも書けない。
+ */
+async function updateGoogleCalendar(
+  ctx: ProviderContext,
+  calendar: CalendarRow,
+  props: CalendarPropsWrite,
+): Promise<CalendarPropsResult> {
+  const asked = Object.keys(props) as CalendarPropName[];
+  if (calendar.remoteId === BIRTHDAYS_REMOTE_ID || !calendar.remoteId) {
+    return { written: {}, skipped: asked };
+  }
+  const calendarId = googleTarget(calendar).calendarId;
+  const state = (calendar.providerState ?? {}) as { accessRole?: string };
+  const owner = state.accessRole === "owner";
+  const written: CalendarPropsWrite = {};
+  const skipped: CalendarPropName[] = [];
+
+  const list: Record<string, unknown> = {};
+  if (props.color !== undefined) {
+    if (props.color === null) skipped.push("color");
+    else {
+      list.backgroundColor = props.color;
+      list.foregroundColor = foregroundOf(props.color);
+    }
+  }
+  if (props.name !== undefined && !owner) list.summaryOverride = props.name;
+  if (Object.keys(list).length > 0) {
+    const response = await googleRequest<GoogleCalendarListEntry>(
+      ctx,
+      `/users/me/calendarList/${segment(calendarId)}`,
+      { method: "PATCH", query: { colorRgbFormat: true }, body: list },
+    );
+    if (response.ok) {
+      if (list.backgroundColor !== undefined) {
+        written.color = colorOf(response.body.backgroundColor) ?? props.color;
+      }
+      if (list.summaryOverride !== undefined) {
+        written.name =
+          response.body.summaryOverride ||
+          response.body.summary ||
+          (props.name as string);
+      }
+    } else {
+      if (list.backgroundColor !== undefined) skipped.push("color");
+      if (list.summaryOverride !== undefined) skipped.push("name");
+    }
+  }
+
+  const own: Record<string, unknown> = {};
+  if (props.name !== undefined && owner) own.summary = props.name;
+  if (props.description !== undefined) {
+    if (owner) own.description = props.description ?? "";
+    else skipped.push("description");
+  }
+  if (Object.keys(own).length > 0) {
+    const response = await googleRequest<{
+      summary?: string;
+      description?: string;
+    }>(ctx, `/calendars/${segment(calendarId)}`, {
+      method: "PATCH",
+      body: own,
+    });
+    if (response.ok) {
+      if (own.summary !== undefined) {
+        written.name = response.body.summary ?? (props.name as string);
+      }
+      if (own.description !== undefined) {
+        written.description = response.body.description || null;
+      }
+    } else {
+      if (own.summary !== undefined) skipped.push("name");
+      if (own.description !== undefined) skipped.push("description");
+    }
+  }
+  return { written, skipped };
+}
+
 export function createGoogleProvider(
   deps: CalendarProviderDeps = {},
 ): CalendarProvider {
@@ -308,6 +407,8 @@ export function createGoogleProvider(
       if (primary) result.push(birthdaysCalendar(primary));
       return result;
     },
+
+    updateCalendar: updateGoogleCalendar,
 
     async syncEvents(ctx, calendar, cursor) {
       const target = googleTarget(calendar);

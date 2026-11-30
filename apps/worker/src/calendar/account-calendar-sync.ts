@@ -17,6 +17,7 @@ import {
 } from "@orbit/db";
 import { and, eq } from "drizzle-orm";
 import { recordChanges } from "../changes.js";
+import { writeCalendarProps } from "./calendar-props.js";
 import { ingestEventDelta, lockCalendarAccount } from "./ingest.js";
 import { processEventOutbox } from "./outbox.js";
 import {
@@ -315,6 +316,18 @@ export class AccountCalendarSync {
     }
     // 一時的な失敗で待っている書き戻しがあれば、その時刻に起きる。
     const outboxRetryAt = outboxResult.retryAt?.getTime() ?? null;
+
+    // カレンダーの名前・説明・色の書き戻し (一覧の取り込みより先に)。
+    const propsResult = await writeCalendarProps({
+      db: this.db,
+      account: this.account,
+      provider: this.provider,
+      ctx,
+      log,
+    });
+    if (propsResult.done > 0) {
+      this.log(`カレンダーの設定を ${propsResult.done} 件書き戻しました`);
+    }
 
     // 2. カレンダーの一覧。
     const now = Date.now();

@@ -181,6 +181,25 @@ export type WriteResult =
 // CalendarTransientError を投げる。認証の失敗は CalendarAuthError を投げる。
 // 書き戻しは、最初の一時的な失敗から 6 時間たつまでやり直す (回数では打ち切らない)。
 
+/** カレンダー自体の属性のうち、Orbit で変えて同期先へ書き戻すもの。省いた項目は書かない。 */
+export type CalendarPropsWrite = {
+  name?: string;
+  description?: string | null;
+  color?: string | null;
+};
+export type CalendarPropName = keyof CalendarPropsWrite;
+
+/** updateCalendar の結果。 */
+export type CalendarPropsResult = {
+  /**
+   * 書いたあとの同期先の値 (書けた項目だけ)。次に一覧を取ったときに比べる元にする
+   * (同期先が近い色に丸めたときなど、頼んだ値と違うことがある)。
+   */
+  written: CalendarPropsWrite;
+  /** 同期先が受け付けない項目 (権限が無い、その属性が無いなど)。Orbit だけの値として残す。 */
+  skipped: CalendarPropName[];
+};
+
 export interface CalendarProvider {
   readonly source: ProviderSource;
   /** 変更通知が無いときの確認間隔の既定 (秒)。google / microsoft は 900 など、caldav は 300。 */
@@ -251,6 +270,16 @@ export interface CalendarProvider {
       comment: string | null;
     },
   ): Promise<WriteResult>;
+  /**
+   * カレンダー自体の属性 (名前・説明・色) を書き換える。一時的な失敗は例外を投げる
+   * (土台は次の周回でやり直す)。受け付けない項目は skipped に入れる。
+   * 無いプロバイダでは、すべての項目を Orbit だけの値として扱う。
+   */
+  updateCalendar?(
+    ctx: ProviderContext,
+    calendar: CalendarRow,
+    props: CalendarPropsWrite,
+  ): Promise<CalendarPropsResult>;
   /** 変更通知の作成と更新。状態は ctx.saveCalendarState で保存する。 */
   maintainPush?(
     ctx: ProviderContext,

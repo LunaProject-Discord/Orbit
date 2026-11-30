@@ -18,6 +18,10 @@ import {
 } from "@/components/calendar/add-calendar-dialog";
 import { AgendaList } from "@/components/calendar/agenda-list";
 import { AgendaScroller } from "@/components/calendar/agenda-scroller";
+import {
+  type CalendarAppearance,
+  CalendarAppearanceDialog,
+} from "@/components/calendar/calendar-appearance-dialog";
 import { CalendarContextMenu } from "@/components/calendar/calendar-context-menu";
 import { CalendarSidebar } from "@/components/calendar/calendar-sidebar";
 import { calendarColor } from "@/components/calendar/colors";
@@ -272,6 +276,9 @@ export function CalendarApp({ user }: { user: User }) {
   const [addError, setAddError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Calendar | null>(null);
   /** 「招待メールの送信元」を開いているカレンダー。 */
+  const [appearanceCalendar, setAppearanceCalendar] = useState<Calendar | null>(
+    null,
+  );
   const [senderCalendar, setSenderCalendar] = useState<Calendar | null>(null);
   const [senderBusy, setSenderBusy] = useState(false);
   const [senderError, setSenderError] = useState<string | null>(null);
@@ -1150,6 +1157,22 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
 
+  const openAppearance = (calendar: Calendar) => {
+    setSidebarOpen(false);
+    setAppearanceCalendar(calendar);
+  };
+  const saveAppearance = (calendar: Calendar, changes: CalendarAppearance) => {
+    if (Object.keys(changes).length === 0) return;
+    try {
+      // まとめた「誕生日」「祝日」は、中身のカレンダーをすべて同じ色にする。
+      for (const member of mergedMembers(calendar)) {
+        client?.updateCalendar(member.id, changes);
+      }
+    } catch {
+      showNotice("見た目を保存できませんでした。");
+    }
+  };
+
   const openSenderSetting = (calendar: Calendar) => {
     setSidebarOpen(false);
     setSenderError(null);
@@ -1566,6 +1589,7 @@ export function CalendarApp({ user }: { user: User }) {
       onRefreshCalendar={(calendar) => void refreshSubscription(calendar)}
       onRemoveCalendar={(calendar) => setRemoving(calendar)}
       onChooseSender={openSenderSetting}
+      onEditAppearance={openAppearance}
       onOpenSettings={() => {
         setSidebarOpen(false);
         openSettings();
@@ -1948,6 +1972,13 @@ export function CalendarApp({ user }: { user: User }) {
         busy={conflictBusy}
         onAction={(item, action) => void resolveConflict(item, action)}
         onClose={() => setConflictsOpen(false)}
+      />
+      <CalendarAppearanceDialog
+        calendar={appearanceCalendar}
+        color={appearanceCalendar ? colorOf(appearanceCalendar) : "#737373"}
+        accountDefault={appearanceCalendar?.accountDefault === true}
+        onSave={saveAppearance}
+        onClose={() => setAppearanceCalendar(null)}
       />
       <ImipSenderDialog
         calendar={senderCalendar}

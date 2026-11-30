@@ -393,9 +393,12 @@ export function overlay(
     if (op.kind === "calendar_update") {
       const existing = calendars.get(op.calendarId);
       if (existing) {
+        const body = op.body as CalendarChanges;
         calendars.set(op.calendarId, {
           ...existing,
-          ...(op.body as CalendarChanges),
+          ...body,
+          // 色を選んだら (null は選ばない) 印も合わせる (アカウントの色で出すかの判断に使う)。
+          ...("color" in body ? { colorCustom: body.color !== null } : {}),
         });
       }
       continue;

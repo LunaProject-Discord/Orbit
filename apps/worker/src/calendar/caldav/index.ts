@@ -17,6 +17,8 @@ import {
 import {
   type AccountRow,
   CalendarAuthError,
+  type CalendarPropName,
+  type CalendarPropsWrite,
   type CalendarProvider,
   type CalendarProviderDeps,
   type CalendarRow,
@@ -444,6 +446,32 @@ export function createCaldavProvider(
   return {
     source: "caldav",
     defaultPollSeconds: deps.defaultPollSeconds ?? 300,
+
+    updateCalendar(ctx, calendar, props) {
+      return guarded(async () => {
+        const client = clientOf(ctx);
+        const { rejected } = await client.proppatch(collectionUrlOf(calendar), {
+          ...(props.name !== undefined ? { displayName: props.name } : {}),
+          ...(props.description !== undefined
+            ? { description: props.description }
+            : {}),
+          ...(props.color !== undefined ? { color: props.color } : {}),
+        });
+        const names: [CalendarPropName, string][] = [
+          ["name", "displayname"],
+          ["description", "calendar-description"],
+          ["color", "calendar-color"],
+        ];
+        const written: CalendarPropsWrite = {};
+        const skipped: CalendarPropName[] = [];
+        for (const [field, dav] of names) {
+          if (props[field] === undefined) continue;
+          if (rejected.has(dav)) skipped.push(field);
+          else Object.assign(written, { [field]: props[field] });
+        }
+        return { written, skipped };
+      });
+    },
 
     listCalendars(ctx) {
       return guarded(async () => {

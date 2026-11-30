@@ -230,6 +230,8 @@ type DavResponse = {
   props: XmlElement | null;
   /** 200 以外の propstat に入っていたプロパティ (local 名)。 */
   missing: Set<string>;
+  /** missing のうち 424 (ほかの項目が失敗したので書かなかった) のもの。PROPPATCH で使う。 */
+  failedDependency: Set<string>;
 };
 
 function statusCode(element: XmlElement | undefined): number | null {
@@ -257,13 +259,17 @@ function parseMultistatus(xml: string): {
       text: "",
     };
     const missing = new Set<string>();
+    const failedDependency = new Set<string>();
     for (const propstat of childrenOf(response, DAV, "propstat")) {
       const code = statusCode(child(propstat, DAV, "status"));
       const prop = child(propstat, DAV, "prop");
       if (code !== null && code >= 200 && code < 300) {
         props.children.push(...(prop?.children ?? []));
       } else {
-        for (const entry of prop?.children ?? []) missing.add(entry.local);
+        for (const entry of prop?.children ?? []) {
+          missing.add(entry.local);
+          if (code === 424) failedDependency.add(entry.local);
+        }
       }
     }
     for (const href of childrenOf(response, DAV, "href")) {
@@ -274,6 +280,7 @@ function parseMultistatus(xml: string): {
         status,
         props: props.children.length > 0 ? props : null,
         missing,
+        failedDependency,
       });
     }
   }
@@ -1184,6 +1191,90 @@ ${hrefs.map((href) => `  <d:href>${escapeXml(href)}</d:href>`).join("\n")}
       followRedirects: false,
     });
     return this.writeResult(response, "予定の書き込み");
+  }
+
+  /**
+   * コレクションの属性を書き換える (PROPPATCH、RFC 4918 の 9.2)。名前 (displayname)、
+   * 説明 (calendar-description)、色 (Apple の calendar-color) を扱う。null は属性を消す。
+   * 返すのは、断られた属性 (local 名)。5xx と 429 は CaldavHttpError を投げる。
+   * 207 以外の 4xx (権限が無いなど) は、頼んだ属性をすべて断られたものとする。
+   */
+  async proppatch(
+    url: string,
+    props: {
+      displayName?: string;
+      description?: string | null;
+      color?: string | null;
+    },
+  ): Promise<{ rejected: Set<string> }> {
+    const set: string[] = [];
+    const remove: string[] = [];
+    const add = (tag: string, value: string | null | undefined) => {
+      if (value === undefined) return;
+      if (value === null) remove.push(`<${tag}/>`);
+      else set.push(`<${tag}>${escapeXml(value)}</${tag}>`);
+    };
+    add("d:displayname", props.displayName);
+    add("c:calendar-description", props.description);
+    // Apple の形 (#RRGGBBAA) で書く。読むときは #RRGGBB も受け付けている。
+    add(
+      "ic:calendar-color",
+      props.color === undefined || props.color === null
+        ? props.color
+        : `${props.color.toUpperCase()}FF`,
+    );
+    const asked = [
+      ...(props.displayName !== undefined ? ["displayname"] : []),
+      ...(props.description !== undefined ? ["calendar-description"] : []),
+      ...(props.color !== undefined ? ["calendar-color"] : []),
+    ];
+    if (asked.length === 0) return { rejected: new Set() };
+    const body = `<?xml version="1.0" encoding="utf-8"?>
+<d:propertyupdate xmlns:d="DAV:" xmlns:c="${CALDAV}" xmlns:ic="${APPLE_ICAL}">
+${set.length > 0 ? `  <d:set><d:prop>${set.join("")}</d:prop></d:set>\n` : ""}${remove.length > 0 ? `  <d:remove><d:prop>${remove.join("")}</d:prop></d:remove>\n` : ""}</d:propertyupdate>`;
+    const response = await this.request("PROPPATCH", url, {
+      headers: {
+        "content-type": 'application/xml; charset="utf-8"',
+        accept: "application/xml, text/xml",
+      },
+      body,
+      followRedirects: false,
+    });
+    if (response.status === 429 || response.status >= 500) {
+      this.fail(response, "カレンダーの属性の書き換え");
+    }
+    if (response.status === 207) {
+      const { responses } = parseMultistatus(response.body);
+      // PROPPATCH は全部か無しか。受け付けない項目があると残りは 424 で書かれないので、
+      // 受け付けない項目を外してもう一度書く。
+      const rejected = new Set<string>();
+      const dependent = new Set<string>();
+      for (const entry of responses) {
+        for (const name of entry.missing) {
+          if (entry.failedDependency.has(name)) dependent.add(name);
+          else rejected.add(name);
+        }
+      }
+      if (rejected.size > 0 && dependent.size > 0) {
+        const retry = await this.proppatch(url, {
+          ...(dependent.has("displayname")
+            ? { displayName: props.displayName }
+            : {}),
+          ...(dependent.has("calendar-description")
+            ? { description: props.description }
+            : {}),
+          ...(dependent.has("calendar-color") ? { color: props.color } : {}),
+        });
+        for (const name of retry.rejected) rejected.add(name);
+        return { rejected };
+      }
+      for (const name of dependent) rejected.add(name);
+      return { rejected };
+    }
+    if (response.status >= 200 && response.status < 300) {
+      return { rejected: new Set() };
+    }
+    return { rejected: new Set(asked) };
   }
 
   /** リソースを消す。etag があれば If-Match を付ける。 */
