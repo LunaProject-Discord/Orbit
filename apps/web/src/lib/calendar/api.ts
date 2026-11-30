@@ -7,6 +7,10 @@ import type {
   CalendarScheduling,
   InviteDelivery,
 } from "@orbit/core/event-invite";
+import {
+  type HolidaySettings,
+  readHolidaySettings,
+} from "@orbit/core/holiday-regions";
 import { ApiError, apiFetch } from "@/lib/api";
 
 /**
@@ -637,6 +641,32 @@ export async function getCalendarNotificationSettings(
     ),
     timeZone: typeof body.timeZone === "string" ? body.timeZone : null,
   };
+}
+
+/**
+ * 祝日のカレンダーの設定 (GET /v1/settings の calendarHolidays)。古いサーバーには無く、
+ * そのときは null。
+ */
+export async function getHolidaySettings(
+  signal?: AbortSignal,
+): Promise<HolidaySettings | null> {
+  const response = await apiFetch("/v1/settings", { signal });
+  const body = (await response.json()) as { calendarHolidays?: unknown };
+  if (!("calendarHolidays" in body)) return null;
+  return readHolidaySettings(body.calendarHolidays);
+}
+
+/**
+ * 祝日のカレンダーの設定を保存する (PUT /v1/settings/calendar-holidays)。サーバーは、足した
+ * 国や地域の祝日を取得してから返す (長くかかるときは途中で返す)。
+ */
+export async function saveHolidaySettings(
+  settings: HolidaySettings,
+): Promise<void> {
+  await apiFetch("/v1/settings/calendar-holidays", {
+    method: "PUT",
+    body: settings,
+  });
 }
 
 /**

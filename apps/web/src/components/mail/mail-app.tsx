@@ -173,7 +173,7 @@ import {
 } from "@/lib/desktop/browser-keys";
 import { type DraftSaveResult, DraftSaver } from "@/lib/draft-saver";
 import { type ServerEvent, subscribeEvents } from "@/lib/events";
-import { formatFullDate } from "@/lib/format";
+import { formatScheduledDate } from "@/lib/format";
 import { keepRows } from "@/lib/kept-rows";
 import { DEFAULT_SORT, isDefaultSort, sortComparator } from "@/lib/list-sort";
 import {
@@ -2523,7 +2523,7 @@ const MailView = memo(function MailView({
       .then(() => {
         setNotice({
           message: scheduledAt
-            ? `${formatFullDate(scheduledAt, currentDateStyle())} に送信するよう変更しました。`
+            ? `${formatScheduledDate(scheduledAt, new Date(), currentDateStyle())} に送信するよう変更しました。`
             : "送信を始めました。",
           tone: "info",
         });
@@ -4464,7 +4464,7 @@ const MailView = memo(function MailView({
         onSent={(scheduledAt) => {
           if (scheduledAt) {
             setNotice({
-              message: `${formatFullDate(scheduledAt, currentDateStyle())} に送信するよう予約しました。送信待ちから変更・取り消しができます。`,
+              message: `${formatScheduledDate(scheduledAt, new Date(), currentDateStyle())} に送信するよう予約しました。送信待ちから変更・取り消しができます。`,
               tone: "info",
             });
           }

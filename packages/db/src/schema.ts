@@ -1203,7 +1203,7 @@ export type SwipeSettings = { left: SwipeAction; right: SwipeAction };
 
 /**
  * 日付と時刻の形式 (Windows の「地域」の設定と同じ書き方の書式)。
- * listDate は一覧の日付 (auto は今日なら時刻だけ、datetime は常に日付と時刻)。
+ * listDate は一覧の、一昨日より前の日付 (auto は日付だけ、datetime は日付と時刻)。
  */
 export type DateFormatSettings = {
   listDate: "auto" | "datetime";
@@ -1245,8 +1245,19 @@ export const userSettings = pgTable("user_settings", {
   timeZone: text(),
   /** 予定の通知の設定。null は標準の値 (@orbit/core の readCalendarNotificationSettings で読む)。 */
   calendarNotifications: jsonb().$type<StoredCalendarNotificationSettings>(),
+  /**
+   * 祝日のカレンダーの国や地域と祝日名の言語。null は標準の値 (日本、日本語。
+   * @orbit/core の readHolidaySettings で読む)。
+   */
+  calendarHolidays: jsonb().$type<StoredHolidaySettings>(),
   updatedAt: updatedAt(),
 });
+
+/** user_settings.calendar_holidays (@orbit/core の HolidaySettings と同じ形)。 */
+export type StoredHolidaySettings = {
+  regions?: string[];
+  language?: "ja" | "en" | "local";
+};
 
 /** user_settings.calendar_notifications (@orbit/core の CalendarNotificationSettings と同じ形)。 */
 export type StoredCalendarNotificationSettings = {
@@ -1318,7 +1329,8 @@ export const senderIcons = pgTable("sender_icons", {
 
 /**
  * カレンダーの出どころ。google / microsoft / caldav はアカウントのカレンダー、
- * ics は URL の購読、local は Orbit 内だけのカレンダー、holidays は日本の祝日 (アプリが持つ)、
+ * ics は URL の購読、local は Orbit 内だけのカレンダー、holidays は祝日 (国や地域ごとに 1 つ。
+ * remoteId が国や地域の ID、url が取得元の Google の公開 ICS。holiday-calendars.ts)、
  * birthdays は各サービスの誕生日をまとめたもの。
  */
 export const calendarSource = pgEnum("calendar_source", [

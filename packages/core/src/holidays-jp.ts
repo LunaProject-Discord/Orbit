@@ -12,7 +12,7 @@ import { Temporal } from "temporal-polyfill";
  * 官報で前年に決まるので、計算は近似式による)。法律が変われば外れる。
  */
 
-/** 祝日のデータの版。変わったら、各利用者の祝日のカレンダーを作り直す。 */
+/** 祝日のデータの版。変わったら、各利用者の日本の祝日のカレンダーの予定を入れ直す。 */
 export const HOLIDAYS_VERSION = "cao-2027-11-23+rules-1";
 
 /** 一覧のある最後の年。これより後は計算で補う。 */
@@ -594,49 +594,4 @@ export function japaneseHolidays(fromYear: number, toYear: number): Holiday[] {
     result.push(...computeHolidays(year));
   }
   return result;
-}
-
-/** 祝日のカレンダーに入れる年の範囲 (一覧の最初の年から、今年の 10 年後まで)。 */
-export function holidayYears(today: string): { from: number; to: number } {
-  return { from: 2000, to: Number(today.slice(0, 4)) + 10 };
-}
-
-/** 祝日のカレンダーの予定の UID のドメイン。 */
-const HOLIDAY_UID_SUFFIX = "@holidays.orbit.lunaproject.jp";
-
-/**
- * 祝日のカレンダーに入れる予定 (終日、空き時間として扱う)。
- * 形は iCalendar を読んだ予定 (ParsedEvent) と同じ。
- */
-export function holidayEvents(today: string) {
-  const { from, to } = holidayYears(today);
-  return japaneseHolidays(from, to).map(({ date, name }) => {
-    const next = Temporal.PlainDate.from(date).add({ days: 1 }).toString();
-    return {
-      uid: `${date}${HOLIDAY_UID_SUFFIX}`,
-      recurrenceId: null,
-      summary: name,
-      location: null,
-      description: null,
-      status: "confirmed" as const,
-      busy: false,
-      allDay: true,
-      startAt: null,
-      endAt: null,
-      startDate: date,
-      endDate: next,
-      startTimeZone: null,
-      endTimeZone: null,
-      rrule: null,
-      rdates: null,
-      exdates: null,
-      organizer: null,
-      attendees: [],
-      sequence: 0,
-      conferenceUrl: null,
-      remoteUpdatedAt: null,
-      reminders: [],
-      raw: `${date} ${name}`,
-    };
-  });
 }

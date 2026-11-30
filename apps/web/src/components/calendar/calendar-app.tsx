@@ -116,6 +116,11 @@ import {
 } from "@/lib/calendar/event-form";
 import { groupCalendars } from "@/lib/calendar/groups";
 import {
+  colorsDaysAsHoliday,
+  refreshHolidaySettings,
+  useHolidaySettings,
+} from "@/lib/calendar/holiday-settings";
+import {
   dedupeMerged,
   mergeCalendars,
   mergeColorSource,
@@ -730,12 +735,16 @@ export function CalendarApp({ user }: { user: User }) {
     if (item && anchor) setSelected({ item, anchor });
   }, [opening, data, items, range, shownView]);
 
+  const holidaySettings = useHolidaySettings();
+  useEffect(() => {
+    void refreshHolidaySettings();
+  }, []);
   const holidays = useMemo(() => {
     const set = new Set<string>();
     for (const item of items) {
-      if (
-        calendarIndex.get(item.event.calendarId)?.calendar.source !== "holidays"
-      )
+      const calendar = calendarIndex.get(item.event.calendarId)?.calendar;
+      // 休日の色にするのは、いちばん上の国や地域の祝日だけ。
+      if (!calendar || !colorsDaysAsHoliday(calendar, holidaySettings))
         continue;
       for (
         let day = item.local.firstDay;
@@ -746,7 +755,7 @@ export function CalendarApp({ user }: { user: User }) {
       }
     }
     return set;
-  }, [items, calendarIndex]);
+  }, [items, calendarIndex, holidaySettings]);
   const busyDays = useMemo(() => {
     const set = new Set<string>();
     for (const item of items) set.add(item.local.firstDay.toString());
