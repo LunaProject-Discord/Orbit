@@ -21,10 +21,7 @@ import {
 } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Hint } from "@/components/hint";
-import {
-  AccountSidebar,
-  type CategoryActions,
-} from "@/components/mail/account-sidebar";
+import { AccountSidebar } from "@/components/mail/account-sidebar";
 import { AddAccountDialog } from "@/components/mail/add-account-dialog";
 import {
   CategoryDialog,
@@ -62,6 +59,11 @@ import {
 } from "@/components/mail/search-bar";
 import { SelectionToolbar } from "@/components/mail/selection-toolbar";
 import { SettingsView } from "@/components/mail/settings-view";
+import type {
+  CategoryActions,
+  SidebarMenuActions,
+  ViewMenuActions,
+} from "@/components/mail/sidebar-menus";
 import {
   SidebarFoldButton,
   SidebarRail,
@@ -3843,6 +3845,69 @@ const MailView = memo(function MailView({
   // カレンダーの上に設定を開いたときは、設定のダイアログだけを出す。
   if (host) return settingsDialogs;
 
+  /** サイドバーと、折りたたみ中の帯で共通の、並び替えと右クリックメニューの操作。 */
+  const sidebarOrderProps = {
+    onReorderAccounts: (ids: string[]) => {
+      setAccounts(
+        (current) => current && sortAccounts(withSortOrder(current, ids)),
+      );
+      saveOrder(() => saveAccountOrder(ids));
+    },
+    onReorderMailboxes: (ids: string[]) => {
+      setMailboxes((current) => current && withSortOrder(current, ids));
+      saveOrder(() => saveMailboxOrder(ids));
+    },
+    onReorderViews: (keys: string[]) =>
+      changeLayout(reorderLayout(unified, keys)),
+  };
+  const sidebarMenuActions: SidebarMenuActions = {
+    onMarkAllRead: handleMarkAllRead,
+    onResetOrder: (ids) => {
+      const reset = new Set(ids);
+      setMailboxes(
+        (current) =>
+          current?.map((mailbox) =>
+            reset.has(mailbox.id) ? { ...mailbox, sortOrder: null } : mailbox,
+          ) ?? null,
+      );
+      saveOrder(() => resetMailboxOrder(ids));
+    },
+    onSyncNow: (account) => {
+      syncAccountNow(account.id).catch(() =>
+        setNotice({ message: SYNC_NOW_ERROR, tone: "error" }),
+      );
+    },
+    onEditSignature: (account) => {
+      setSidebarOpen(false);
+      setSignatureTarget({ kind: "account", account });
+    },
+    onDeleteAccount: (account) => {
+      setSidebarOpen(false);
+      setDeleteTarget(account);
+    },
+    onOpenSettings: () => {
+      setSidebarOpen(false);
+      openSettings();
+    },
+    onReauth: handleReauth,
+    onCreateFolder: (account, parent) =>
+      openFolderDialog({ kind: "create", account, parent }),
+    onRenameFolder: (mailbox) => openFolderDialog({ kind: "rename", mailbox }),
+    onDeleteFolder: (mailbox) => openFolderDialog({ kind: "delete", mailbox }),
+    onCustomizeFolder: (mailbox) => {
+      setSidebarOpen(false);
+      setCustomizeTarget(mailbox);
+    },
+  };
+  const viewActions: ViewMenuActions = {
+    onCreate: () => openUnifiedDialog({ kind: "create" }),
+    onEdit: (folder) => openUnifiedDialog({ kind: "edit", folder }),
+    onEditBuiltin: openBuiltinDialog,
+    onDelete: (folder) => openUnifiedDialog({ kind: "delete", folder }),
+    onHide: (key) => changeLayout(setEntryHidden(unified, key, true)),
+    onManage: openUnifiedSettings,
+  };
+
   return (
     // 高さは画面に固定し、一覧と本文をそれぞれの枠の中でスクロールさせる。
     // body は縦並びの flex なので、ここに flex-1 を付けると高さの指定が効かず、
@@ -3905,6 +3970,11 @@ const MailView = memo(function MailView({
             onSelect={handleSelectFolder}
             onSelectDrafts={handleSelectDrafts}
             onSelectSpecial={handleSelectSidebarView}
+            {...sidebarOrderProps}
+            menuActions={sidebarMenuActions}
+            viewActions={viewActions}
+            categoryActions={categoryActions}
+            onAdd={() => setAddOpen(true)}
             onCompose={composeShown ? startCompose : null}
             onToggleFold={toggleSidebarFolded}
             syncStatus={syncStatus}
@@ -3935,60 +4005,8 @@ const MailView = memo(function MailView({
             selectedAccountId={selectedAccountId}
             selectedMailboxId={selectedMailboxId}
             onSelect={handleSelectFolder}
-            onReorderAccounts={(ids) => {
-              setAccounts(
-                (current) =>
-                  current && sortAccounts(withSortOrder(current, ids)),
-              );
-              saveOrder(() => saveAccountOrder(ids));
-            }}
-            onReorderMailboxes={(ids) => {
-              setMailboxes((current) => current && withSortOrder(current, ids));
-              saveOrder(() => saveMailboxOrder(ids));
-            }}
-            menuActions={{
-              onMarkAllRead: handleMarkAllRead,
-              onResetOrder: (ids) => {
-                const reset = new Set(ids);
-                setMailboxes(
-                  (current) =>
-                    current?.map((mailbox) =>
-                      reset.has(mailbox.id)
-                        ? { ...mailbox, sortOrder: null }
-                        : mailbox,
-                    ) ?? null,
-                );
-                saveOrder(() => resetMailboxOrder(ids));
-              },
-              onSyncNow: (account) => {
-                syncAccountNow(account.id).catch(() =>
-                  setNotice({ message: SYNC_NOW_ERROR, tone: "error" }),
-                );
-              },
-              onEditSignature: (account) => {
-                setSidebarOpen(false);
-                setSignatureTarget({ kind: "account", account });
-              },
-              onDeleteAccount: (account) => {
-                setSidebarOpen(false);
-                setDeleteTarget(account);
-              },
-              onOpenSettings: () => {
-                setSidebarOpen(false);
-                openSettings();
-              },
-              onReauth: handleReauth,
-              onCreateFolder: (account, parent) =>
-                openFolderDialog({ kind: "create", account, parent }),
-              onRenameFolder: (mailbox) =>
-                openFolderDialog({ kind: "rename", mailbox }),
-              onDeleteFolder: (mailbox) =>
-                openFolderDialog({ kind: "delete", mailbox }),
-              onCustomizeFolder: (mailbox) => {
-                setSidebarOpen(false);
-                setCustomizeTarget(mailbox);
-              },
-            }}
+            {...sidebarOrderProps}
+            menuActions={sidebarMenuActions}
             draftCount={visibleDrafts?.length ?? 0}
             draftsSelected={draftsSelected}
             onSelectDrafts={handleSelectDrafts}
@@ -3997,18 +4015,7 @@ const MailView = memo(function MailView({
             unified={countedUnified}
             selectedUnifiedId={unifiedId}
             onSelectUnified={handleSelectUnified}
-            onReorderViews={(keys) =>
-              changeLayout(reorderLayout(unified, keys))
-            }
-            viewActions={{
-              onCreate: () => openUnifiedDialog({ kind: "create" }),
-              onEdit: (folder) => openUnifiedDialog({ kind: "edit", folder }),
-              onEditBuiltin: openBuiltinDialog,
-              onDelete: (folder) =>
-                openUnifiedDialog({ kind: "delete", folder }),
-              onHide: (key) => changeLayout(setEntryHidden(unified, key, true)),
-              onManage: openUnifiedSettings,
-            }}
+            viewActions={viewActions}
             categoryActions={categoryActions}
             outgoingCount={outgoing.length + queuedSends.length}
             outgoingFailed={
