@@ -17,6 +17,7 @@ import {
   saveCalendarNotificationSettings,
   updateCalendar,
 } from "@/lib/calendar/api";
+import { formatTime } from "@/lib/calendar/dates";
 import { CALENDAR_NOTIFICATIONS_STORAGE_KEY } from "@/lib/calendar/notifications/bridge";
 import { setCalendarNotificationsEnabled } from "@/lib/notifications";
 
@@ -61,7 +62,7 @@ export function allDayDaysLabel(days: number): string {
 /** 終日の予定の通知の時刻 (「当日 9:00」「1 日前 17:00」)。 */
 export function allDayReminderText(minutes: number): string {
   const { daysBefore, hour, minute } = allDayReminderParts(minutes);
-  return `${allDayDaysLabel(daysBefore)} ${hour}:${String(minute).padStart(2, "0")}`;
+  return `${allDayDaysLabel(daysBefore)} ${formatTime({ hour, minute })}`;
 }
 
 /** 終日の予定の通知の表示 (「当日 9:00 に通知」)。 */

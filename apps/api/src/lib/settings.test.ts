@@ -49,8 +49,12 @@ describe("日付と時刻の形式の設定", () => {
     expect(readDateFormat(null)).toBeNull();
   });
 
-  it("保存した形式をそのまま返す", () => {
-    expect(readDateFormat(saved)).toEqual(saved);
+  it("保存した形式を返す。言葉での表記を保存していなければ有効", () => {
+    expect(readDateFormat(saved)).toEqual({ ...saved, relativeDays: true });
+    expect(readDateFormat({ ...saved, relativeDays: false })).toEqual({
+      ...saved,
+      relativeDays: false,
+    });
   });
 
   it("空の書式や長すぎる書式は受け付けない", () => {

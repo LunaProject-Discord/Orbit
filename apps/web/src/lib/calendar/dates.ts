@@ -1,8 +1,17 @@
+import {
+  type DateFormats,
+  type DateParts,
+  formatDateParts,
+  formatDayOnly,
+  formatDayWithWeekday,
+  relativeDayWord,
+} from "@orbit/core/date-format";
 import { Temporal } from "temporal-polyfill";
 import type { Occurrence } from "@/lib/calendar/api";
+import { currentDateStyle } from "@/lib/date-format-settings";
 
 /**
- * カレンダーの日付の計算。日付は Temporal (temporal-polyfill)、表示は Intl.DateTimeFormat。
+ * カレンダーの日付の計算。日付は Temporal (temporal-polyfill)、表示は設定「日付と時刻」の書式。
  * 週は日曜から始める。
  */
 
@@ -110,55 +119,64 @@ export function weekdayIndex(date: Temporal.PlainDate): number {
 
 export const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
 
-// 日付だけを表示するので、UTC の正午として渡して UTC で書式にする (タイムゾーンで日付がずれない)。
-const utc = { timeZone: "UTC" } as const;
-const monthTitle = new Intl.DateTimeFormat("ja-JP", {
-  ...utc,
-  year: "numeric",
-  month: "long",
-});
-const dayTitle = new Intl.DateTimeFormat("ja-JP", {
-  ...utc,
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-  weekday: "short",
-});
-const monthDay = new Intl.DateTimeFormat("ja-JP", {
-  ...utc,
-  month: "long",
-  day: "numeric",
-});
-const monthDayWeekday = new Intl.DateTimeFormat("ja-JP", {
-  ...utc,
-  month: "long",
-  day: "numeric",
-  weekday: "short",
-});
-
-function toDate(date: Temporal.PlainDate): Date {
-  return new Date(Date.UTC(date.year, date.month - 1, date.day, 12));
+/** 書式に渡す日付の値。 */
+function dateParts(date: Temporal.PlainDate): DateParts {
+  return {
+    year: date.year,
+    month: date.month,
+    day: date.day,
+    weekday: weekdayIndex(date),
+  };
 }
 
-/** 上の帯に出す見出し。today を渡すと、一覧の期間は今年以外の日にだけ年を付ける。 */
+/** 「2026年11月」。 */
+function monthTitle(date: Temporal.PlainDate): string {
+  return `${date.year}年${date.month}月`;
+}
+
+/**
+ * 今日・昨日・明日などの言葉 (一昨日〜明後日)。それ以外の日と、言葉を使わない設定では null。
+ */
+export function dayWord(
+  date: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+  style: DateFormats = currentDateStyle(),
+): string | null {
+  if (!style.relativeDays) return null;
+  return relativeDayWord(today.until(date, { largestUnit: "days" }).days);
+}
+
+/**
+ * 上の帯に出す見出し。日の表示は長い日付、週などは年月 (月や年をまたぐときは
+ * 「2026年11月〜12月」「2026年12月〜2027年1月」)。一覧の期間は月日で、今年以外の日が
+ * 入るときはどちらも年付きの短い日付にする。
+ */
 export function viewTitle(
   view: CalendarView,
   date: Temporal.PlainDate,
   today?: Temporal.PlainDate,
+  style: DateFormats = currentDateStyle(),
 ): string {
-  if (view === "day") return dayTitle.format(toDate(date));
-  if (view === "year") return `${date.year}年`;
-  if (view === "agenda") {
-    const last = viewRange(view, date).to.subtract({ days: 1 });
-    const label = (day: Temporal.PlainDate) =>
-      today && day.year !== today.year
-        ? `${day.year}年${formatMonthDay(day)}`
-        : formatMonthDay(day);
-    return `${label(date)}〜${label(last)}`;
+  if (view === "day") {
+    return formatDateParts(dateParts(date), style.longDateFormat);
   }
-  const target =
-    view === "month" ? date.with({ day: 1 }) : viewRange(view, date).from;
-  return monthTitle.format(toDate(target));
+  if (view === "year") return `${date.year}年`;
+  if (view === "month") return monthTitle(date);
+  const range = viewRange(view, date);
+  const first = view === "agenda" ? date : range.from;
+  const last = range.to.subtract({ days: 1 });
+  if (view === "agenda") {
+    const withYear =
+      !!today && (first.year !== today.year || last.year !== today.year);
+    return `${formatDayOnly(dateParts(first), style, withYear)}〜${formatDayOnly(dateParts(last), style, withYear)}`;
+  }
+  if (first.year !== last.year) {
+    return `${monthTitle(first)}〜${monthTitle(last)}`;
+  }
+  if (first.month !== last.month) {
+    return `${monthTitle(first)}〜${last.month}月`;
+  }
+  return monthTitle(first);
 }
 
 /** 狭い画面の見出し (「11月」など)。今年以外なら年も付ける (「2027年1月」)。 */
@@ -171,17 +189,58 @@ export function shortMonthTitle(
     : `${date.year}年${date.month}月`;
 }
 
-export function formatMonthDay(date: Temporal.PlainDate): string {
-  return monthDay.format(toDate(date));
+/** 月日 (「11/30」。設定の「月日」の書式)。 */
+export function formatMonthDay(
+  date: Temporal.PlainDate,
+  style: DateFormats = currentDateStyle(),
+): string {
+  return formatDateParts(dateParts(date), style.monthDayFormat);
 }
 
-export function formatMonthDayWeekday(date: Temporal.PlainDate): string {
-  return monthDayWeekday.format(toDate(date));
+/**
+ * 曜日を添えた日付 (「12/3 (木)」)。今年以外の日は年付きの短い日付 (「2027/01/05 (火)」)。
+ * 一昨日〜明後日は、言葉だけにする (「今日」)。
+ */
+export function formatDayLabel(
+  date: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+  style: DateFormats = currentDateStyle(),
+): string {
+  return (
+    dayWord(date, today, style) ??
+    formatDayWithWeekday(dateParts(date), style, date.year !== today.year)
+  );
 }
 
-/** 時刻 (「9:30」)。 */
-export function formatTime(value: Temporal.ZonedDateTime): string {
-  return `${value.hour}:${String(value.minute).padStart(2, "0")}`;
+/** 「12/31 まで」などに使う日付。今年以外の日は年付きの短い日付。 */
+export function formatPlainDay(
+  date: Temporal.PlainDate,
+  today: Temporal.PlainDate,
+  style: DateFormats = currentDateStyle(),
+): string {
+  return formatDayOnly(dateParts(date), style, date.year !== today.year);
+}
+
+/** 時刻 (「9:30」。設定の「短い時刻」の書式)。 */
+export function formatTime(
+  value: { hour: number; minute: number; second?: number },
+  style: DateFormats = currentDateStyle(),
+): string {
+  return formatDateParts(
+    { hour: value.hour, minute: value.minute, second: value.second ?? 0 },
+    style.shortTimeFormat,
+  );
+}
+
+/** 0 時からの分を時刻にする (時刻の目盛りなど)。 */
+export function formatMinutes(
+  minutes: number,
+  style: DateFormats = currentDateStyle(),
+): string {
+  return formatTime(
+    { hour: Math.floor(minutes / 60) % 24, minute: minutes % 60 },
+    style,
+  );
 }
 
 /** 回を、表示するタイムゾーンでの日時にした形。 */
@@ -275,21 +334,59 @@ export function minutesOnDay(
   return { start, end: Math.max(end, start) };
 }
 
-/** 時刻付きの予定の「9:00〜10:30」。日をまたぐときは日付も付ける。 */
-export function formatTimeRange(local: LocalOccurrence): string {
+/**
+ * 予定の日時 (予定の詳細、招待、競合の一覧)。
+ * 「12/3 (木) 10:00〜11:00」「12/3 (木) 終日」「12/1〜12/3」「11/30 (月) 23:00〜12/1 (火) 1:00」。
+ * 開始の日が一昨日〜明後日なら、先頭に言葉を添える (「明日 12/1 (火) 10:00〜11:00」)。
+ * 開始か終了が今年以外なら、日付はどちらも年付きの短い日付にする。
+ */
+export function formatOccurrenceWhen(
+  local: LocalOccurrence,
+  today: Temporal.PlainDate = Temporal.Now.plainDateISO(local.start.timeZoneId),
+  style: DateFormats = currentDateStyle(),
+): string {
+  const first = local.allDay ? local.firstDay : local.start.toPlainDate();
+  const last = local.allDay ? local.lastDay : local.end.toPlainDate();
+  const withYear = first.year !== today.year || last.year !== today.year;
+  const oneDay = Temporal.PlainDate.compare(first, last) === 0;
+  const day = (date: Temporal.PlainDate) =>
+    formatDayWithWeekday(dateParts(date), style, withYear);
+  const word = dayWord(first, today, style);
+  const prefix = word ? `${word} ` : "";
+  if (local.allDay) {
+    if (oneDay) return `${prefix}${day(first)} 終日`;
+    return `${formatDayOnly(dateParts(first), style, withYear)}〜${formatDayOnly(dateParts(last), style, withYear)}`;
+  }
+  const start = formatTime(local.start, style);
+  const end = formatTime(local.end, style);
+  if (oneDay) return `${prefix}${day(first)} ${start}〜${end}`;
+  return `${prefix}${day(first)} ${start}〜${day(last)} ${end}`;
+}
+
+/**
+ * マウスを乗せたときに出す、予定の正確な日時 (長い日付と短い時刻)。
+ * 「2026年11月30日 (月) 10:00〜11:00」「2026年12月1日 (火) 終日」。
+ */
+export function formatOccurrenceExact(
+  local: LocalOccurrence,
+  style: DateFormats = currentDateStyle(),
+): string {
+  const long = (date: Temporal.PlainDate) =>
+    formatDateParts(dateParts(date), style.longDateFormat);
   if (local.allDay) {
     if (Temporal.PlainDate.compare(local.firstDay, local.lastDay) === 0) {
-      return "終日";
+      return `${long(local.firstDay)} 終日`;
     }
-    return `${formatMonthDay(local.firstDay)}〜${formatMonthDay(local.lastDay)}`;
+    return `${long(local.firstDay)}〜${long(local.lastDay)}`;
   }
-  const sameDay =
-    Temporal.PlainDate.compare(
-      local.start.toPlainDate(),
-      local.end.toPlainDate(),
-    ) === 0;
-  if (sameDay) return `${formatTime(local.start)}〜${formatTime(local.end)}`;
-  return `${formatMonthDay(local.start.toPlainDate())} ${formatTime(local.start)}〜${formatMonthDay(local.end.toPlainDate())} ${formatTime(local.end)}`;
+  const first = local.start.toPlainDate();
+  const last = local.end.toPlainDate();
+  const start = formatTime(local.start, style);
+  const end = formatTime(local.end, style);
+  if (Temporal.PlainDate.compare(first, last) === 0) {
+    return `${long(first)} ${start}〜${end}`;
+  }
+  return `${long(first)} ${start}〜${long(last)} ${end}`;
 }
 
 /** URL などに使う日付の文字列。 */

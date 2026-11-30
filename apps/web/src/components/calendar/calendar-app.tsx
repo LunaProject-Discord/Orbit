@@ -164,6 +164,7 @@ import {
   refreshCalendarStartView,
   useCalendarStartView,
 } from "@/lib/calendar/start-view-settings";
+import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
 import { listAccounts, useOnline } from "@/lib/offline";
@@ -237,6 +238,8 @@ export function CalendarApp({ user }: { user: User }) {
   const medium = useMediaQuery("(min-width: 768px)");
   const [now, setNow] = useState(() => Temporal.Now.zonedDateTimeISO(timeZone));
   const today = now.toPlainDate();
+  // 日付と時刻の書式が変わったら、見出しなどを描き直す。
+  const dateStyle = useDateStyle();
 
   const startSetting = useCalendarStartView();
   // 開いたときの表示はどの端末でも同じ (サーバーの設定)。届くまでは前回の控えを使う。
@@ -1721,8 +1724,8 @@ export function CalendarApp({ user }: { user: User }) {
               {results
                 ? "検索結果"
                 : shownView === "agenda" && agendaMonth
-                  ? viewTitle("month", agendaMonth)
-                  : viewTitle(shownView, date, today)}
+                  ? viewTitle("month", agendaMonth, today, dateStyle)
+                  : viewTitle(shownView, date, today, dateStyle)}
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!showSidebar && (

@@ -62,8 +62,7 @@ import type {
 } from "@/lib/calendar/api";
 import { errorReasonLabel, pendingState } from "@/lib/calendar/conflict-labels";
 import {
-  formatMonthDayWeekday,
-  formatTimeRange,
+  formatOccurrenceWhen,
   localTimeZone,
   toLocal,
 } from "@/lib/calendar/dates";
@@ -255,21 +254,14 @@ export function inviteRange(
   };
 }
 
-/** 日時の 1 行 (「12月10日(木) 10:00〜11:00」)。 */
+/** 日時の 1 行 (「12/10 (木) 10:00〜11:00」。設定「日付と時刻」の書式)。 */
 export function inviteWhen(
   occurrence: Occurrence,
   timeZone: string,
 ): string | null {
   const local = toLocal(occurrence, timeZone);
   if (!local) return null;
-  const range = formatTimeRange(local);
-  if (
-    local.allDay &&
-    Temporal.PlainDate.compare(local.firstDay, local.lastDay) !== 0
-  ) {
-    return range;
-  }
-  return `${formatMonthDayWeekday(local.firstDay)} ${range}`;
+  return formatOccurrenceWhen(local);
 }
 
 /**

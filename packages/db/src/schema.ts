@@ -1212,6 +1212,8 @@ export type DateFormatSettings = {
   longDateFormat: string;
   shortTimeFormat: string;
   longTimeFormat: string;
+  /** 一昨日〜明後日を「今日」「昨日」「明日」などの言葉で出す。無ければ有効。 */
+  relativeDays?: boolean;
 };
 
 /**

@@ -977,7 +977,7 @@ function DateTimePage() {
     <>
       <Section
         title="形式"
-        description="Windows の「地域」の設定と同じ書き方で選べます。一覧では、一昨日までのメールを「今日 9:05」「昨日 18:40」「一昨日 7:10」のように言葉と短い時刻で出し、それより前は今年のメールに月日、去年以前のメールに短い日付を使います。メールの見出しは長い日付と短い時刻、ホバーで出す正確な日時は長い日付と長い時刻です。予約送信の日時は、明後日までを「明日 8:00」のように出します。"
+        description="Windows の「地域」の設定と同じ書き方で選べます。今年の日付には月日、今年以外の日付には短い日付を使います。メールの見出しとカレンダーの日の見出しは長い日付、ホバーで出す正確な日時は長い日付と長い時刻です。"
       >
         <SettingGroup>
           {DATE_FORMAT_FIELDS.map((field) => (
@@ -991,17 +991,38 @@ function DateTimePage() {
         </SettingGroup>
         <DateFormatHelp />
       </Section>
+      <Section title="今日・昨日・明日">
+        <SettingGroup>
+          <SwitchRow
+            label="近い日付を言葉で表示"
+            description="一昨日から明後日までの日付を「今日 9:05」「昨日 18:40」「明日 8:00」のように出します。メールとカレンダーの両方に効きます。オフにすると、どの日付も上の書式で出します。"
+            checked={style.relativeDays}
+            onChange={(relativeDays) => change({ relativeDays })}
+          />
+        </SettingGroup>
+      </Section>
       <Section title="メール一覧">
         <SettingGroup>
           <SelectRow
             label="一覧の日付"
-            description="一昨日までのメールは、どちらを選んでも「今日 9:05」のように出します。"
+            description={
+              style.relativeDays
+                ? "一昨日までのメールは、どちらを選んでも「今日 9:05」のように出します。"
+                : undefined
+            }
             value={style.listDate}
             onChange={(listDate) => change({ listDate })}
-            options={[
-              ["auto", "一昨日より前は日付だけ"],
-              ["datetime", "一昨日より前も日付と時刻"],
-            ]}
+            options={
+              style.relativeDays
+                ? [
+                    ["auto", "一昨日より前は日付だけ"],
+                    ["datetime", "一昨日より前も日付と時刻"],
+                  ]
+                : [
+                    ["auto", "今日は時刻、それ以外は日付"],
+                    ["datetime", "常に日付と時刻"],
+                  ]
+            }
           />
         </SettingGroup>
         {error && (
@@ -2470,7 +2491,7 @@ function SettingRow(props: {
 }
 
 type DateFormatField = {
-  key: keyof DateFormats;
+  key: Exclude<keyof DateFormats, "relativeDays">;
   label: string;
   /** 選択肢に出す書式 (先頭が標準)。 */
   presets: readonly string[];

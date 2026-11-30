@@ -43,7 +43,7 @@ describe("buildDeviceReminders", () => {
         fireAt: Date.parse("2026-03-02T00:50:00.000Z"),
         expiresAt: Date.parse("2026-03-02T02:00:00.000Z"),
         title: "定例",
-        body: "10:00〜11:00 · 会議室 A",
+        body: "今日 10:00〜11:00 · 会議室 A",
         eventId: "00000000-0000-4000-8000-000000000e01",
         recurrenceId: null,
       },

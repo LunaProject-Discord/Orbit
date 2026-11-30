@@ -78,6 +78,8 @@ export const dateFormatSettings = z.object({
   longDateFormat: dateFormatString,
   shortTimeFormat: dateFormatString,
   longTimeFormat: dateFormatString,
+  /** 一昨日〜明後日を「今日」「昨日」「明日」などの言葉で出す。古い端末は送らないので、既定は有効。 */
+  relativeDays: z.boolean().default(true),
 });
 
 /** 保存してあった日時の形式を読む。保存していない (または形が合わない) なら null。 */

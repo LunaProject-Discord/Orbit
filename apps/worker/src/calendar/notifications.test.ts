@@ -404,7 +404,7 @@ describe.skipIf(!adminUrl)("予定の通知", () => {
       expect(web?.message).toMatchObject({
         kind: "event-reminder",
         title: "定例会議",
-        body: "10:00〜11:00",
+        body: "今日 10:00〜11:00",
         tag: expect.stringMatching(/^cal-rem:.*:-:10$/),
       });
       // 予定の終了まで (1 時間 + 9 分)。
@@ -583,7 +583,7 @@ describe.skipIf(!adminUrl)("予定の通知", () => {
       const invite = sent[0]?.data;
       // 次の回は 3/6 (土) 9:00 (東京)。期限は今より後。
       expect(Number(invite?.expiresAt)).toBe(NOW + 5 * DAY + HOUR);
-      expect(invite?.body).toBe("山田 太郎 さんから · 3月6日(土) 09:00〜10:00");
+      expect(invite?.body).toBe("山田 太郎 さんから · 3/6 (土) 9:00〜10:00");
 
       // 場所の変更も、次の回の日時と期限。
       await db
@@ -686,10 +686,10 @@ describe.skipIf(!adminUrl)("予定の通知", () => {
         ["event-cancel", cancelled?.id],
       ]);
       expect(messages[0]?.body).toBe(
-        "日時が 3月9日(火) 15:00〜16:00 になりました",
+        "日時が 3/9 (火) 15:00〜16:00 になりました",
       );
       expect(messages[1]?.body).toBe(
-        "3月23日(火) 10:00〜11:00 の予定は取り消されました",
+        "3/23 (火) 10:00〜11:00 の予定は取り消されました",
       );
     });
 

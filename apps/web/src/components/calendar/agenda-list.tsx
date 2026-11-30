@@ -1,5 +1,6 @@
 "use client";
 
+import type { DateFormats } from "@orbit/core/date-format";
 import { cn } from "cn";
 import { MapPinIcon, RepeatIcon } from "lucide-react";
 import { useMemo } from "react";
@@ -14,13 +15,17 @@ import {
   itemTitle,
   type SelectHandler,
 } from "@/components/calendar/types";
+import { Hint } from "@/components/hint";
 import {
   daysBetween,
+  dayWord,
   formatMonthDay,
+  formatOccurrenceExact,
   formatTime,
   WEEKDAY_LABELS,
   weekdayIndex,
 } from "@/lib/calendar/dates";
+import { useDateStyle } from "@/lib/date-format-settings";
 
 type Row = { item: DisplayItem; time: string; title: string };
 
@@ -29,6 +34,7 @@ export function agendaDays(
   items: readonly DisplayItem[],
   from: Temporal.PlainDate,
   to: Temporal.PlainDate,
+  style?: DateFormats,
 ): { day: Temporal.PlainDate; rows: Row[] }[] {
   const result: { day: Temporal.PlainDate; rows: Row[] }[] = [];
   for (const day of daysBetween(from, to)) {
@@ -47,9 +53,9 @@ export function agendaDays(
       let time: string;
       if (local.allDay) time = "終日";
       else if (total === 1)
-        time = `${formatTime(local.start)}〜${formatTime(local.end)}`;
-      else if (nth === 1) time = `${formatTime(local.start)}〜`;
-      else if (nth === total) time = `〜${formatTime(local.end)}`;
+        time = `${formatTime(local.start, style)}〜${formatTime(local.end, style)}`;
+      else if (nth === 1) time = `${formatTime(local.start, style)}〜`;
+      else if (nth === total) time = `〜${formatTime(local.end, style)}`;
       else time = "終日";
       rows.push({ item, time, title: `${itemTitle(item)}${suffix}` });
     }
@@ -98,7 +104,11 @@ export function AgendaList({
   monthHeaders?: boolean;
   onSelect: SelectHandler;
 }) {
-  const days = useMemo(() => agendaDays(items, from, to), [items, from, to]);
+  const dateStyle = useDateStyle();
+  const days = useMemo(
+    () => agendaDays(items, from, to, dateStyle),
+    [items, from, to, dateStyle],
+  );
   if (days.length === 0) {
     return (
       <p
@@ -129,6 +139,7 @@ export function AgendaList({
   }
   const renderDay = ({ day, rows }: (typeof days)[number]) => {
     const isToday = Temporal.PlainDate.compare(day, today) === 0;
+    const word = dayWord(day, today, dateStyle);
     const weekday = weekdayIndex(day);
     return (
       <div
@@ -155,7 +166,7 @@ export function AgendaList({
             className="font-display font-semibold"
             style={isToday ? { color: CALENDAR_BRAND } : undefined}
           >
-            {formatMonthDay(day)}
+            {formatMonthDay(day, dateStyle)}
           </p>
           <p
             className={cn(
@@ -163,7 +174,7 @@ export function AgendaList({
               weekdayTone(weekday, holidays.has(day.toString())),
             )}
           >
-            {WEEKDAY_LABELS[weekday]}曜日{isToday && " · 今日"}
+            {WEEKDAY_LABELS[weekday]}曜日{word && ` · ${word}`}
           </p>
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -211,15 +222,17 @@ export function AgendaList({
                     borderColor: item.color,
                   }}
                 />
-                <span
-                  className={cn(
-                    "shrink-0 tabular-nums",
-                    sub,
-                    compact ? "w-24 text-xs" : "w-28",
-                  )}
-                >
-                  {time}
-                </span>
+                <Hint label={formatOccurrenceExact(item.local, dateStyle)}>
+                  <span
+                    className={cn(
+                      "shrink-0 tabular-nums",
+                      sub,
+                      compact ? "w-24 text-xs" : "w-28",
+                    )}
+                  >
+                    {time}
+                  </span>
+                </Hint>
                 <span className="min-w-0 flex-1 truncate">
                   <span
                     className={cn(

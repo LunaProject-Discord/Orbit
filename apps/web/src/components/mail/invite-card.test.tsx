@@ -153,9 +153,13 @@ describe("メールの招待カード", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
+    // 日時の文言は今日との近さで変わるので、今日を決めておく。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T03:00:00Z"));
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     act(() => root.unmount());
     container.remove();
   });
@@ -188,7 +192,7 @@ describe("メールの招待カード", () => {
     expect(text()).toContain("カレンダーの題名");
     expect(text()).toContain("カレンダーの場所");
     expect(text()).not.toContain("メールの題名");
-    expect(text()).toContain("12月10日");
+    expect(text()).toContain("12/10 (木)");
     expect(text()).toContain("10:00〜11:00");
     expect(text()).toContain("主催者: 佐藤 花子");
     expect(text()).toContain("出席しますか?");
@@ -286,7 +290,7 @@ describe("メールの招待カード", () => {
       client,
     );
     expect(queries[0]).toMatchObject({ from: "2026-12-19", to: "2026-12-22" });
-    expect(text()).toContain("12月20日");
+    expect(text()).toContain("12/20 (日)");
     expect(text()).toContain("この招待は更新されています");
     expect(button("参加")?.disabled).toBe(false);
   });
