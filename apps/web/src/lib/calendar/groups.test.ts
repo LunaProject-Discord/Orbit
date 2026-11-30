@@ -53,3 +53,20 @@ describe("groupCalendars のカレンダーの同期の失敗", () => {
     expect(groups[0]?.error).toBe(null);
   });
 });
+
+describe("groupCalendars の一覧に無いアカウント", () => {
+  it("既定では、仮の名前のまとまりを出さない", () => {
+    const groups = groupCalendars(
+      [calendar("c1", "a"), calendar("c2", "bb"), calendar("c3", null)],
+      [account("a")],
+    );
+    expect(groups.map((group) => group.key)).toEqual(["a", "local"]);
+  });
+
+  it("一覧を取得できなかったときは、仮の名前で出す", () => {
+    const groups = groupCalendars([calendar("c1", "a")], [], {
+      unknownAccounts: true,
+    });
+    expect(groups).toMatchObject([{ key: "a", name: "アカウント" }]);
+  });
+});

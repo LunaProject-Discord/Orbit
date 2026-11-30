@@ -214,7 +214,9 @@ import {
   listAllMailboxes,
   listDrafts,
   listMessages,
+  loadSavedSidebar,
   onQueuedSendDelivered,
+  peekSidebar,
   type QueuedSend,
   removeQueuedSend,
   searchMessages,
@@ -541,14 +543,27 @@ const MailView = memo(function MailView({
   const standaloneMessage = composeWindow.mode === "message";
   /** デスクトップ版では、作成画面をいつも新しいウィンドウで開く (あおいさんの指定)。 */
   const composeInNewWindow = isDesktopApp() && !standaloneCompose;
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  // 前に取得したアカウント (名前・アイコン・色) があれば、サーバーを待たずに出す。
+  const [accounts, setAccounts] = useState<Account[] | null>(
+    () => peekSidebar()?.accounts ?? null,
+  );
+  /**
+   * アカウントとフォルダの一覧を、この画面を開いてから取得し直したか。端末に保存して
+   * あった一覧を出している間は、一覧に無いからといって表示中のものを閉じない。
+   */
+  const [confirmed, setConfirmed] = useState({
+    accounts: false,
+    mailboxes: false,
+  });
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
     initialRoute.accountId,
   );
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(
     initialRoute.mailboxId,
   );
-  const [mailboxes, setMailboxes] = useState<MailboxSummary[] | null>(null);
+  const [mailboxes, setMailboxes] = useState<MailboxSummary[] | null>(
+    () => peekSidebar()?.mailboxes ?? null,
+  );
   const [messages, setMessages] = useState<MessageSummary[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   /** メール一覧をスクロールさせている要素と、一覧を操作する窓口。 */
@@ -852,6 +867,9 @@ const MailView = memo(function MailView({
   const loadAccounts = useCallback(async () => {
     try {
       setAccounts(await listAccounts());
+      setConfirmed((current) =>
+        current.accounts ? current : { ...current, accounts: true },
+      );
     } catch {
       // 一覧は次の通知や操作でまた取得する。
     }
@@ -861,6 +879,9 @@ const MailView = memo(function MailView({
     const started = Date.now();
     try {
       setMailboxes(await listAllMailboxes());
+      setConfirmed((current) =>
+        current.mailboxes ? current : { ...current, mailboxes: true },
+      );
       // 取得を始める前にサーバーが受け付けた操作は、取得した未読数に表れている。
       overlayRef.current.fresh("mailboxes", started);
       setPendingVersion((version) => version + 1);
@@ -938,7 +959,7 @@ const MailView = memo(function MailView({
     sectionOrder?: string[],
   ) => {
     let categories = change(unified.categories);
-    if (accounts && unifiedLoaded) {
+    if (accounts && confirmed.accounts && unifiedLoaded) {
       categories = pruneCategories(
         categories,
         new Set([
@@ -1123,6 +1144,20 @@ const MailView = memo(function MailView({
     },
     [fetchPage, overlayPending],
   );
+
+  // 端末に保存してあるアカウントとフォルダの一覧を、サーバーの応答より先に出す
+  // (サイドバーをすぐ描く)。サーバーから先に届いていれば、そちらを使う。
+  useEffect(() => {
+    let cancelled = false;
+    void loadSavedSidebar().then((saved) => {
+      if (cancelled || !saved) return;
+      setAccounts((current) => current ?? saved.accounts);
+      setMailboxes((current) => current ?? saved.mailboxes);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     void loadAccounts();
@@ -1903,13 +1938,14 @@ const MailView = memo(function MailView({
     if (
       selectedMailboxId &&
       mailboxes &&
+      confirmed.mailboxes &&
       !mailboxes.some((mailbox) => mailbox.id === selectedMailboxId)
     ) {
       replaceNextRef.current = true;
       setSelectedMailboxId(null);
       setSelectedMessageId(null);
     }
-  }, [mailboxes, selectedMailboxId]);
+  }, [mailboxes, confirmed.mailboxes, selectedMailboxId]);
 
   // 表示中の統合フォルダが無くなったら (ほかの端末で削除した場合など)、すべての受信トレイに戻す。
   useEffect(() => {
@@ -1941,6 +1977,7 @@ const MailView = memo(function MailView({
     if (
       selectedAccountId &&
       accounts &&
+      confirmed.accounts &&
       !accounts.some((account) => account.id === selectedAccountId)
     ) {
       replaceNextRef.current = true;
@@ -1948,7 +1985,7 @@ const MailView = memo(function MailView({
       setSelectedMailboxId(null);
       setSelectedMessageId(null);
     }
-  }, [accounts, selectedAccountId]);
+  }, [accounts, confirmed.accounts, selectedAccountId]);
 
   // 一覧で既読になっているメールの通知は消す (ほかの端末で既読にしたものも含む)。
   useEffect(() => {
@@ -3081,6 +3118,13 @@ const MailView = memo(function MailView({
         : (accountName ?? "すべてのアカウント");
   /** 新しいメールを書き始められる (アカウントがある)。 */
   const canCompose = accounts !== null && accounts.length > 0;
+  // 新規作成のボタンは、アカウントの一覧を読み込む前から出す (後から出ると、下の項目が
+  // ずれる)。読み込む前に押されたら、読み込み終えてから開く。
+  const composeShown = accounts === null || canCompose;
+  const startCompose = (accountId?: string) => {
+    if (accounts === null) setComposeTarget(NEW_COMPOSE);
+    else handleNewMail(accountId);
+  };
   /** 検索欄を出す一覧 (フォルダの一覧) を表示している。 */
   const showSearch = canCompose && !draftsSelected && special === null;
   const syncStatus = syncStatusOf({
@@ -3931,7 +3975,7 @@ const MailView = memo(function MailView({
             viewActions={viewActions}
             categoryActions={categoryActions}
             onAdd={() => setAddOpen(true)}
-            onCompose={canCompose ? handleNewMail : null}
+            onCompose={composeShown ? startCompose : null}
             onToggleFold={toggleSidebarFolded}
             syncStatus={syncStatus}
             inert={sidebarPeek}
@@ -3979,10 +4023,10 @@ const MailView = memo(function MailView({
               queuedSends.some((item) => item.error !== null)
             }
             onCompose={
-              canCompose
+              composeShown
                 ? (accountId) => {
                     setSidebarOpen(false);
-                    handleNewMail(accountId);
+                    startCompose(accountId);
                   }
                 : null
             }
@@ -4329,9 +4373,9 @@ const MailView = memo(function MailView({
                 )}
               </div>
             </div>
-            {canCompose && !composeOpen && !selecting && (
+            {composeShown && !composeOpen && !selecting && (
               <Button
-                onClick={() => handleNewMail()}
+                onClick={() => startCompose()}
                 className="absolute right-4 bottom-4 z-10 h-14 gap-2 rounded-2xl px-5 text-base shadow-lg md:hidden [&_svg]:size-5"
               >
                 <PenSquareIcon />

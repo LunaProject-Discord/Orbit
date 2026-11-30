@@ -103,7 +103,8 @@ export function CalendarPicker({
   const accounts = usePickerAccounts(givenAccounts);
   const groups = useMemo(
     () =>
-      groupCalendars(calendars, accounts).filter(
+      // 選べなくならないよう、アカウントの一覧に無いアカウントのカレンダーも出す。
+      groupCalendars(calendars, accounts, { unknownAccounts: true }).filter(
         (group) => group.calendars.length > 0,
       ),
     [calendars, accounts],
