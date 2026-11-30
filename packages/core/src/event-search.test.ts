@@ -185,6 +185,52 @@ describe("matchEventSearch", () => {
   });
 });
 
+describe("during:", () => {
+  it("日・月・年を期間にする", () => {
+    expect(
+      parseEventSearch("during:2026/11/10 during:2026-12 during:2026").nodes,
+    ).toEqual([
+      { kind: "during", from: "2026-11-10", to: "2026-11-11" },
+      { kind: "during", from: "2026-12-01", to: "2027-01-01" },
+      { kind: "during", from: "2026-01-01", to: "2027-01-01" },
+    ]);
+    expect(parseEventSearch("during:2026-13").nodes[0]).toMatchObject({
+      kind: "text",
+    });
+  });
+
+  it("期間にかかる予定に当てはまる", () => {
+    expect(matches("during:2026-11-10")).toBe(true);
+    expect(matches("during:2026-11-09")).toBe(false);
+    expect(matches("during:2026-11")).toBe(true);
+    expect(matches("during:2026-12")).toBe(false);
+    expect(matches("during:2026")).toBe(true);
+    // 前の日から続く予定は、その日にもかかる。
+    expect(
+      matches("during:2026-11-10", {
+        startAt: "2026-11-09T13:00:00.000Z",
+        endAt: "2026-11-09T16:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
+
+  it("繰り返す予定は、期間の中に回があるものだけ", () => {
+    // 毎年 11/10。
+    const yearly = { rrule: "FREQ=YEARLY", startTimeZone: "Asia/Tokyo" };
+    expect(matches("during:2027-11", yearly)).toBe(true);
+    expect(matches("during:2027-12", yearly)).toBe(false);
+    // 毎週火曜。除いた回 (EXDATE) の日には無い。
+    const weekly = {
+      rrule: "FREQ=WEEKLY",
+      startTimeZone: "Asia/Tokyo",
+      exdates: ["2026-11-17T01:00:00Z"],
+    };
+    expect(matches("during:2026-11-24", weekly)).toBe(true);
+    expect(matches("during:2026-11-17", weekly)).toBe(false);
+    expect(matches("during:2026-11-18", weekly)).toBe(false);
+  });
+});
+
 describe("補助の関数", () => {
   it("rruleUntilDate", () => {
     expect(rruleUntilDate("FREQ=DAILY;UNTIL=20261130")).toBe("2026-11-30");

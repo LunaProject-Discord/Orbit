@@ -1,4 +1,5 @@
 import { Temporal } from "temporal-polyfill";
+import { expandOccurrences } from "./recurrence.js";
 import { foldForSearch } from "./search-fold.js";
 
 /**
@@ -15,6 +16,8 @@ import { foldForSearch } from "./search-fold.js";
  * - calendar:仕事 (in: / cal: でも可) で、その名前のカレンダーの予定に絞り込む。
  * - is:allday (終日)、is:recurring (繰り返し)、has:attendees (参加者あり)、has:location (場所あり)。
  * - after:2026-11-01 (その日以降にかかる予定)、before:2026-12-01 (その日より前に始まる予定)。
+ * - during:2026-11-10 (その日)、during:2026-11 (その月)、during:2026 (その年) にかかる予定。
+ *   繰り返す予定は、その期間に回があるものだけ。
  * - 大文字の OR とかっこ (grouping) は、メールと同じく検索欄では今は使わない。
  */
 
@@ -36,7 +39,9 @@ export type EventSearchLeaf =
   /** この日 (YYYY-MM-DD) 以降にかかる (この日より前に終わっていない)。 */
   | { kind: "since"; date: string }
   /** この日 (YYYY-MM-DD) より前に始まる。 */
-  | { kind: "before"; date: string };
+  | { kind: "before"; date: string }
+  /** from (YYYY-MM-DD) から to (その日は含まない) までの期間にかかる。 */
+  | { kind: "during"; from: string; to: string };
 
 /** 条件の木。and / or は子のすべて / どれか、not は子に当てはまらないもの。 */
 export type EventSearchNode =
@@ -146,6 +151,33 @@ export function normalizeSearchDate(value: string): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * during: の値 (2026-11-10 = その日、2026-11 = その月、2026 = その年) を、期間
+ * (from から to の前の日まで) にする。区切りは - / . のどれでもよい。期間でなければ null。
+ */
+export function normalizeSearchPeriod(
+  value: string,
+): { from: string; to: string } | null {
+  const text = value.trim();
+  const day = normalizeSearchDate(text);
+  if (day) return { from: day, to: nextDay(day) };
+  const month = /^(\d{4})[-/.](\d{1,2})$/.exec(text);
+  if (month) {
+    const from = normalizeSearchDate(`${month[1]}-${month[2]}-1`);
+    if (!from) return null;
+    const next = new Date(`${from}T00:00:00Z`);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    return { from, to: next.toISOString().slice(0, 10) };
+  }
+  const year = /^(\d{4})$/.exec(text);
+  if (year) {
+    const from = normalizeSearchDate(`${year[1]}-1-1`);
+    if (!from) return null;
+    return { from, to: `${Number(year[1]) + 1}-01-01` };
+  }
+  return null;
+}
+
 /** 語 1 つを条件の葉にする。 */
 function leafOf(token: { text: string }): EventSearchLeaf | null {
   let text = token.text;
@@ -174,7 +206,8 @@ function leafOf(token: { text: string }): EventSearchLeaf | null {
     return { kind: "calendar", name: trimmed, negated };
   }
   if (key === "is") {
-    if (EVENT_IS_ALL_DAY.test(value)) return { kind: "allDay", value: !negated };
+    if (EVENT_IS_ALL_DAY.test(value))
+      return { kind: "allDay", value: !negated };
     if (EVENT_IS_RECURRING.test(value)) {
       return { kind: "recurring", value: !negated };
     }
@@ -194,6 +227,10 @@ function leafOf(token: { text: string }): EventSearchLeaf | null {
   if (!negated && (key === "before" || key === "until")) {
     const date = normalizeSearchDate(value);
     if (date) return { kind: "before", date };
+  }
+  if (!negated && key === "during") {
+    const period = normalizeSearchPeriod(value);
+    if (period) return { kind: "during", ...period };
   }
   // 演算子として解釈できなければ、入力そのままを語として探す (URL など)。
   const whole = text.trim();
@@ -346,6 +383,9 @@ export type SearchableEvent = {
   endDate: string | null;
   rrule: string | null;
   rdates?: readonly string[] | null;
+  exdates?: readonly string[] | null;
+  /** 開始のタイムゾーン (during: で繰り返しを展開するときに使う)。 */
+  startTimeZone?: string | null;
   organizer?: { email: string; name?: string } | null;
   attendees?: readonly { email: string; name?: string | null }[] | null;
 };
@@ -443,6 +483,86 @@ function matchesBefore(
   return Date.parse(event.startAt) < startOfDayMs(date, timeZone);
 }
 
+/**
+ * during: (その期間にかかる) に当てはまるか。繰り返す予定は、期間の中に回があるかを展開して確かめる
+ * (その回だけ変えた例外は別の予定として持っているので、ここでは原本の規則だけで見る)。
+ */
+function matchesDuring(
+  event: SearchableEvent,
+  from: string,
+  to: string,
+  timeZone: string,
+): boolean {
+  if (event.rrule || (event.rdates?.length ?? 0) > 0) {
+    const timing = event.allDay
+      ? event.startDate
+        ? {
+            allDay: true as const,
+            startDate: event.startDate,
+            endDate:
+              event.endDate && event.endDate > event.startDate
+                ? event.endDate
+                : nextDay(event.startDate),
+          }
+        : null
+      : event.startAt
+        ? {
+            allDay: false as const,
+            startAt: event.startAt,
+            endAt: event.endAt ?? event.startAt,
+            startTimeZone: event.startTimeZone ?? null,
+          }
+        : null;
+    if (!timing) return false;
+    try {
+      return (
+        expandOccurrences(
+          {
+            ...timing,
+            rrule: event.rrule,
+            rdates: event.rdates ? [...event.rdates] : [],
+            exdates: event.exdates ? [...event.exdates] : [],
+          },
+          [],
+          { from, to, timeZone },
+          { defaultTimeZone: timeZone, limit: 1 },
+        ).length > 0
+      );
+    } catch {
+      // 規則を読めなければ、始まりと終わり (UNTIL) だけで見る。
+      return (
+        matchesSince(event, from, timeZone) &&
+        matchesBefore(event, to, timeZone)
+      );
+    }
+  }
+  if (event.allDay) {
+    if (!event.startDate) return false;
+    const end =
+      event.endDate && event.endDate > event.startDate
+        ? event.endDate
+        : nextDay(event.startDate);
+    return event.startDate < to && end > from;
+  }
+  if (!event.startAt) return false;
+  const start = Date.parse(event.startAt);
+  const end = Date.parse(event.endAt ?? event.startAt);
+  // 長さの無い予定 (開始 = 終了) は、開始が期間の中にあればよい。
+  return (
+    start < startOfDayMs(to, timeZone) &&
+    (end > startOfDayMs(from, timeZone) ||
+      (end === start && start >= startOfDayMs(from, timeZone)))
+  );
+}
+
+/** during: の条件があるか (あれば、サーバーは候補を取ってから 1 件ずつ照合する)。 */
+export function hasEventSearchPeriod(search: ParsedEventSearch): boolean {
+  for (const { leaf } of eventSearchLeaves(search.nodes)) {
+    if (leaf.kind === "during") return true;
+  }
+  return false;
+}
+
 /** 繰り返す予定 (原本か、その回だけ変えた例外) か。 */
 export function isRecurringEvent(
   event: Pick<SearchableEvent, "rrule" | "rdates" | "parentId">,
@@ -522,6 +642,8 @@ export function matchEventSearch(
         return matchesSince(event, leaf.date, context.timeZone);
       case "before":
         return matchesBefore(event, leaf.date, context.timeZone);
+      case "during":
+        return matchesDuring(event, leaf.from, leaf.to, context.timeZone);
     }
   };
   const matches = (node: EventSearchNode): boolean => {
