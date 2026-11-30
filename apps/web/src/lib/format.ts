@@ -163,6 +163,22 @@ export function formatExactDate(
 }
 
 /**
+ * 1 通表示の見出しの日時。一昨日までは「今日 9:05」「昨日 18:40」「一昨日 7:10」、
+ * それより前は長い日付と短い時刻。広げた詳細 (受信日時など) は常に formatFullDate。
+ */
+export function formatHeaderDate(
+  value: string,
+  now = new Date(),
+  style: DateStyle = defaultStyle,
+): string {
+  const date = parse(value);
+  if (!date) return "";
+  const word = pastDayWord(date, now, style);
+  if (!word) return formatFullDate(value, style);
+  return `${word} ${formatDateWith(date, style.shortTimeFormat)}`;
+}
+
+/**
  * 予約送信の日時。明後日までは「今日 20:00」「明日 8:00」「明後日 8:00」、
  * それより先 (と過ぎた日) はメールの見出しと同じ長い日付と短い時刻。
  */
