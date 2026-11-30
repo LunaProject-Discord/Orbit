@@ -15,6 +15,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { CalendarPicker } from "@/components/calendar/calendar-picker";
 import { reminderLabel } from "@/components/calendar/event-detail";
 import { SimpleSelect } from "@/components/calendar/simple-select";
 import { RecipientInput } from "@/components/mail/recipient-input";
@@ -145,7 +146,7 @@ export function EventEditor({
   /** 既にある予定の主催者 (招待メールの送信元のアドレスになる)。 */
   organizer?: CalendarEvent["organizer"];
   /** アカウントの一覧 (受信専用の送信元のアドレスを出すのに使う)。 */
-  accounts?: readonly Pick<Account, "id" | "email">[] | null;
+  accounts?: readonly Account[] | null;
   /** 予定を入れられるカレンダー。 */
   calendars: Calendar[];
   colorOf: (calendar: Calendar) => string;
@@ -650,14 +651,13 @@ export function EventEditor({
           </Field>
           <Field icon={CalendarDaysIcon}>
             <div className="flex min-w-0 items-center gap-2">
-              <SimpleSelect
+              <CalendarPicker
                 label="カレンダー"
                 value={form.calendarId}
                 disabled={locked}
-                options={calendars.map((calendar) => ({
-                  value: calendar.id,
-                  label: calendar.name,
-                }))}
+                calendars={calendars}
+                accounts={accounts}
+                colorOf={colorOf}
                 onChange={(value) => set("calendarId", value)}
                 className="min-w-0 flex-1 justify-between"
               />
@@ -672,18 +672,6 @@ export function EventEditor({
                 className="shrink-0"
               />
             </div>
-            {(() => {
-              const current = calendars.find((c) => c.id === form.calendarId);
-              return current ? (
-                <span className="flex items-center gap-2 text-muted-foreground text-xs">
-                  <span
-                    className="size-2.5 rounded-sm"
-                    style={{ background: colorOf(current) }}
-                  />
-                  {current.name}
-                </span>
-              ) : null;
-            })()}
           </Field>
           <Field icon={TextIcon}>
             <Textarea

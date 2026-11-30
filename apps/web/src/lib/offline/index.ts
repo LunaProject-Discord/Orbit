@@ -120,6 +120,7 @@ export function closeOffline(): void {
   session = null;
   sessionUserId = null;
   prefetchQueue.length = 0;
+  forgetSidebar();
   clearOpenMemo();
   setQueued([]);
   void closing?.then((current) => current.close()).catch(() => {});
@@ -130,6 +131,11 @@ export async function clearOffline(userId: string): Promise<void> {
   const closing = session;
   closeOffline();
   await closing?.catch(() => {});
+  try {
+    window.localStorage.removeItem(SIDEBAR_KEY);
+  } catch {
+    // 消せなくても、ほかの利用者には出さない (利用者の ID を照らし合わせる)。
+  }
   if (typeof indexedDB !== "undefined") {
     await IndexedDbStore.delete(databaseName(userId));
   }
@@ -168,22 +174,123 @@ async function withCache<T>(
   return value;
 }
 
-export function listAccounts(signal?: AbortSignal): Promise<Account[]> {
-  return withCache(
+// サイドバーをすぐ描くための、アカウントとフォルダの一覧の控え (メールとカレンダーで共通)。
+// 端末の保存先 (IndexedDB) は開くのを待つ必要があり、その間だけ読み込み中の表示が出て
+// しまうので、待たずに読める localStorage にも同じ一覧を置く。メモリー上にも持ち、
+// メールとカレンダーを行き来したときは読み直さない。
+let accountsMemo: Account[] | null = null;
+let mailboxesMemo: MailboxSummary[] | null = null;
+/** localStorage の控えを、この利用者についてもう読んだか。 */
+let sidebarRestored = false;
+
+const SIDEBAR_KEY = "orbit.sidebar.v1";
+
+function persistSidebar(): void {
+  if (!sessionUserId || !accountsMemo) return;
+  try {
+    window.localStorage.setItem(
+      SIDEBAR_KEY,
+      JSON.stringify({
+        userId: sessionUserId,
+        accounts: accountsMemo,
+        mailboxes: mailboxesMemo,
+      }),
+    );
+  } catch {
+    // 置けなくても (容量不足など)、端末の保存先から読める。
+  }
+}
+
+function restoreSidebar(): void {
+  if (sidebarRestored || !sessionUserId) return;
+  sidebarRestored = true;
+  try {
+    const value: unknown = JSON.parse(
+      window.localStorage.getItem(SIDEBAR_KEY) ?? "null",
+    );
+    if (!value || typeof value !== "object") return;
+    const { userId, accounts, mailboxes } = value as Record<string, unknown>;
+    // ほかの利用者の控えは出さない。
+    if (userId !== sessionUserId || !Array.isArray(accounts)) return;
+    accountsMemo ??= accounts as Account[];
+    if (Array.isArray(mailboxes)) {
+      mailboxesMemo ??= mailboxes as MailboxSummary[];
+    }
+  } catch {
+    // 読めなければ、端末の保存先から読む。
+  }
+}
+
+function forgetSidebar(): void {
+  accountsMemo = null;
+  mailboxesMemo = null;
+  sidebarRestored = false;
+}
+
+export async function listAccounts(signal?: AbortSignal): Promise<Account[]> {
+  const accounts = await withCache(
     () => api.listAccounts(signal),
     (cache, accounts) => cache.saveAccounts(accounts),
     (cache) => cache.loadAccounts(),
   );
+  restoreSidebar();
+  accountsMemo = accounts;
+  persistSidebar();
+  return accounts;
 }
 
-export function listAllMailboxes(
+export async function listAllMailboxes(
   signal?: AbortSignal,
 ): Promise<MailboxSummary[]> {
-  return withCache(
+  const mailboxes = await withCache(
     () => api.listAllMailboxes(signal),
     (cache, mailboxes) => cache.saveMailboxes(mailboxes),
     (cache) => cache.loadMailboxes(),
   );
+  restoreSidebar();
+  mailboxesMemo = mailboxes;
+  persistSidebar();
+  return mailboxes;
+}
+
+/** 前に取得したアカウントとフォルダの一覧 (名前・アイコン・色など)。 */
+export type SavedSidebar = {
+  accounts: Account[];
+  /** フォルダを保存していなければ null。 */
+  mailboxes: MailboxSummary[] | null;
+};
+
+/**
+ * 前に取得した一覧 (この画面を開いてから取得したものか、localStorage の控え)。
+ * 待たずに読める。無ければ null。
+ */
+export function peekSidebar(): SavedSidebar | null {
+  restoreSidebar();
+  return accountsMemo && accountsMemo.length > 0
+    ? { accounts: accountsMemo, mailboxes: mailboxesMemo }
+    : null;
+}
+
+/**
+ * 端末に保存してあるアカウントとフォルダの一覧。サーバーの応答を待たずにサイドバーを
+ * 描くために使う (メールとカレンダーで共通)。保存していなければ null。
+ * アカウントが 1 つも無い一覧は、保存が無いのと同じに扱う (「アカウントがありません」
+ * の画面を、サーバーに確かめる前に出さないため)。
+ */
+export async function loadSavedSidebar(): Promise<SavedSidebar | null> {
+  const memo = peekSidebar();
+  if (memo) return memo;
+  const cache = (await current())?.cache;
+  if (!cache) return null;
+  const [accounts, mailboxes] = await Promise.all([
+    cache.loadAccounts().catch(() => undefined),
+    cache.loadMailboxes().catch(() => undefined),
+  ]);
+  // 読んでいる間にサーバーから届いていれば、新しい方を返す。
+  const latest = peekSidebar();
+  if (latest) return latest;
+  if (!accounts || accounts.length === 0) return null;
+  return { accounts, mailboxes: mailboxes ?? null };
 }
 
 /** 1 つのアカウントのフォルダ (移動先を選ぶときに使う)。 */

@@ -1911,6 +1911,8 @@ export type SharedSettings = {
   calendarNotifications?: CalendarNotificationSettings;
   /** 利用者のタイムゾーン (段取り 9)。null は未設定。古いサーバーには無い (undefined)。 */
   timeZone?: string | null;
+  /** カレンダーを開いたときの表示。保存していなければ null。古いサーバーには無い。 */
+  calendarStartView?: CalendarStartView | null;
 };
 
 /** どの端末でも同じにする設定を取得する。 */
@@ -1937,6 +1939,21 @@ export async function saveDateFormat(dateFormat: DateStyle): Promise<void> {
 }
 
 /** メールを書くときの既定の形式を保存する。 */
+/** カレンダーを開いたときの表示 (広い画面とスマホ)。last は前回の表示。 */
+export type CalendarStartView = {
+  wide: "last" | "day" | "week" | "month" | "year" | "agenda";
+  narrow: "last" | "day" | "3day" | "month" | "year" | "agenda";
+};
+
+export async function saveCalendarStartView(
+  view: CalendarStartView,
+): Promise<void> {
+  await apiFetch("/v1/settings/calendar-start-view", {
+    method: "PUT",
+    body: view,
+  });
+}
+
 export async function saveComposeFormat(format: ComposeFormat): Promise<void> {
   await apiFetch("/v1/settings/compose-format", {
     method: "PUT",

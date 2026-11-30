@@ -1,5 +1,5 @@
 {
-  "id": "2d7575c4-e3db-444f-ab3d-cf3bb3b45c1c",
+  "id": "09c2d777-723f-4057-8a23-00065c2a944c",
   "prevId": "436e9d6a-52c2-47fa-95d7-04da73c9b5f7",
   "version": "7",
   "dialect": "postgresql",
@@ -4105,7 +4105,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"messages\".\"sender_check\" is null or (\"messages\".\"sender_check\"->>'version') is distinct from '2'",
+          "where": "\"messages\".\"sender_check\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5455,6 +5455,12 @@
         },
         "calendar_holidays": {
           "name": "calendar_holidays",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calendar_start_view": {
+          "name": "calendar_start_view",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

@@ -217,8 +217,15 @@ export type CalendarClient = {
   discard(opId: string): void;
   resolveConflict(id: string, action: ConflictAction): Promise<void>;
   /** 予定を探す。サーバーに届かなければ、端末の控えから探す。 */
-  /** sort を省くと古い順。 */
-  search(q: string, sort?: EventSearchSort): Promise<CalendarEvent[]>;
+  /**
+   * sort を省くと古い順。timeZone は after: / before: / during: の日付の区切りに使う
+   * (画面で使っているタイムゾーン)。
+   */
+  search(
+    q: string,
+    sort?: EventSearchSort,
+    timeZone?: string,
+  ): Promise<CalendarEvent[]>;
   /**
    * 端末の保存先に書けなかった変更があるか (容量不足など)。true の間は、送信待ちが
    * このウィンドウのメモリーにしか無い (閉じると失われる)。書けたら false に戻る。

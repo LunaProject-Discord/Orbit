@@ -1,3 +1,5 @@
+import { normalizeSearchPeriod } from "@orbit/core";
+
 /**
  * 検索欄に入力された文字列の解釈。
  *
@@ -8,7 +10,10 @@
  * - 先頭に - を付けると、その語を含まないメールに絞り込む。
  * - from: / to: / subject: / body: を付けると、探す場所を限定する (cc: は to: と同じ)。
  * - has:attachment、is:unread、is:read、is:starred で状態を絞り込む。
- * - after:2026-11-01 (その日以降)、before:2026-12-01 (その日より前) で期間を絞り込む。
+ * - after:2026-11-01 (その日より後。その日は含まない)、before:2026-12-01 (その日より前。その日は含まない)
+ *   で期間を絞り込む。どちらもその日を含まないのは Discord の検索と同じ (あおいさん指定)。
+ *   since: は after:、until: は before: の別名。その日を含めたいときは during: を使う。
+ * - during:2026-11-10 (その日)、during:2026-11 (その月)、during:2026 (その年) で期間を絞り込む。
  * - folder:受信トレイ (in: でも可) で、そのフォルダにあるメールに絞り込む。名前は、アプリでの
  *   表示名・受信トレイなどの役割の名前・メールサーバー上の名前やパスのどれかと一致すればよく、
  *   アカウントはまたぐ (どのアカウントの受信トレイでもよい)。
@@ -41,7 +46,9 @@ export type SearchLeaf =
   /** この日 (YYYY-MM-DD) 以降。 */
   | { kind: "since"; date: string }
   /** この日 (YYYY-MM-DD) より前 (この日は含まない)。 */
-  | { kind: "before"; date: string };
+  | { kind: "before"; date: string }
+  /** from の日から to の前の日まで (YYYY-MM-DD。to は含まない)。 */
+  | { kind: "during"; from: string; to: string };
 
 /** 条件の木。and / or は子のすべて / どれか、not は子に当てはまらないもの。 */
 export type SearchNode =
@@ -66,6 +73,8 @@ export type ParsedSearch = {
   since?: string;
   /** この日 (YYYY-MM-DD) より前 (この日は含まない)。 */
   before?: string;
+  /** from の日から to の前の日まで (to は含まない)。 */
+  during?: { from: string; to: string };
 };
 
 /** 1 回の検索で使う語 (語句とフォルダ) の上限。超えた分は無視する。 */
@@ -156,6 +165,13 @@ export function normalizeDate(value: string): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+/** YYYY-MM-DD の翌日。 */
+function nextDay(date: string): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + 1);
+  return value.toISOString().slice(0, 10);
+}
+
 /** 語 1 つを条件の葉にする。 */
 function leafOf(token: { text: string }): SearchLeaf | null {
   let text = token.text;
@@ -196,12 +212,17 @@ function leafOf(token: { text: string }): SearchLeaf | null {
     }
   }
   if (!negated && (key === "after" || key === "since")) {
+    // after: (と別名の since:) はその日を含まない。葉は翌日の 0 時以降にする。
     const date = normalizeDate(value);
-    if (date) return { kind: "since", date };
+    if (date) return { kind: "since", date: nextDay(date) };
   }
   if (!negated && (key === "before" || key === "until")) {
     const date = normalizeDate(value);
     if (date) return { kind: "before", date };
+  }
+  if (!negated && key === "during") {
+    const period = normalizeSearchPeriod(value);
+    if (period) return { kind: "during", ...period };
   }
   // 演算子として解釈できなければ、入力そのままを語として探す (URL や「Re:」など)。
   return textLeaf("any", text);
@@ -322,6 +343,9 @@ function noteTopLevel(search: ParsedSearch, node: SearchNode) {
       break;
     case "before":
       search.before = node.date;
+      break;
+    case "during":
+      search.during = { from: node.from, to: node.to };
       break;
   }
 }

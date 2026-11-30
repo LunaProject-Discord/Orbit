@@ -97,6 +97,55 @@ describe("Google の updateCalendar", () => {
   });
 });
 
+describe("Google の updateCalendar の権限", () => {
+  it("書き換えの権限が無ければ同期先へは書かず、Orbit だけの値にする", async () => {
+    const { sent, fetchFn } = recorder(() => ({ status: 200, json: {} }));
+    const ctx = makeProviderContext({ fetchFn });
+    ctx.account.oauthScopes = [
+      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    ].join(" ");
+    const result = await createGoogleProvider().updateCalendar?.(
+      ctx,
+      makeCalendarRow({
+        remoteId: "work@example.com",
+        providerState: { accessRole: "owner" },
+      }),
+      { name: "仕事", description: "説明", color: "#336699" },
+    );
+    expect(sent).toEqual([]);
+    expect(result?.written).toEqual({});
+    expect(new Set(result?.skipped)).toEqual(
+      new Set(["name", "description", "color"]),
+    );
+  });
+
+  it("権限不足 (403) はアカウントの同期を止めず、書けなかった項目にする", async () => {
+    const { fetchFn } = recorder(() => ({
+      status: 403,
+      json: {
+        error: {
+          code: 403,
+          message: "Request had insufficient authentication scopes.",
+          errors: [{ reason: "insufficientPermissions" }],
+          status: "PERMISSION_DENIED",
+          details: [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }],
+        },
+      },
+    }));
+    const result = await createGoogleProvider().updateCalendar?.(
+      makeProviderContext({ fetchFn }),
+      makeCalendarRow({
+        remoteId: "shared@example.com",
+        providerState: { accessRole: "reader" },
+      }),
+      { name: "共有", color: "#336699" },
+    );
+    expect(result?.written).toEqual({});
+    expect(new Set(result?.skipped)).toEqual(new Set(["name", "color"]));
+  });
+});
+
 describe("Microsoft の updateCalendar", () => {
   it("色は近い既定の色にし、説明は書かない", async () => {
     const { sent, fetchFn } = recorder((entry) => ({

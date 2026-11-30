@@ -55,10 +55,10 @@ import {
 } from "@/components/calendar/use-event-drag";
 import { CalendarViewMenu } from "@/components/calendar/view-menu";
 import { YearView } from "@/components/calendar/year-view";
+import { rememberSearch, SearchBox } from "@/components/mail/search-bar";
 import { useSidebarPeek } from "@/components/mail/sidebar-rail";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { NOTICE_MS, showNotice } from "@/components/mail/toasts";
-import { SearchField } from "@/components/search-field";
 import { ToolbarButton } from "@/components/toolbar-button";
 import {
   AlertDialog,
@@ -73,6 +73,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { accountColorHex } from "@/lib/account-colors";
+import type { CalendarStartView } from "@/lib/api";
 import { type Account, ApiError, NetworkError, type User } from "@/lib/api";
 import {
   type Calendar,
@@ -155,15 +156,29 @@ import {
 } from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
 import {
+  calendarNameSuggestions,
+  calendarSearchGrammar,
+} from "@/lib/calendar/search-grammar";
+import {
   DEFAULT_EVENT_SEARCH_SORT,
   type EventSearchSort,
   nextEventSearchSort,
 } from "@/lib/calendar/search-sort";
+import {
+  refreshCalendarStartView,
+  useCalendarStartView,
+} from "@/lib/calendar/start-view-settings";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
-import { listAccounts, useOnline } from "@/lib/offline";
-import { type Preferences, usePreferences } from "@/lib/preferences";
+import {
+  listAccounts,
+  loadSavedSidebar,
+  peekSidebar,
+  useOnline,
+} from "@/lib/offline";
+import { usePreferences } from "@/lib/preferences";
+import { completeQuery } from "@/lib/search-input";
 import { openSettings } from "@/lib/settings-route";
 import { isTypingTarget, resolveShortcut } from "@/lib/shortcuts";
 import {
@@ -206,6 +221,8 @@ const SEARCH_INPUT_ID = "calendar-search-input";
 const BACK_PENDING_TIMEOUT_MS = 1000;
 /** 検索欄の入力が止まってから検索を始めるまでの時間 (Mail と同じ)。 */
 const SEARCH_DELAY_MS = 300;
+/** アカウントの一覧を読み込む前の、空の一覧 (描画のたびに作り直さない)。 */
+const NO_ACCOUNTS: Account[] = [];
 /**
  * 予定の表示 (日・週・月など) の枠。前後の移動や表示の切り替えでは、この枠だけを動かして入れ替える
  * (globals.css の「画面の切り替えの動き」の calendar-body)。
@@ -236,7 +253,11 @@ export function CalendarApp({ user }: { user: User }) {
   // 日付と時刻の書式が変わったら、見出しなどを描き直す。
   const dateStyle = useDateStyle();
 
-  const preferences = usePreferences();
+  const startSetting = useCalendarStartView();
+  // 開いたときの表示はどの端末でも同じ (サーバーの設定)。届くまでは前回の控えを使う。
+  useEffect(() => {
+    void refreshCalendarStartView();
+  }, []);
   const initialRoute = useMemo(
     () => parseCalendarRoute(window.location.pathname),
     [],
@@ -247,14 +268,21 @@ export function CalendarApp({ user }: { user: User }) {
   );
   // 広い画面には 3 日が無いので、週にして見せる (狭い画面では週も選べる)。
   const shownView: CalendarView = (() => {
-    const chosen = view ?? startView(medium, preferences);
+    const chosen = view ?? startView(medium, startSetting);
     if (medium && chosen === "3day") return "week";
     // スマホには週の表示が無い (狭くて読めないため)。週の URL や前に選んだ週は 3 日で出す。
     if (!medium && chosen === "week") return "3day";
     return chosen;
   })();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  // アカウントの一覧 (サイドバーの見出しの名前・アイコン・色)。前に取得したものがあれば
+  // すぐ出す。無ければ、読み込み終えるまで null (メールと同じく、サイドバーに出さない)。
+  const [loadedAccounts, setLoadedAccounts] = useState<Account[] | null>(
+    () => peekSidebar()?.accounts ?? null,
+  );
+  /** アカウントの一覧を取得できなかった (端末にも保存が無い)。 */
+  const [accountsFailed, setAccountsFailed] = useState(false);
+  const accounts = loadedAccounts ?? NO_ACCOUNTS;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarShown, setSidebarShown] = useState(true);
   const [selected, setSelected] = useState<{
@@ -293,6 +321,8 @@ export function CalendarApp({ user }: { user: User }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CalendarEvent[] | null>(null);
+  /** results を探した検索の語 (結果で目立たせる語と、最近の検索に残す語)。 */
+  const [searchedQuery, setSearchedQuery] = useState("");
   /** 検索結果の並び順 (既定は古い順)。 */
   const [searchSort, setSearchSort] = useState<EventSearchSort>(
     DEFAULT_EVENT_SEARCH_SORT,
@@ -558,14 +588,30 @@ export function CalendarApp({ user }: { user: User }) {
     if (storageFailed) showNotice(STORAGE_ERROR);
   }, [storageFailed]);
 
-  // アカウントの一覧 (サイドバーの見出し)。メールの端末の控えから読む。
-  // カレンダーが変わったら (アカウントの追加など) 読み直す。
+  // アカウントの一覧 (サイドバーの見出し)。端末に保存してある一覧 (メールと共通) を
+  // サーバーの応答より先に出す。サーバーから先に届いていれば、そちらを使う。
+  useEffect(() => {
+    let cancelled = false;
+    void loadSavedSidebar().then((saved) => {
+      if (cancelled || !saved) return;
+      setLoadedAccounts((current) => current ?? saved.accounts);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // サーバーから取得する。カレンダーが変わったら (アカウントの追加など) 読み直す。
   useEffect(() => {
     if (calendars === null) return;
     const controller = new AbortController();
     listAccounts(controller.signal)
-      .then(setAccounts)
-      .catch(() => {});
+      .then((list) => {
+        setLoadedAccounts(list);
+        setAccountsFailed(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAccountsFailed(true);
+      });
     return () => controller.abort();
   }, [calendars]);
 
@@ -638,8 +684,17 @@ export function CalendarApp({ user }: { user: User }) {
     [calendarIndex, merged, accounts],
   );
   const groups = useMemo(
-    () => groupCalendars(calendars ?? [], accounts),
-    [calendars, accounts],
+    () =>
+      groupCalendars(calendars ?? [], accounts, {
+        // 一覧を取得できなかったときだけ、名前の分からないアカウントのまとまりを出す。
+        unknownAccounts: accountsFailed,
+      }),
+    [calendars, accounts, accountsFailed],
+  );
+  /** 検索欄の calendar: の候補 (サイドバーと同じまとまりのカレンダーの名前)。 */
+  const calendarNameOptions = useCallback(
+    (text: string) => calendarNameSuggestions(groups, text),
+    [groups],
   );
   const writable = useMemo(
     () => (calendars ?? []).filter((calendar) => !calendar.readOnly),
@@ -1244,9 +1299,15 @@ export function CalendarApp({ user }: { user: User }) {
     if (!client) return;
     try {
       // サーバーに届かなければ、client が端末の控えから探す。
-      const found = await client.search(trimmed, searchSortRef.current);
+      // after: などの日付は、画面で使っているタイムゾーンで区切る。
+      const found = await client.search(
+        trimmed,
+        searchSortRef.current,
+        timeZone,
+      );
       if (request !== searchRequest.current) return;
       setResults(found);
+      setSearchedQuery(trimmed);
       // 広い画面の検索も、戻る操作で閉じられるよう履歴に積む (スマホは開いたときに積んである)。
       pushSearchEntry();
     } catch {
@@ -1257,21 +1318,23 @@ export function CalendarApp({ user }: { user: User }) {
   const runSearchRef = useRef(runSearch);
   runSearchRef.current = runSearch;
   // 検索欄の入力が止まったら検索する (Mail と同じ)。並び順を変えたときは、すぐに探し直す。
+  // 値をまだ入れていない演算子 (「title:」だけなど) は除いて探し、語が変わらなければ探し直さない。
+  const searchText = completeQuery(query, calendarSearchGrammar);
   const searchedSortRef = useRef(searchSort);
   // biome-ignore lint/correctness/useExhaustiveDependencies: client は用意できたときに探し直すきっかけとして使う
   useEffect(() => {
     const sortChanged = searchedSortRef.current !== searchSort;
     searchedSortRef.current = searchSort;
-    if (!query.trim()) {
+    if (!searchText) {
       searchRequest.current += 1;
       return;
     }
     const timer = setTimeout(
-      () => void runSearchRef.current(query),
+      () => void runSearchRef.current(searchText),
       sortChanged ? 0 : SEARCH_DELAY_MS,
     );
     return () => clearTimeout(timer);
-  }, [query, searchSort, client]);
+  }, [searchText, searchSort, client]);
   /** 検索を開いたことを履歴に積む (戻る操作で閉じられるよう。Mail の検索画面と同じ)。 */
   const pushSearchEntry = () => {
     if (isSearchEntry()) return;
@@ -1294,6 +1357,7 @@ export function CalendarApp({ user }: { user: User }) {
     setSearchOpen(false);
     setQuery("");
     setResults(null);
+    setSearchedQuery("");
     if (!isSearchEntry()) return;
     window.history.back();
     // Android の WebView では戻れないことがある。そのときは、印だけ外す。
@@ -1455,7 +1519,7 @@ export function CalendarApp({ user }: { user: User }) {
 
   const content = results ? (
     <SearchResults
-      query={query}
+      query={searchedQuery}
       events={results}
       calendars={calendarIndex}
       colorOf={colorOf}
@@ -1465,6 +1529,8 @@ export function CalendarApp({ user }: { user: User }) {
         setSearchSort((current) => nextEventSearchSort(current, key))
       }
       onOpen={(event, day) => {
+        // 検索結果から開いたら、その検索を「最近の検索」に残す (Mail と同じ)。
+        rememberSearch(searchedQuery, calendarSearchGrammar);
         closeSearch();
         goTo(day, "day");
         void event;
@@ -1577,6 +1643,9 @@ export function CalendarApp({ user }: { user: User }) {
     <CalendarSidebar
       user={user}
       groups={groups}
+      loading={
+        calendars === null || (loadedAccounts === null && !accountsFailed)
+      }
       colorOf={colorOf}
       today={today}
       selected={date}
@@ -1737,17 +1806,22 @@ export function CalendarApp({ user }: { user: User }) {
                 }}
               />
               {/* 検索欄は Mail と同じく右端。フォーカスすると左へ広がり、表示の切り替えに重なる。 */}
-              <SearchField
+              <SearchBox
+                key="popup"
                 variant="popup"
+                grammar={calendarSearchGrammar}
                 inputId={SEARCH_INPUT_ID}
-                label="予定を検索"
+                nameSuggestions={calendarNameOptions}
                 placeholder="検索"
-                value={query}
-                onChange={(text) => {
+                value={{ text: query }}
+                onChange={({ text }) => {
                   setQuery(text);
                   if (!text && results) closeSearch();
                 }}
-                onSubmit={(text) => void runSearch(text)}
+                onSubmit={(text) => {
+                  setQuery(text);
+                  void runSearch(completeQuery(text, calendarSearchGrammar));
+                }}
               />
             </div>
           </header>
@@ -1757,18 +1831,23 @@ export function CalendarApp({ user }: { user: User }) {
             data-titlebar=""
             className="flex h-14 shrink-0 items-center border-b px-4"
           >
-            <SearchField
+            <SearchBox
+              key="screen"
               variant="screen"
+              grammar={calendarSearchGrammar}
               inputId={SEARCH_INPUT_ID}
-              label="予定を検索"
+              nameSuggestions={calendarNameOptions}
               placeholder="予定を検索"
               autoFocus
-              value={query}
-              onChange={(text) => {
+              value={{ text: query }}
+              onChange={({ text }) => {
                 setQuery(text);
                 if (!text) setResults(null);
               }}
-              onSubmit={(text) => void runSearch(text)}
+              onSubmit={(text) => {
+                setQuery(text);
+                void runSearch(completeQuery(text, calendarSearchGrammar));
+              }}
               onClose={closeSearch}
               className="h-full flex-1"
             />
@@ -2198,13 +2277,8 @@ function lastViewKey(medium: boolean): string {
 }
 
 /** カレンダーを開いたときの表示 (設定の「表示」の「開いたときの表示」)。 */
-function startView(
-  medium: boolean,
-  preferences: Pick<Preferences, "calendarStartWide" | "calendarStartNarrow">,
-): CalendarView {
-  const chosen = medium
-    ? preferences.calendarStartWide
-    : preferences.calendarStartNarrow;
+function startView(medium: boolean, setting: CalendarStartView): CalendarView {
+  const chosen = medium ? setting.wide : setting.narrow;
   if (chosen !== "last") return chosen;
   const fallback: CalendarView = medium ? "week" : "3day";
   try {

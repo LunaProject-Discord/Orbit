@@ -4,19 +4,20 @@ import {
   googleCalendarWebhookUrl,
   normalizeRecurrenceId,
 } from "@orbit/core";
-import type {
-  CalendarPropName,
-  CalendarPropsResult,
-  CalendarPropsWrite,
-  CalendarProvider,
-  CalendarProviderDeps,
-  CalendarRow,
-  EventDelta,
-  EventSnapshot,
-  ProviderContext,
-  RemoteCalendar,
-  RemoteEvent,
-  WriteResult,
+import {
+  CalendarAuthError,
+  type CalendarPropName,
+  type CalendarPropsResult,
+  type CalendarPropsWrite,
+  type CalendarProvider,
+  type CalendarProviderDeps,
+  type CalendarRow,
+  type EventDelta,
+  type EventSnapshot,
+  type ProviderContext,
+  type RemoteCalendar,
+  type RemoteEvent,
+  type WriteResult,
 } from "../provider.js";
 import {
   failure,
@@ -299,6 +300,49 @@ function foregroundOf(color: string): string {
  * - 説明: 持ち主だけ calendars の description。ほかは書けない (Orbit だけ)。
  * 誕生日のカレンダー (Orbit が作る仮のもの) はどれも書けない。
  */
+const GOOGLE_FULL_SCOPE = "https://www.googleapis.com/auth/calendar";
+/** calendarList (色・自分だけの名前) を書き換えられる権限。 */
+const CALENDAR_LIST_WRITE_SCOPES = [
+  GOOGLE_FULL_SCOPE,
+  "https://www.googleapis.com/auth/calendar.calendarlist",
+];
+/** calendars (持ち主の名前・説明) を書き換えられる権限。 */
+const CALENDARS_WRITE_SCOPES = [
+  GOOGLE_FULL_SCOPE,
+  "https://www.googleapis.com/auth/calendar.calendars",
+];
+
+/**
+ * 許可された権限で書けるか。Orbit が求める権限 (calendar.events と calendarlist.readonly) では
+ * どちらも書けないので、ふつうは同期先へは書かず Orbit の中だけで使う。
+ * 許可された権限が分からない (記録が無い) ときは試す (権限不足は書けない項目として扱う)。
+ */
+function grants(ctx: ProviderContext, scopes: readonly string[]): boolean {
+  const recorded = ctx.account.oauthScopes;
+  if (!recorded) return true;
+  const granted = new Set(recorded.split(/\s+/));
+  return scopes.some((scope) => granted.has(scope));
+}
+
+/**
+ * 書き換えの要求。権限不足 (403 insufficientPermissions など) は、アカウントの同期を
+ * 止める認証の失敗にせず、書けなかった (null) とする。
+ */
+async function tryWrite<T>(
+  ctx: ProviderContext,
+  path: string,
+  init: Parameters<typeof googleRequest>[2],
+): Promise<GoogleResponse<T> | null> {
+  try {
+    return await googleRequest<T>(ctx, path, init);
+  } catch (error) {
+    if (error instanceof CalendarAuthError && error.consentRequired) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function updateGoogleCalendar(
   ctx: ProviderContext,
   calendar: CalendarRow,
@@ -324,12 +368,14 @@ async function updateGoogleCalendar(
   }
   if (props.name !== undefined && !owner) list.summaryOverride = props.name;
   if (Object.keys(list).length > 0) {
-    const response = await googleRequest<GoogleCalendarListEntry>(
-      ctx,
-      `/users/me/calendarList/${segment(calendarId)}`,
-      { method: "PATCH", query: { colorRgbFormat: true }, body: list },
-    );
-    if (response.ok) {
+    const response = grants(ctx, CALENDAR_LIST_WRITE_SCOPES)
+      ? await tryWrite<GoogleCalendarListEntry>(
+          ctx,
+          `/users/me/calendarList/${segment(calendarId)}`,
+          { method: "PATCH", query: { colorRgbFormat: true }, body: list },
+        )
+      : null;
+    if (response?.ok) {
       if (list.backgroundColor !== undefined) {
         written.color = colorOf(response.body.backgroundColor) ?? props.color;
       }
@@ -352,14 +398,14 @@ async function updateGoogleCalendar(
     else skipped.push("description");
   }
   if (Object.keys(own).length > 0) {
-    const response = await googleRequest<{
-      summary?: string;
-      description?: string;
-    }>(ctx, `/calendars/${segment(calendarId)}`, {
-      method: "PATCH",
-      body: own,
-    });
-    if (response.ok) {
+    const response = grants(ctx, CALENDARS_WRITE_SCOPES)
+      ? await tryWrite<{ summary?: string; description?: string }>(
+          ctx,
+          `/calendars/${segment(calendarId)}`,
+          { method: "PATCH", body: own },
+        )
+      : null;
+    if (response?.ok) {
       if (own.summary !== undefined) {
         written.name = response.body.summary ?? (props.name as string);
       }

@@ -45,12 +45,10 @@ import {
 } from "@/lib/search-contacts";
 import { type FolderSuggestion, folderSuggestions } from "@/lib/search-folders";
 import {
-  ADDRESS_OPERATORS,
   addSearchHistory,
+  canonicalKey,
   chipLabel,
   completeQuery,
-  DATE_OPERATORS,
-  FOLDER_OPERATORS,
   type GroupItem,
   hasOpenSpace,
   type InPlaceDraft,
@@ -58,19 +56,22 @@ import {
   inPlaceText,
   joinChips,
   joinSearchInput,
+  mailSearchGrammar,
   normalizeQuery,
-  OPERATOR_VALUES,
   quoteValue,
   readSearchHistory,
   removeSearchHistory,
   replaceToken,
-  SEARCH_OPERATORS,
+  SEARCH_GROUPING,
   type SearchChip,
+  type SearchGrammar,
   type SearchInputParts,
   type SearchOperator,
   splitChipRaw,
+  splitChips,
   splitSearchInput,
   tokenAt,
+  valueSpecOf,
   writeSearchHistory,
 } from "@/lib/search-input";
 
@@ -82,6 +83,8 @@ type Suggestion = {
   id: string;
   icon: ReactNode;
   label: ReactNode;
+  /** 読み上げ用の名前 (label が文字だけでないとき)。 */
+  ariaLabel?: string;
   /** 行の右に添える説明。 */
   detail?: ReactNode;
   apply: () => void;
@@ -101,17 +104,36 @@ const operatorIcons: Record<SearchOperator["key"], ReactNode> = {
   is: <FlagIcon />,
   after: <CalendarIcon />,
   before: <CalendarIcon />,
+  during: <CalendarIcon />,
 };
 
-/** 検索した語を、この端末の「最近の検索」に残す。 */
-export function rememberSearch(text: string) {
-  if (normalizeQuery(text) === "") return;
-  writeSearchHistory(addSearchHistory(readSearchHistory(), text));
+/** Mail の検索の書き方に、演算子のアイコンを添えたもの (SearchBox の既定)。 */
+const MAIL_GRAMMAR: SearchGrammar = {
+  ...mailSearchGrammar,
+  icons: operatorIcons,
+};
+
+/** 演算子のアイコン (別名は正規の演算子のもの)。 */
+function grammarIcon(grammar: SearchGrammar, key: string): ReactNode {
+  return grammar.icons?.[canonicalKey(grammar, key)];
 }
 
-type Props = {
-  value: SearchParams;
-  onChange: (value: SearchParams) => void;
+/** 検索した語を、この端末の「最近の検索」に残す。 */
+export function rememberSearch(
+  text: string,
+  grammar: SearchGrammar = MAIL_GRAMMAR,
+) {
+  if (normalizeQuery(text) === "") return;
+  writeSearchHistory(
+    addSearchHistory(readSearchHistory(grammar), text),
+    grammar,
+  );
+}
+
+type Props<T extends { text: string }> = {
+  /** 検索欄の値。text が入力の全体 (Mail は探す範囲なども一緒に持つ)。 */
+  value: T;
+  onChange: (value: T) => void;
   /** Enter などで検索を確定した (入力が止まるのを待たずに、この語で検索する)。 */
   onSubmit: (text: string) => void;
   /** 検索欄に出す案内 (「すべてのアカウントから検索」など)。 */
@@ -133,13 +155,22 @@ type Props = {
     mailboxes: readonly MailboxSummary[];
     accounts: readonly Account[];
   };
+  /** 検索の書き方 (演算子の定義)。省略すると Mail の書き方。 */
+  grammar?: SearchGrammar;
+  /** 入力欄の id (ショートカットキーで移るときに使う)。省略すると Mail の検索欄の id。 */
+  inputId?: string;
+  /**
+   * 名前の候補 (grammar.nameKeys の演算子の値。Calendar のカレンダー名など)。folders より優先する。
+   * query は入力中の値。
+   */
+  nameSuggestions?: (query: string) => FolderSuggestion[];
 };
 
 /**
  * 検索欄。入力中の語に合わせて、演算子 (from: など)、相手のアドレス、日付、最近の検索、
  * 開いているメールの中の検索を候補に出す (Discord の検索欄のような動き)。
  */
-export function SearchBox({
+export function SearchBox<T extends { text: string }>({
   value,
   onChange,
   onSubmit,
@@ -150,7 +181,10 @@ export function SearchBox({
   autoFocus,
   className,
   folders,
-}: Props) {
+  grammar = MAIL_GRAMMAR,
+  inputId = SEARCH_INPUT_ID,
+  nameSuggestions,
+}: Props<T>) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -175,7 +209,10 @@ export function SearchBox({
    * チップの中で値を入力する。欄 (input) には、入力中の条件の値か、条件以外の語を出す。
    */
   const full = value.text;
-  const parts = splitSearchInput(full);
+  /** 入力を、この書き方でチップなどに分ける。 */
+  const splitInput = (input: string) =>
+    splitSearchInput(input, SEARCH_GROUPING, grammar);
+  const parts = splitInput(full);
   /**
    * 確定したチップをその場で編集しているとき (押すか、矢印キーで入ったとき)。
    * 編集中の値は検索の書き方として成り立たないこともあるので、入力の全体からは読み直さず、
@@ -222,22 +259,25 @@ export function SearchBox({
       : tokenAt(words, Math.min(caret, words.length));
   const screen = variant === "screen";
 
-  const contactQuery = ADDRESS_OPERATORS.includes(
-    token.key as (typeof ADDRESS_OPERATORS)[number],
-  )
+  const contactQuery = grammar.contactKeys.includes(token.key)
     ? token.value
     : token.key === "" && token.value.length >= 1
       ? token.value
       : null;
-  const isFolderKey = FOLDER_OPERATORS.includes(
-    token.key as (typeof FOLDER_OPERATORS)[number],
-  );
+  const isFolderKey = grammar.nameKeys.includes(token.key);
   const folderOptions = useMemo(
     () =>
-      isFolderKey && folders
-        ? folderSuggestions(folders.mailboxes, folders.accounts, token.value, 8)
-        : [],
-    [isFolderKey, folders, token.value],
+      isFolderKey && nameSuggestions
+        ? nameSuggestions(token.value)
+        : isFolderKey && folders
+          ? folderSuggestions(
+              folders.mailboxes,
+              folders.accounts,
+              token.value,
+              8,
+            )
+          : [],
+    [isFolderKey, folders, nameSuggestions, token.value],
   );
   const contacts = useSearchContacts(
     contactQuery ?? "",
@@ -260,7 +300,7 @@ export function SearchBox({
    */
   const apply = (next: string, nextCaret?: number) => {
     onChange({ ...value, text: next });
-    const after = splitSearchInput(next);
+    const after = splitInput(next);
     const changed =
       after.chips.length !== chips.length ||
       after.editing?.key !== editing?.key ||
@@ -270,7 +310,7 @@ export function SearchBox({
     else if (nextCaret !== undefined) placeCaret(nextCaret);
   };
   const setFull = (next: string) => {
-    const after = splitSearchInput(next);
+    const after = splitInput(next);
     onChange({ ...value, text: next });
     placeCaret(inputView(after).length);
   };
@@ -353,12 +393,12 @@ export function SearchBox({
    * 空なら捨てる。その場で編集しているチップも元の位置に確定する。
    */
   const settledParts = (): { chips: SearchChip[]; rest: string } => {
-    if (inPlace) return flattenParts(splitSearchInput(inPlace.text));
+    if (inPlace) return flattenParts(splitInput(inPlace.text));
     if (editing && editing.value.trim() !== "") {
-      return flattenParts(splitSearchInput(`${full} `));
+      return flattenParts(splitInput(`${full} `));
     }
     return flattenParts(
-      splitSearchInput(
+      splitInput(
         joinSearchInput({ chips, rest, open: openGroup, tail, editing: null }),
       ),
     );
@@ -422,7 +462,7 @@ export function SearchBox({
    */
   const leaveChip = (to: "next" | "prev" | "end" | "start" | "none") => {
     if (!inPlace) return;
-    const parts = splitSearchInput(inPlace.text);
+    const parts = splitInput(inPlace.text);
     const settled = flattenParts(parts);
     const kept = settled.chips.length > inPlace.others.length;
     if (to === "prev") {
@@ -483,7 +523,7 @@ export function SearchBox({
     onChange({ ...value, text: nextText });
     if (done) {
       setInPlace(null);
-      placeCaret(inputView(splitSearchInput(nextText)).length);
+      placeCaret(inputView(splitInput(nextText)).length);
       return;
     }
     setInPlace({ ...draft, text: nextText });
@@ -502,7 +542,7 @@ export function SearchBox({
       const nextText = inPlaceText(inPlace.others, inPlace.at, draft, nextRest);
       onChange({ ...value, text: nextText });
       setInPlace(null);
-      placeCaret(inputView(splitSearchInput(nextText)).length);
+      placeCaret(inputView(splitInput(nextText)).length);
       return;
     }
     if (editing) {
@@ -524,8 +564,8 @@ export function SearchBox({
     );
   };
   const submit = (query = full) => {
-    rememberSearch(query);
-    setHistory(readSearchHistory());
+    rememberSearch(query, grammar);
+    setHistory(readSearchHistory(grammar));
     setOpen(false);
     onSubmit(query);
     // スマホでは、画面のキーボードを閉じて結果を見せる。
@@ -533,6 +573,7 @@ export function SearchBox({
   };
 
   const sections = buildSections({
+    grammar,
     text: full,
     token,
     contacts: contactQuery === null ? [] : contacts,
@@ -550,31 +591,25 @@ export function SearchBox({
       submit(query);
     },
     removeHistory: (query) => {
-      const next = removeSearchHistory(readSearchHistory(), query);
-      writeSearchHistory(next);
+      const next = removeSearchHistory(readSearchHistory(grammar), query);
+      writeSearchHistory(next, grammar);
       setHistory(next);
     },
     clearHistory: () => {
-      writeSearchHistory([]);
+      writeSearchHistory([], grammar);
       setHistory([]);
     },
   });
   const items = sections.flatMap((section) => section.items);
-  const dateKey = DATE_OPERATORS.includes(
-    token.key as (typeof DATE_OPERATORS)[number],
-  )
-    ? token.key
-    : null;
+  const dateKey = grammar.dateKeys.includes(token.key) ? token.key : null;
   const showPanel = open && (items.length > 0 || dateKey !== null);
 
   // 入力中の語が変わったら、候補の選択を戻す。演算子の値の候補は、最初の行を選んでおく。
   const tokenKey = `${token.start}:${token.key}:${token.value}`;
   const prefersFirst =
     token.key !== "" &&
-    (ADDRESS_OPERATORS.includes(
-      token.key as (typeof ADDRESS_OPERATORS)[number],
-    ) ||
-      token.key in OPERATOR_VALUES);
+    (grammar.contactKeys.includes(token.key) ||
+      valueSpecOf(grammar, token.key) !== undefined);
   const [shownToken, setShownToken] = useState(tokenKey);
   if (shownToken !== tokenKey) {
     setShownToken(tokenKey);
@@ -683,7 +718,7 @@ export function SearchBox({
   }, [autoFocus]);
 
   const openPanel = () => {
-    setHistory(readSearchHistory());
+    setHistory(readSearchHistory(grammar));
     setOpen(true);
   };
 
@@ -907,9 +942,7 @@ export function SearchBox({
             {dateKey && (
               <div className="flex flex-col border-b" data-search-calendar="">
                 <p className="px-3 pt-3 font-medium text-muted-foreground text-xs">
-                  {dateKey === "after" || dateKey === "since"
-                    ? "この日以降のメールを探す"
-                    : "この日より前のメールを探す"}
+                  {grammar.dateTitles[canonicalKey(grammar, dateKey)]}
                 </p>
                 <Calendar
                   mode="single"
@@ -953,6 +986,7 @@ export function SearchBox({
                           key={item.id}
                           id={`${id}-option-${itemIndex}`}
                           role="option"
+                          aria-label={item.ariaLabel}
                           aria-selected={itemIndex === activeIndex}
                           onClick={item.apply}
                           onPointerMove={() => setActive(itemIndex)}
@@ -1055,7 +1089,7 @@ export function SearchBox({
                   const order =
                     inPlace && index >= inPlace.at ? index + 1 : index;
                   if (chip.items) {
-                    const description = groupDescription(chip.items);
+                    const description = groupDescription(chip.items, grammar);
                     return (
                       <li
                         key={`${index}:${chip.raw}`}
@@ -1069,7 +1103,11 @@ export function SearchBox({
                           onClick={() => editChip(index)}
                           className="-ml-1 flex min-w-0 cursor-pointer items-center gap-1 self-stretch rounded-sm pl-1 outline-none transition-colors hover:bg-current/5 focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <GroupItems items={chip.items} screen={screen} />
+                          <GroupItems
+                            items={chip.items}
+                            screen={screen}
+                            grammar={grammar}
+                          />
                         </button>
                         <button
                           type="button"
@@ -1083,7 +1121,7 @@ export function SearchBox({
                       </li>
                     );
                   }
-                  const { label, value: chipValue } = chipLabel(chip);
+                  const { label, value: chipValue } = chipLabel(chip, grammar);
                   return (
                     <li
                       // 同じ条件を 2 回書くこともあるので、位置も含める。
@@ -1103,6 +1141,7 @@ export function SearchBox({
                           chipKey={chip.key}
                           label={label}
                           negated={chip.negated}
+                          grammar={grammar}
                         />
                         <span
                           className={cn(
@@ -1157,7 +1196,11 @@ export function SearchBox({
                     "hidden group-focus-within/search:flex @3xl/pane:flex",
                 )}
               >
-                <GroupItems items={openGroup.items} screen={screen} />
+                <GroupItems
+                  items={openGroup.items}
+                  screen={screen}
+                  grammar={grammar}
+                />
               </span>
             )}
             {/* 入力中の条件は、欄 (input) ごとチップに包む。欄は作り直さない (フォーカスを保つ) よう、
@@ -1178,19 +1221,23 @@ export function SearchBox({
                 <ChipHead
                   chipKey={slot.key}
                   label={
-                    chipLabel({
-                      raw: "",
-                      key: slot.key,
-                      value: "",
-                      negated: slot.negated,
-                    }).label
+                    chipLabel(
+                      {
+                        raw: "",
+                        key: slot.key,
+                        value: "",
+                        negated: slot.negated,
+                      },
+                      grammar,
+                    ).label
                   }
                   negated={slot.negated}
+                  grammar={grammar}
                 />
               )}
               <input
                 ref={inputRef}
-                id={SEARCH_INPUT_ID}
+                id={inputId}
                 type="text"
                 role="combobox"
                 aria-expanded={showPanel}
@@ -1204,14 +1251,14 @@ export function SearchBox({
                 enterKeyHint="search"
                 autoComplete="off"
                 spellCheck={false}
-                aria-label="メールを検索"
+                aria-label={grammar.inputLabel}
                 style={{ order: SLOT_ORDER }}
                 placeholder={
                   slot
-                    ? (SEARCH_OPERATORS.find(
+                    ? (grammar.operators.find(
                         (operator) =>
-                          operator.key ===
-                          (slot.key === "cc" ? "to" : slot.key),
+                          operator.key === slot.key ||
+                          operator.exampleAliases?.includes(slot.key),
                       )?.example ?? "")
                     : chips.length > 0 || openGroup
                       ? undefined
@@ -1346,15 +1393,6 @@ function editableIndex(
   return -1;
 }
 
-/** チップのアイコン (演算子ごと)。 */
-const chipIcons: Record<string, ReactNode> = {
-  ...operatorIcons,
-  cc: operatorIcons.to,
-  in: operatorIcons.folder,
-  since: operatorIcons.after,
-  until: operatorIcons.before,
-};
-
 /**
  * 条件のチップの見た目。条件はブランドの藍色、除外 (-from: など) は赤みのある色にし、
  * 入力中のチップは縁を濃くして、いま値を入れている場所だと分かるようにする。
@@ -1397,7 +1435,10 @@ function groupClass(screen: boolean) {
 }
 
 /** グループの読み上げ用の説明 (「差出人 a または 差出人 b」など)。 */
-function groupDescription(items: readonly GroupItem[]): string {
+function groupDescription(
+  items: readonly GroupItem[],
+  grammar: SearchGrammar,
+): string {
   return items
     .map((item) => {
       if (item.kind === "or") return "または";
@@ -1405,7 +1446,7 @@ function groupDescription(items: readonly GroupItem[]): string {
         if (item.text.startsWith("-")) return "次を除く (";
         return item.text;
       }
-      const { label, value } = chipLabel(item.chip);
+      const { label, value } = chipLabel(item.chip, grammar);
       return `${item.chip.negated ? "除外 " : ""}${label} ${value}`;
     })
     .join(" ");
@@ -1415,9 +1456,11 @@ function groupDescription(items: readonly GroupItem[]): string {
 function GroupItems({
   items,
   screen,
+  grammar,
 }: {
   items: readonly GroupItem[];
   screen: boolean;
+  grammar: SearchGrammar;
 }) {
   return (
     <>
@@ -1453,7 +1496,7 @@ function GroupItems({
             </span>
           );
         }
-        const { label, value } = chipLabel(item.chip);
+        const { label, value } = chipLabel(item.chip, grammar);
         return (
           <span
             key={key}
@@ -1467,6 +1510,7 @@ function GroupItems({
               chipKey={item.chip.key}
               label={label}
               negated={item.chip.negated}
+              grammar={grammar}
             />
             <span
               className={cn(
@@ -1484,14 +1528,56 @@ function GroupItems({
 }
 
 /** チップの頭 (アイコンと条件の名前)。値と見分けられるよう、色を薄くして細めの字にする。 */
+/**
+ * 最近の検索の 1 件。条件は検索欄と同じ見た目のチップ (押せない表示用。× は無い) にし、
+ * 条件以外の語はそのままの文字で、検索欄と同じく「チップが先、語が後」に並べる。
+ * 長いときは 1 行のまま右を切る。条件が無ければ、文字だけを出す。
+ */
+function HistoryLabel({
+  text,
+  grammar,
+}: {
+  text: string;
+  grammar: SearchGrammar;
+}) {
+  // 末尾の語も入力し終えたものとしてチップにするため、空白を足して分ける。
+  const { chips, rest } = splitChips(`${text} `, SEARCH_GROUPING, grammar);
+  if (chips.length === 0) return text;
+  const words = rest.trim();
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+      {chips.map((chip, index) => {
+        const { label, value } = chipLabel(chip, grammar);
+        return (
+          <span
+            key={`${index}:${chip.raw}`}
+            className={cn(chipClass(chip.negated, false, false), "pr-1.5")}
+          >
+            <ChipHead
+              chipKey={chip.key}
+              label={label}
+              negated={chip.negated}
+              grammar={grammar}
+            />
+            <span className="max-w-28 truncate font-semibold">{value}</span>
+          </span>
+        );
+      })}
+      {words && <span className="shrink-0">{words}</span>}
+    </span>
+  );
+}
+
 function ChipHead({
   chipKey,
   label,
   negated,
+  grammar,
 }: {
   chipKey: string;
   label: string;
   negated: boolean;
+  grammar: SearchGrammar;
 }) {
   return (
     <span
@@ -1502,7 +1588,7 @@ function ChipHead({
           : "text-indigo-700 dark:text-indigo-300",
       )}
     >
-      {chipIcons[chipKey]}
+      {grammarIcon(grammar, chipKey)}
       {negated && (
         <span className="rounded-sm bg-rose-500/15 px-1 font-semibold text-[0.625rem] leading-4 dark:bg-rose-400/20">
           除外
@@ -1514,6 +1600,7 @@ function ChipHead({
 }
 
 function buildSections({
+  grammar,
   text,
   token,
   contacts,
@@ -1525,6 +1612,7 @@ function buildSections({
   removeHistory,
   clearHistory,
 }: {
+  grammar: SearchGrammar;
   text: string;
   token: InputToken;
   contacts: ContactSuggestion[];
@@ -1573,7 +1661,7 @@ function buildSections({
     prefix: string,
   ): Suggestion => ({
     id: `contact-${key}-${contact.address}`,
-    icon: key === "from" ? <UserIcon /> : <AtSignIcon />,
+    icon: grammarIcon(grammar, key),
     label: (
       <>
         <span className="text-muted-foreground">{prefix}</span>
@@ -1590,27 +1678,23 @@ function buildSections({
     apply: () => replace(token, `${sign}${key}:${contact.address}`),
   });
 
-  if (
-    ADDRESS_OPERATORS.includes(token.key as (typeof ADDRESS_OPERATORS)[number])
-  ) {
+  if (grammar.contactKeys.includes(token.key)) {
     if (contacts.length > 0) {
       sections.push({
-        title: token.key === "from" ? "差出人" : "宛先",
+        title: grammar.contactTitles[canonicalKey(grammar, token.key)] ?? "",
         items: contacts.map((contact) => contactItem(contact, token.key, "")),
       });
     }
     return sections;
   }
 
-  if (
-    FOLDER_OPERATORS.includes(token.key as (typeof FOLDER_OPERATORS)[number])
-  ) {
+  if (grammar.nameKeys.includes(token.key)) {
     if (folders.length > 0) {
       sections.push({
-        title: "フォルダ",
+        title: grammar.nameTitle,
         items: folders.map((folder) => ({
           id: `folder-${folder.label}`,
-          icon: <FolderIcon />,
+          icon: grammarIcon(grammar, token.key),
           label: folder.label,
           detail: folder.detail,
           apply: () =>
@@ -1621,13 +1705,13 @@ function buildSections({
     return sections;
   }
 
-  const values = OPERATOR_VALUES[token.key as SearchOperator["key"]];
+  const values = valueSpecOf(grammar, token.key)?.options;
   if (values) {
     const items = values
       .filter((item) => item.value.startsWith(token.value.toLowerCase()))
       .map((item) => ({
         id: `value-${item.value}`,
-        icon: operatorIcons[token.key as SearchOperator["key"]],
+        icon: grammarIcon(grammar, token.key),
         label: (
           <>
             <span className="text-muted-foreground">{token.key}:</span>
@@ -1640,14 +1724,14 @@ function buildSections({
     if (items.length > 0) sections.push({ title: "条件", items });
     return sections;
   }
-  if (DATE_OPERATORS.includes(token.key as (typeof DATE_OPERATORS)[number])) {
+  if (grammar.dateKeys.includes(token.key)) {
     return sections;
   }
   if (token.key !== "") return sections;
 
   // 演算子を入れていない語: 当てはまる演算子と、相手のアドレスを出す。
   const word = token.value.toLowerCase();
-  const operators = SEARCH_OPERATORS.filter(
+  const operators = grammar.operators.filter(
     (operator) => word === "" || operator.key.startsWith(word),
   );
   if (operators.length > 0) {
@@ -1655,7 +1739,7 @@ function buildSections({
       title: "検索オプション",
       items: operators.map((operator) => ({
         id: `operator-${operator.key}`,
-        icon: operatorIcons[operator.key],
+        icon: grammarIcon(grammar, operator.key),
         label: (
           <>
             <span className="font-medium">{operator.key}:</span>{" "}
@@ -1668,9 +1752,10 @@ function buildSections({
     });
   }
   if (word !== "" && contacts.length > 0) {
+    const key = grammar.defaultContactKey;
     sections.push({
-      title: "差出人",
-      items: contacts.map((contact) => contactItem(contact, "from", "from: ")),
+      title: grammar.contactTitles[canonicalKey(grammar, key)] ?? "",
+      items: contacts.map((contact) => contactItem(contact, key, `${key}: `)),
     });
   }
   if (query === "" && history.length > 0) {
@@ -1689,7 +1774,12 @@ function buildSections({
       items: history.map((item) => ({
         id: `history-${item}`,
         icon: <ClockIcon />,
-        label: item,
+        label: <HistoryLabel text={item} grammar={grammar} />,
+        // チップにして出すときだけ、検索の語そのものを読み上げる。
+        ariaLabel:
+          splitChips(`${item} `, SEARCH_GROUPING, grammar).chips.length > 0
+            ? item
+            : undefined,
         apply: () => runHistory(item),
         remove: () => removeHistory(item),
       })),
