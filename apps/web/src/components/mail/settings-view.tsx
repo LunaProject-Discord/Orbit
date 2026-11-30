@@ -971,7 +971,7 @@ function DateTimePage() {
     <>
       <Section
         title="形式"
-        description="Windows の「地域」の設定と同じ書き方で選べます。一覧では、今日のメールに短い時刻、今年のメールに月日、それより前のメールに短い日付を使います。メールの見出しは長い日付と短い時刻、ホバーで出す正確な日時は長い日付と長い時刻です。"
+        description="Windows の「地域」の設定と同じ書き方で選べます。一覧では、一昨日までのメールを「今日 9:05」「昨日 18:40」「一昨日 7:10」のように言葉と短い時刻で出し、それより前は今年のメールに月日、去年以前のメールに短い日付を使います。メールの見出しは長い日付と短い時刻、ホバーで出す正確な日時は長い日付と長い時刻です。予約送信の日時は、明後日までを「明日 8:00」のように出します。"
       >
         <SettingGroup>
           {DATE_FORMAT_FIELDS.map((field) => (
@@ -989,11 +989,12 @@ function DateTimePage() {
         <SettingGroup>
           <SelectRow
             label="一覧の日付"
+            description="一昨日までのメールは、どちらを選んでも「今日 9:05」のように出します。"
             value={style.listDate}
             onChange={(listDate) => change({ listDate })}
             options={[
-              ["auto", "今日は時刻、それ以外は日付"],
-              ["datetime", "常に日付と時刻"],
+              ["auto", "一昨日より前は日付だけ"],
+              ["datetime", "一昨日より前も日付と時刻"],
             ]}
           />
         </SettingGroup>

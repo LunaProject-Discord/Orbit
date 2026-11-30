@@ -108,12 +108,7 @@ import {
   handlesExternalLinks,
   interceptExternalLinks,
 } from "@/lib/external-links";
-import {
-  addressLabel,
-  formatCompactDate,
-  formatFullDate,
-  formatListDate,
-} from "@/lib/format";
+import { addressLabel, formatFullDate, formatListDate } from "@/lib/format";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
 import {
@@ -2109,19 +2104,12 @@ function MessageContent({
                   </>
                 )}
                 {message.to.length === 0 && <span className="flex-1" />}
-                {/* 狭い幅では日時を短くする (今日なら時刻だけ)。全体は広げた見出しで読める。 */}
+                {/* 幅に関係なく、長い日付と短い時刻で出す (狭い幅では宛先が先に縮む)。 */}
                 <ExactTime
                   value={message.receivedAt}
                   className="shrink-0 whitespace-nowrap text-xs tabular-nums"
                 >
-                  <span className="@lg:hidden">
-                    {formatCompactDate(
-                      message.receivedAt,
-                      new Date(),
-                      dateStyle,
-                    )}
-                  </span>
-                  <span className="@lg:inline hidden">{fullDate}</span>
+                  {fullDate}
                 </ExactTime>
                 {toggle}
               </div>
