@@ -428,6 +428,8 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
+  !insertmacro ORBIT_CLOSE_RUNNING
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; 旧名 (Orbit Mail) と MSI 版を取り除く (windows/orbit.nsh)
@@ -572,6 +574,8 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
+  ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
+  !insertmacro ORBIT_CLOSE_RUNNING
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Delete the app directory and its content from disk

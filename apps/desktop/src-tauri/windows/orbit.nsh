@@ -126,6 +126,21 @@ Var OrbitLegacyDir
   System::Call "user32::SetWindowPos(p ${HWND}, p 0, i R5, i R6, i R7, i R8, i 0x14)"
 !macroend
 
+; 動いている Orbit を、確認を出さずに終わらせる (Install / Uninstall の最初)。
+; 標準の CheckIfAppIsRunning は、画面を出して入れるときに「OK を押すと終了します」の確認を出し、
+; 終わらせるときも Restart Manager がアプリの応答を待つ。Orbit は閉じてもトレイに残るので、
+; 確認がほかの窓の後ろに隠れたり、応答待ちで進み具合が止まって見えたりする。
+; 先にここで終わらせておけば、標準の確認は「動いていない」として何もしない。
+; /T (子のプロセスも) は付けない。自動更新ではインストーラー自身が Orbit の子として起動されるため。
+!macro ORBIT_CLOSE_RUNNING
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"'
+  Pop $R0
+  ${If} $R0 = 0
+    ; 終わったプロセスがファイルを手放すのを待つ。
+    Sleep 1000
+  ${EndIf}
+!macroend
+
 ; ---- ショートカット --------------------------------------------------------------------------------
 ; ショートカットには、そのアプリのウィンドウと同じ AppUserModelID を付ける。Windows の通知とタスクバーの
 ; まとまりは、この ID のショートカットの名前とアイコンを使う。メールはアプリの識別子 (通知もこの ID)、
@@ -273,17 +288,28 @@ Var OrbitLegacyDir
       StrCpy $3 100
     ${EndIf}
     System::Call "user32::LoadImageW(p 0, w '$PLUGINSDIR\orbit-logo-$3.bmp', i 0, i 0, i 0, i 0x10) p .r2"
+    ; 画像の大きさ (BITMAP の bmWidth / bmHeight)。部品は画像と同じ大きさで作る。
+    ; 画像より大きい部品にすると、余った所が Windows の既定の色 (明るい灰色) で塗られて帯に見える。
+    System::Call "*(i 0, i 0, i 0, i 0, i 0, p 0) p .r8"
+    System::Call "gdi32::GetObjectW(p r2, i 24, p r8)"
+    System::Call "*$8(i, i .r5, i .r7)"
+    System::Free $8
     ${If} $R1 = 1
-      StrCpy $4 0
-      !insertmacro ORBIT_PX $5 ${ORBIT_WIDTH}
+      !insertmacro ORBIT_PX $4 ${ORBIT_WIDTH}
+      IntOp $4 $4 - $5
+      IntOp $4 $4 / 2
     ${Else}
       !insertmacro ORBIT_PX $4 40
-      !insertmacro ORBIT_PX $5 168
     ${EndIf}
+    ; 高さ 72px (100% のとき) の枠の中で、縦の真ん中に置く。
     !insertmacro ORBIT_PX $6 $R0
-    !insertmacro ORBIT_PX $7 72
-    ; WS_CHILD | WS_VISIBLE | SS_BITMAP | SS_CENTERIMAGE
-    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x5000020E, i r4, i r6, i r5, i r7, p $OrbitInner, p 0, p 0, p 0) p .r0"
+    !insertmacro ORBIT_PX $9 72
+    IntOp $9 $9 - $7
+    IntOp $9 $9 / 2
+    IntOp $6 $6 + $9
+    ; WS_CHILD | WS_VISIBLE | SS_BITMAP
+    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x5000000E, i r4, i r6, i r5, i r7, p $OrbitInner, p 0, p 0, p 0) p .r0"
+    SetCtlColors $0 "" "${ORBIT_BG}"
     SendMessage $0 ${STM_SETIMAGE} 0 $2
   FunctionEnd
 
@@ -416,9 +442,16 @@ Var OrbitLegacyDir
       ${StrLoc} $R2 $R1 "msiexec" ">"
       StrCmp $R2 0 0 wix_loop
       !insertmacro ORBIT_STATUS "$(orbitMigrating)"
-      ExecWait '$R0 /passive /norestart'
-      StrCpy $WixMode 1
+      ClearErrors
+      ExecWait '$R0 /passive /norestart' $R3
       !insertmacro ORBIT_STATUS "$(orbitInstalling)"
+      ; 取り除けなかった (管理者の確認を断った、など) ときは、同じ項目を何度も動かさないようにここでやめる。
+      ${If} ${Errors}
+      ${OrIf} $R3 <> 0
+        DetailPrint "MSI 版を取り除けませんでした (終了コード $R3)"
+        Goto wix_done
+      ${EndIf}
+      StrCpy $WixMode 1
       ; 消したので、一覧の数え方がずれる。最初から数え直す。
       StrCpy $0 0
       Goto wix_loop
