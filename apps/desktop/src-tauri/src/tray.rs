@@ -7,6 +7,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
+use crate::launch::{self, OrbitApp};
 use crate::{badge, quit, settings, show_main_window, updater, AppState};
 
 const TRAY_ID: &str = "main";
@@ -31,7 +32,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .map(|s| s.close_to_tray)
         .unwrap_or(true);
 
-    let open = MenuItem::with_id(app, "open", "Orbit Mail を開く", true, None::<&str>)?;
+    // Orbit は 1 つのアプリなので、トレイからはどのアプリ (メール・カレンダー) のウィンドウも開ける。
+    let open_mail = MenuItem::with_id(app, "open_mail", "Orbit Mail を開く", true, None::<&str>)?;
+    let open_calendar = MenuItem::with_id(
+        app,
+        "open_calendar",
+        "Orbit Calendar を開く",
+        true,
+        None::<&str>,
+    )?;
     let keep = CheckMenuItem::with_id(
         app,
         "close_to_tray",
@@ -45,7 +54,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &open,
+            &open_mail,
+            &open_calendar,
             &PredefinedMenuItem::separator(app)?,
             &keep,
             &update,
@@ -59,7 +69,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_main_window(app),
+            "open_mail" => {
+                launch::open_app(app, OrbitApp::Mail);
+            }
+            "open_calendar" => {
+                launch::open_app(app, OrbitApp::Calendar);
+            }
             "close_to_tray" => {
                 let state = app.state::<AppState>();
                 let Ok(mut current) = state.settings.lock() else {
