@@ -103,6 +103,11 @@ where
 
 /// アプリのウィンドウを前に出し、そのウィンドウの名前を返す。まだ開いていなければ新しく開く。
 /// 連絡先はまだ無いので、メールのウィンドウを出す。
+///
+/// 新しく開くときは、別のスレッドから作る。Windows では、同期のコマンドやイベントの処理の中
+/// (メインスレッド) で WebView のウィンドウを作ると、WebView2 が画面を作り終えるのを待ったまま
+/// 止まり、ウィンドウの枠だけが出て中身が描かれない (タスクバーの ID を付ける処理にも進まない)。
+/// ここは画面のアプリの切り替え、二重起動、通知、アプリ専用の URL から呼ばれ、どれもその中に当たる。
 pub fn open_app(app: &AppHandle, target: OrbitApp) -> &'static str {
     let target = match target {
         OrbitApp::Contacts => OrbitApp::Mail,
@@ -119,12 +124,24 @@ pub fn open_app(app: &AppHandle, target: OrbitApp) -> &'static str {
         }
         return label;
     }
-    match create_app_window(app, target, true) {
-        Ok(window) => {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // 続けて 2 度頼まれたときは、同じ名前のウィンドウを 2 つ作らず、順に処理する。
+        static CREATING: Mutex<()> = Mutex::new(());
+        let _creating = CREATING.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.unminimize();
+            let _ = window.show();
             let _ = window.set_focus();
+            return;
         }
-        Err(error) => eprintln!("{} のウィンドウを開けませんでした: {error}", target.path()),
-    }
+        match create_app_window(&app, target, true) {
+            Ok(window) => {
+                let _ = window.set_focus();
+            }
+            Err(error) => eprintln!("{} のウィンドウを開けませんでした: {error}", target.path()),
+        }
+    });
     label
 }
 
