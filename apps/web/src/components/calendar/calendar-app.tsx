@@ -705,8 +705,17 @@ export function CalendarApp({ user }: { user: User }) {
     () => new Map((data?.events ?? []).map((event) => [event.id, event])),
     [data],
   );
+  // アカウントの色で出すカレンダー (色を選んでいない既定のカレンダー) があれば、アカウントの
+  // 一覧が分かるまで予定を描かない (仮の色で描いてから色が変わり、ちらつくため。サイドバーと同じ)。
+  const colorsReady =
+    loadedAccounts !== null ||
+    accountsFailed ||
+    !(calendars ?? []).some(
+      (calendar) =>
+        calendar.accountDefault && !calendar.colorCustom && calendar.accountId,
+    );
   const items = useMemo<DisplayItem[]>(() => {
-    if (!data) return [];
+    if (!data || !colorsReady) return [];
     const result: DisplayItem[] = [];
     for (const occurrence of data.occurrences) {
       const event = eventsById.get(occurrence.eventId);
@@ -742,7 +751,7 @@ export function CalendarApp({ user }: { user: User }) {
         day: item.local.firstDay.toString(),
       };
     });
-  }, [data, eventsById, calendarIndex, timeZone, colorOf]);
+  }, [data, colorsReady, eventsById, calendarIndex, timeZone, colorOf]);
 
   // 予定のドラッグ (日時の変更)。動かしている間と、繰り返しの予定の範囲を選ぶまでは、動かした先に描く。
   const [heldMove, setHeldMove] = useState<DragPreview | null>(null);

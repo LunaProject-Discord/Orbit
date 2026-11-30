@@ -533,16 +533,6 @@ html[data-motion="off"] *::after {
     transform: scale(0.98);
   }
 }
-@keyframes orbit-vt-sidebar-in {
-  from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes orbit-vt-sidebar-out {
-  to {
-    transform: translateX(-100%);
-  }
-}
 html[data-transition="next"]::view-transition-old(calendar-body) {
   animation: orbit-vt-out-left 200ms cubic-bezier(0.2, 0, 0, 1) both;
 }
@@ -586,12 +576,15 @@ html[data-transition="sidebar"]::view-transition-group(app-main) {
   animation-duration: 300ms;
   animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
-/* サイドバーだけが出入りするとき (Calendar) は横から。 */
+/*
+ * サイドバーだけが出入りするとき (Calendar) も、Mail の帯との入れ替えと同じく、その場で
+ * 薄れさせ・浮かび上がらせる (横へはずらさない)。右側が広がりながら上に重なっていく。
+ */
 ::view-transition-new(app-sidebar):only-child {
-  animation: orbit-vt-sidebar-in 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: orbit-vt-fade-in 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 ::view-transition-old(app-sidebar):only-child {
-  animation: orbit-vt-sidebar-out 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation: orbit-vt-fade-out 180ms ease-out both;
 }
 ::view-transition-group(app-sidebar) {
   overflow: clip;
