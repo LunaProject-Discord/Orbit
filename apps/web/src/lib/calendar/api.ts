@@ -37,6 +37,13 @@ export type Calendar = {
   name: string;
   description: string | null;
   color: string | null;
+  /** 利用者が Orbit で色を選んだか。古いサーバーと古い控えには無い。 */
+  colorCustom?: boolean;
+  /**
+   * アカウントの既定のカレンダー (Google の primary、Microsoft の既定の予定表)。
+   * 色を選んでいなければアカウントの色で出す (components/calendar/colors.ts)。古いサーバーには無い。
+   */
+  accountDefault?: boolean;
   timeZone: string | null;
   readOnly: boolean;
   visible: boolean;

@@ -123,7 +123,7 @@ function remindersOf(values: GoogleReminder[] | undefined): CalendarReminder[] {
     .filter((item): item is CalendarReminder => item !== null);
 }
 
-function colorOf(value: string | undefined): string | null {
+export function colorOf(value: string | undefined): string | null {
   const match = value && /^#?([0-9a-f]{6})$/i.exec(value.trim());
   return match ? `#${match[1]?.toLowerCase()}` : null;
 }

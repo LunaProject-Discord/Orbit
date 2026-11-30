@@ -16,6 +16,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   MenuIcon,
+  PaletteIcon,
   PlusIcon,
   RefreshCwIcon,
   RssIcon,
@@ -110,6 +111,7 @@ export function CalendarSidebar({
   onRefreshCalendar,
   onRemoveCalendar,
   onChooseSender = null,
+  onEditAppearance = null,
   onOpenSettings,
   onToggleSidebar,
   onNavigate,
@@ -144,6 +146,8 @@ export function CalendarSidebar({
   onRemoveCalendar: (calendar: Calendar) => void;
   /** カレンダーの「招待メールの送信元」を開く (無ければメニューに出さない)。 */
   onChooseSender?: ((calendar: Calendar) => void) | null;
+  /** カレンダーの名前・説明・色を変える画面を開く。null なら項目を出さない。 */
+  onEditAppearance?: ((calendar: Calendar) => void) | null;
   onOpenSettings: () => void;
   /** 広い画面でサイドバーを閉じる。null なら出さない。 */
   onToggleSidebar: (() => void) | null;
@@ -176,7 +180,8 @@ export function CalendarSidebar({
               variant="ghost"
               size="icon-sm"
               aria-label="サイドバーを閉じる"
-              className="-ml-2"
+              // 開閉の間、上のバーのハンバーガーと同じものとしてその場に留める (globals.css)。
+              className="-ml-2 [view-transition-name:calendar-menu-button]"
               onClick={onToggleSidebar}
             >
               <MenuIcon />
@@ -312,7 +317,12 @@ export function CalendarSidebar({
                       const notifySetting = calendarNotifySupported(calendar);
                       const reminderSetting =
                         calendarDefaultRemindersEditable(calendar);
-                      const menu = removable || senderSetting || notifySetting;
+                      const appearance = onEditAppearance !== null;
+                      const menu =
+                        appearance ||
+                        removable ||
+                        senderSetting ||
+                        notifySetting;
                       // 種類の既定ではオンなのに、利用者がオフにしたカレンダーに印を出す。
                       const muted =
                         calendar.notify === false &&
@@ -320,6 +330,18 @@ export function CalendarSidebar({
                       // 「…」のメニューと右クリック (長押し) のメニューで同じ項目を出す。
                       const menuItems = (M: MenuParts) => (
                         <>
+                          {appearance && (
+                            <M.Item onClick={() => onEditAppearance?.(listed)}>
+                              <PaletteIcon />
+                              見た目を変更…
+                            </M.Item>
+                          )}
+                          {appearance &&
+                            (notifySetting ||
+                              reminderSetting ||
+                              subscription ||
+                              senderSetting ||
+                              removable) && <M.Separator />}
                           {notifySetting && (
                             <M.CheckboxItem
                               checked={calendar.notify === true}

@@ -406,7 +406,11 @@ describe.skipIf(!adminUrl)("カレンダーの差分同期の DB 関数", () => 
         color: "#ff0000",
         pollIntervalSeconds: 600,
         syncToken: "token",
-        providerState: { kind: "normal", watch: "w1" },
+        providerState: {
+          ...primary?.providerState,
+          kind: "normal",
+          watch: "w1",
+        },
       })
       .where(eq(calendars.id, primary?.id as string));
 
@@ -440,11 +444,89 @@ describe.skipIf(!adminUrl)("カレンダーの差分同期の DB 関数", () => 
       readOnly: true,
       visible: false,
       sortOrder: 3,
-      color: "#ff0000",
+      // 同期先で色が変わったので、新しい方 (同期先) を取る。
+      color: "#222222",
       pollIntervalSeconds: 600,
       syncToken: "token",
-      providerState: { kind: "normal", watch: "w1" },
+      providerState: {
+        kind: "normal",
+        watch: "w1",
+        colorCustom: true,
+        remoteProps: {
+          name: "名前を変えた",
+          description: null,
+          color: "#222222",
+        },
+      },
     });
     expect(await byRemote("other")).toBeUndefined();
+  });
+
+  it("upsertAccountCalendars は名前・説明・色を項目ごとに 3 方向で統合する", async () => {
+    const scope = { userId, accountId, source: "caldav" as const };
+    const base = {
+      remoteId: "cal",
+      timeZone: null,
+      readOnly: false,
+      url: null,
+      defaultReminders: null,
+    };
+    const remote = (
+      name: string,
+      description: string | null,
+      color: string | null,
+    ) =>
+      db.transaction((tx) =>
+        upsertAccountCalendars(tx, scope, [
+          { ...base, name, description, color },
+        ]),
+      );
+    await remote("仕事", "説明", "#111111");
+    const read = async () => {
+      const [row] = await db
+        .select()
+        .from(calendars)
+        .where(
+          and(
+            eq(calendars.accountId, accountId),
+            eq(calendars.remoteId, "cal"),
+          ),
+        );
+      return row as typeof calendars.$inferSelect;
+    };
+    const row = await read();
+    // Orbit で名前を変え (書き戻し待ち)、色も変えた (書き戻し済みの体)。
+    await db
+      .update(calendars)
+      .set({
+        name: "Orbit の名前",
+        color: "#333333",
+        providerState: {
+          ...row.providerState,
+          pendingProps: { name: "Orbit の名前" },
+        },
+      })
+      .where(eq(calendars.id, row.id));
+    // 同期先では名前と説明が変わった。名前は書き戻し待ちなので Orbit の値を残し、説明は同期先を取る。
+    // 色は同期先が変わっていないので Orbit の値を残す。
+    await remote("同期先の名前", "新しい説明", "#111111");
+    expect(await read()).toMatchObject({
+      name: "Orbit の名前",
+      description: "新しい説明",
+      color: "#333333",
+      providerState: {
+        pendingProps: { name: "Orbit の名前" },
+        remoteProps: {
+          name: "同期先の名前",
+          description: "新しい説明",
+          color: "#111111",
+        },
+      },
+    });
+    // 同期先で色が変わったら同期先を取り、色を選んだ印を付ける。
+    await remote("同期先の名前", "新しい説明", "#444444");
+    const after = await read();
+    expect(after.color).toBe("#444444");
+    expect(after.providerState?.colorCustom).toBe(true);
   });
 });

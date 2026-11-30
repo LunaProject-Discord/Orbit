@@ -277,7 +277,7 @@ export type AccountCalendarInput = {
   remoteId: string;
   name: string;
   description: string | null;
-  /** プロバイダの色 "#rrggbb"。新しく作るときと、いまの色が null のときだけ使う。 */
+  /** プロバイダの色 "#rrggbb"。いまの行とは mergeCalendarProps で統合する。 */
   color: string | null;
   timeZone: string | null;
   readOnly: boolean;
@@ -295,8 +295,24 @@ export type EventWithExtras = typeof events.$inferSelect & {
 
 type ProviderCalendarSource = "google" | "microsoft" | "caldav";
 
-const sameJson = (a: unknown, b: unknown) =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const remoteProps = (input: AccountCalendarInput): CalendarPropValues => ({
+  name: input.name,
+  description: input.description,
+  color: input.color,
+});
+
+/** 鍵の順に依らない JSON の比較 (jsonb は鍵の順を並べ替えて返す)。 */
+const stableJson = (value: unknown): string =>
+  JSON.stringify(value ?? null, (_key, entry: unknown) =>
+    entry && typeof entry === "object" && !Array.isArray(entry)
+      ? Object.fromEntries(
+          Object.entries(entry as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : entry,
+  );
+const sameJson = (a: unknown, b: unknown) => stableJson(a) === stableJson(b);
 
 /**
  * アカウントのカレンダー一覧をそろえる。name、説明、タイムゾーン、readOnly、url、既定のリマインダーを
@@ -305,6 +321,92 @@ const sameJson = (a: unknown, b: unknown) =>
  * 一覧から消えたカレンダーは削除する (予定は FK の cascade で消える)。
  * 返すのは、作った・変えたカレンダーと、消したカレンダーの ID。
  */
+/**
+ * カレンダーの名前・説明・色の同期の状態 (providerState に持つ鍵)。
+ * - remoteProps: 最後に見た同期先の値 (3 方向の統合の比べる元)。
+ * - pendingProps: Orbit で変え、まだ同期先へ書いていない値。
+ * - colorCustom: 利用者 (Orbit か同期先) が色を選んだ印。無ければアカウントの既定のカレンダーはアカウントの色で出す。
+ */
+export const CALENDAR_REMOTE_PROPS = "remoteProps";
+export const CALENDAR_PENDING_PROPS = "pendingProps";
+export const CALENDAR_COLOR_CUSTOM = "colorCustom";
+/** 同期先と同期するカレンダーの属性。 */
+export const CALENDAR_SYNCED_PROPS = ["name", "description", "color"] as const;
+export type CalendarSyncedProp = (typeof CALENDAR_SYNCED_PROPS)[number];
+export type CalendarPropValues = {
+  name?: string;
+  description?: string | null;
+  color?: string | null;
+};
+/** Orbit が providerState に持つ鍵 (同期先の状態を書き換えても残す)。 */
+const ORBIT_STATE_KEYS = [
+  CALENDAR_REMOTE_PROPS,
+  CALENDAR_PENDING_PROPS,
+  CALENDAR_COLOR_CUSTOM,
+];
+
+function propsOf(
+  state: Record<string, unknown> | null | undefined,
+  key: string,
+): CalendarPropValues | null {
+  const value = state?.[key];
+  return value && typeof value === "object"
+    ? (value as CalendarPropValues)
+    : null;
+}
+
+/** まだ同期先へ書いていない属性。無ければ null。 */
+export function pendingCalendarProps(
+  state: Record<string, unknown> | null | undefined,
+): CalendarPropValues | null {
+  const pending = propsOf(state, CALENDAR_PENDING_PROPS);
+  return pending && Object.keys(pending).length > 0 ? pending : null;
+}
+
+/**
+ * 同期先の名前・説明・色を、いまの行と 3 方向で統合する。項目ごとに、
+ * Orbit で変えてまだ書いていなければ Orbit の値、同期先が前回から変わっていれば同期先の値、
+ * どちらも変わっていなければいまの値を残す。前回の値が無い (この仕組みの前に作った行) ときは、
+ * 色はいまの値を優先し (以前は色を同期先から取り直さなかったため)、名前と説明は同期先を取る。
+ */
+export function mergeCalendarProps(
+  row: Pick<
+    typeof calendars.$inferSelect,
+    "name" | "description" | "color" | "providerState"
+  >,
+  remote: { name: string; description: string | null; color: string | null },
+): {
+  name: string;
+  description: string | null;
+  color: string | null;
+  colorCustom: boolean;
+} {
+  const base = propsOf(row.providerState, CALENDAR_REMOTE_PROPS);
+  const pending = propsOf(row.providerState, CALENDAR_PENDING_PROPS) ?? {};
+  let colorCustom = row.providerState?.[CALENDAR_COLOR_CUSTOM] === true;
+  const pick = <K extends CalendarSyncedProp>(
+    field: K,
+    local: NonNullable<CalendarPropValues[K]> | null,
+    fresh: NonNullable<CalendarPropValues[K]> | null,
+  ) => {
+    if (field in pending) return local;
+    if (!base || !(field in base)) {
+      return field === "color" ? (local ?? fresh) : fresh;
+    }
+    if ((base[field] ?? null) !== fresh) {
+      if (field === "color") colorCustom = fresh !== null;
+      return fresh;
+    }
+    return local;
+  };
+  return {
+    name: pick("name", row.name, remote.name) ?? remote.name,
+    description: pick("description", row.description, remote.description),
+    color: pick("color", row.color, remote.color),
+    colorCustom,
+  };
+}
+
 export async function upsertAccountCalendars(
   tx: Executor,
   {
@@ -345,20 +447,36 @@ export async function upsertAccountCalendars(
         readOnly: input.readOnly,
         url: input.url,
         defaultReminders: input.defaultReminders,
-        providerState: input.providerState ?? null,
+        providerState: {
+          ...(input.providerState ?? {}),
+          [CALENDAR_REMOTE_PROPS]: remoteProps(input),
+        },
       });
       continue;
     }
-    const providerState =
-      input.providerState === undefined
-        ? row.providerState
+    const merged = mergeCalendarProps(row, input);
+    const kept = Object.fromEntries(
+      ORBIT_STATE_KEYS.flatMap((key) =>
+        row.providerState && key in row.providerState
+          ? [[key, row.providerState[key]]]
+          : [],
+      ),
+    );
+    const providerState: Record<string, unknown> = {
+      ...(input.providerState === undefined
+        ? (row.providerState ?? {})
         : input.providerState === null
-          ? null
-          : { ...(row.providerState ?? {}), ...input.providerState };
+          ? {}
+          : { ...(row.providerState ?? {}), ...input.providerState }),
+      ...kept,
+      [CALENDAR_REMOTE_PROPS]: remoteProps(input),
+    };
+    if (merged.colorCustom) providerState[CALENDAR_COLOR_CUSTOM] = true;
+    else delete providerState[CALENDAR_COLOR_CUSTOM];
     const next = {
-      name: input.name,
-      description: input.description,
-      color: row.color ?? input.color,
+      name: merged.name,
+      description: merged.description,
+      color: merged.color,
       timeZone: input.timeZone,
       readOnly: input.readOnly,
       url: input.url,

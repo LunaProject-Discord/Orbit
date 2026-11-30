@@ -19,6 +19,7 @@ export function SearchResults({
   query,
   events,
   calendars,
+  colorOf,
   timeZone,
   sort,
   onSort,
@@ -27,6 +28,8 @@ export function SearchResults({
   query: string;
   events: CalendarEvent[];
   calendars: Map<string, { calendar: Calendar; index: number }>;
+  /** カレンダーの色 (ほかの表示と同じ決め方)。 */
+  colorOf: (calendar: Calendar) => string;
   timeZone: string;
   sort: EventSearchSort;
   onSort: (key: EventSearchSortKey) => void;
@@ -82,10 +85,9 @@ export function SearchResults({
                 <span
                   className="size-2.5 shrink-0 rounded-full"
                   style={{
-                    background: calendarColor(
-                      entry?.calendar,
-                      entry?.index ?? 0,
-                    ),
+                    background: entry
+                      ? colorOf(entry.calendar)
+                      : calendarColor(undefined, 0),
                   }}
                 />
                 <span className="w-36 shrink-0 text-muted-foreground tabular-nums">
