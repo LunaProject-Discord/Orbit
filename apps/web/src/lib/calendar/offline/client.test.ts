@@ -366,6 +366,21 @@ describe("OfflineCalendarClient", () => {
     expect((await client.search("歯医者")).map((e) => e.id)).toEqual([E1]);
   });
 
+  it("検索にタイムゾーンを添え、届かないときは控えのカレンダー名でも同じ書き方で探す", async () => {
+    const server = new FakeCalendarServer();
+    server.addEvent(event({ id: E1, summary: "歯医者", location: "駅前" }));
+    const { client } = await setup(server);
+    await activate(client);
+    await client.search("歯医者", undefined, "Asia/Tokyo");
+    expect(server.lastSearchTimeZone).toBe("Asia/Tokyo");
+    server.online = false;
+    const find = async (q: string) =>
+      (await client.search(q, undefined, "Asia/Tokyo")).map((e) => e.id);
+    expect(await find("calendar:予定 has:location")).toEqual([E1]);
+    expect(await find("title:駅前")).toEqual([]);
+    expect(await find("during:2026-03")).toEqual([E1]);
+  });
+
   it("サーバーの競合の記録を取り込み、自分の値に戻せる", async () => {
     const server = new FakeCalendarServer();
     server.addEvent(event({ id: E1, location: "相手側の場所" }));

@@ -309,3 +309,19 @@ describe("OR とかっこ", () => {
     }
   });
 });
+
+describe("Mail の日付の演算子 (during: / since:)", () => {
+  it("during: は年・年月・日でチップになり、after: と別名の since: はより後", () => {
+    expect(
+      splitSearchInput(
+        "during:2026 during:2026-11 after:2026-11-01 since:2026-11-01 -during:2026 during:x ",
+      ).chips.map((chip) => chipLabel(chip)),
+    ).toEqual([
+      { label: "期間", value: "2026" },
+      { label: "期間", value: "2026-11" },
+      { label: "より後", value: "2026-11-01" },
+      { label: "より後", value: "2026-11-01" },
+    ]);
+    expect(completeQuery("会議 during:")).toBe("会議");
+  });
+});

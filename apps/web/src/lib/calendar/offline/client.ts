@@ -33,7 +33,7 @@ import {
   remainderOf,
   sendOp,
 } from "@/lib/calendar/offline/queue";
-import { searchLocal } from "@/lib/calendar/offline/search";
+import { calendarNamesOf, searchLocal } from "@/lib/calendar/offline/search";
 import type { Share } from "@/lib/calendar/offline/share";
 import {
   type CalendarMeta,
@@ -548,12 +548,20 @@ export class OfflineCalendarClient implements CalendarClient {
     return this.conflictList;
   }
 
-  async search(q: string, sort?: EventSearchSort): Promise<CalendarEvent[]> {
+  async search(
+    q: string,
+    sort?: EventSearchSort,
+    timeZone?: string,
+  ): Promise<CalendarEvent[]> {
     try {
-      return await this.api.searchEvents(q, sort);
+      return await this.api.searchEvents(q, sort, timeZone);
     } catch (error) {
       if (!(error instanceof NetworkError)) throw error;
-      return searchLocal(this.view().events.values(), q, sort);
+      const view = this.view();
+      return searchLocal(view.events.values(), q, sort, {
+        timeZone,
+        calendarNames: calendarNamesOf(view.calendars.values()),
+      });
     }
   }
 

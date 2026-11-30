@@ -15,6 +15,7 @@ import {
   type EventTiming,
   eventFieldValues,
   expandOccurrences,
+  hasEventSearchPeriod,
   type ImipEvent,
   type ImipPlan,
   type InviteErrorCode,
@@ -22,11 +23,14 @@ import {
   type InviteRole,
   inviteRole,
   isBirthdaysCalendar,
+  isEmptyEventSearch,
   isHolidaysCalendar,
   isSendableAccount,
   loadSubscription,
   MY_RESPONSE_FIELD,
+  matchEventSearch,
   normalizeRecurrenceId,
+  parseEventSearch,
   planImip,
   REMINDER_MAX_MINUTES,
   type RecurrenceException,
@@ -49,7 +53,6 @@ import {
   eventAttendees,
   eventConflicts,
   eventReminders,
-  eventSearch,
   events,
   pendingCalendarProps,
   replaceCalendarEvents,
@@ -117,6 +120,11 @@ import {
   insertEvent,
   replaceEventExtras,
 } from "../lib/event-rows.js";
+import {
+  eventSearchCondition,
+  hasCalendarTerm,
+  searchCalendarNames,
+} from "../lib/event-search-sql.js";
 import {
   loadSenderAccounts,
   pickImipSenderForAddress,
@@ -469,13 +477,19 @@ const syncQuery = z.object({
 });
 
 const searchQuery = z.object({
-  q: z.string().trim().min(1).max(200),
+  /** 検索欄の入力。title: や is:allday などの書き方は @orbit/core の event-search.ts を参照。 */
+  q: z.string().max(500).default(""),
+  /** after: / before: / during: の日付の区切りに使うタイムゾーン (Asia/Tokyo など)。 */
+  timeZone: z.string().max(100).refine(isTimeZone).default("UTC"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** 並べる基準 (開始日時かタイトル)。 */
   sort: z.enum(["date", "title"]).default("date"),
   /** 向き。指定がなければ新しい順 (古いクライアント向け)。 */
   order: z.enum(["asc", "desc"]).default("desc"),
 });
+
+/** during: の検索で、候補を一度に確かめる件数 (参加者などを読む単位)。 */
+const SEARCH_VERIFY_BATCH = 200;
 
 /**
  * 検索結果の並び。タイトルは小文字にして文字コード順 (画面の並びと同じ)、同じタイトルは
@@ -1729,30 +1743,71 @@ export function calendarRoutes({
   });
 
   /**
-   * タイトル・場所・メモで探す (空白で区切った語をすべて含む予定)。
+   * 予定の検索。書き方はメールの検索とそろえてある (@orbit/core の event-search.ts、
+   * SQL にするのは lib/event-search-sql.ts)。OR とかっこは、メールと同じく検索欄では今は使わない。
+   * during: があるときは、SQL で広めに取った候補を matchEventSearch で 1 件ずつ確かめる
+   * (繰り返す予定は、期間の中に回があるかを展開して見る)。
    * sort / order の順に並べ (既定は新しい順)、先頭から limit 件を返す。
    */
   app.get("/events/search", zValidator("query", searchQuery), async (c) => {
-    const { q, limit, sort, order } = c.req.valid("query");
+    const { q, timeZone, limit, sort, order } = c.req.valid("query");
     const userId = c.var.user.id;
-    const terms = q.split(/\s+/).filter(Boolean).slice(0, 10);
-    const conditions = terms.map((term) => {
-      const value = sql`mail_search_normalize(${term})`;
-      return sql`${events.id} in (
-        select ${eventSearch.eventId} from ${eventSearch}
-        where ${eventSearch.userId} = ${userId}
-          and mail_search_grams(${eventSearch.doc}) @> mail_search_query_grams(${value})
-          and ${eventSearch.doc} like mail_search_like_pattern(${value})
-        offset 0
-      )`;
+    const search = parseEventSearch(q, { grouping: false });
+    if (isEmptyEventSearch(search)) return c.json({ events: [] });
+    // during: は繰り返しを展開しないと決まらないので、SQL では広めに候補を取り、1 件ずつ確かめる。
+    const period = hasEventSearchPeriod(search);
+    const calendarRows =
+      period || hasCalendarTerm(search)
+        ? await db
+            .select({
+              id: calendars.id,
+              name: calendars.name,
+              source: calendars.source,
+              remoteId: calendars.remoteId,
+              providerState: calendars.providerState,
+            })
+            .from(calendars)
+            .where(eq(calendars.userId, userId))
+        : [];
+    const condition = eventSearchCondition(search, {
+      userId,
+      timeZone,
+      calendars: calendarRows,
     });
-    const rows = await db
+    const query = db
       .select()
       .from(events)
-      .where(and(eq(events.userId, userId), ...conditions))
-      .orderBy(...searchOrder(sort, order))
-      .limit(limit);
-    return c.json({ events: await publicEvents(db, rows) });
+      .where(and(eq(events.userId, userId), condition))
+      .orderBy(...searchOrder(sort, order));
+    if (!period) {
+      return c.json({
+        events: await publicEvents(db, await query.limit(limit)),
+      });
+    }
+    const names = new Map(
+      calendarRows.map((row) => [row.id, searchCalendarNames(row)]),
+    );
+    const context = {
+      timeZone,
+      calendarNames: (id: string) => names.get(id) ?? [],
+    };
+    const candidates = await query;
+    const found: Awaited<ReturnType<typeof publicEvents>> = [];
+    for (
+      let start = 0;
+      start < candidates.length && found.length < limit;
+      start += SEARCH_VERIFY_BATCH
+    ) {
+      const batch = await publicEvents(
+        db,
+        candidates.slice(start, start + SEARCH_VERIFY_BATCH),
+      );
+      for (const event of batch) {
+        if (matchEventSearch(search, event, context)) found.push(event);
+        if (found.length >= limit) break;
+      }
+    }
+    return c.json({ events: found });
   });
 
   /**

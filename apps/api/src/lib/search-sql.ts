@@ -154,7 +154,7 @@ export function hasPositiveFolder(
 }
 
 export type SearchConditionOptions = {
-  /** 日付 (after: / before:) の区切りに使うタイムゾーン。省略すると UTC。 */
+  /** 日付 (after: / before: / during:) の区切りに使うタイムゾーン。省略すると UTC。 */
   timeZone?: string;
   /**
    * 語の条件の作り方 (TermMode)。loose は、当てはまるメールを必ず含むように作る
@@ -202,6 +202,8 @@ export function searchCondition(
         return sql`${messages.receivedAt} >= ${startOfDay(leaf.date)}`;
       case "before":
         return sql`${messages.receivedAt} < ${startOfDay(leaf.date)}`;
+      case "during":
+        return sql`(${messages.receivedAt} >= ${startOfDay(leaf.from)} and ${messages.receivedAt} < ${startOfDay(leaf.to)})`;
     }
   };
   // inverted: NOT の中 (含まないことを求める側) にあるか。

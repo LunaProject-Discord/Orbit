@@ -11,6 +11,16 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./search-fold": {
+      "mail-source": "./src/search-fold.ts",
+      "types": "./dist/search-fold.d.ts",
+      "default": "./dist/search-fold.js"
+    },
+    "./event-search": {
+      "mail-source": "./src/event-search.ts",
+      "types": "./dist/event-search.d.ts",
+      "default": "./dist/event-search.js"
+    },
     "./recurrence": {
       "mail-source": "./src/recurrence.ts",
       "types": "./dist/recurrence.d.ts",

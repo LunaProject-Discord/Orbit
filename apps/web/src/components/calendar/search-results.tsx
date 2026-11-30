@@ -1,20 +1,28 @@
 "use client";
 
+import {
+  eventHighlightTerms,
+  parseEventSearch,
+} from "@orbit/core/event-search";
 import { cn } from "cn";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import { useMemo } from "react";
 import { Temporal } from "temporal-polyfill";
 import { calendarColor } from "@/components/calendar/colors";
 import type { Calendar, CalendarEvent } from "@/lib/calendar/api";
 import { formatDayLabel, formatTime, todayIn } from "@/lib/calendar/dates";
+import { notesExcerpt } from "@/lib/calendar/search-excerpt";
 import type {
   EventSearchSort,
   EventSearchSortKey,
 } from "@/lib/calendar/search-sort";
 import { useDateStyle } from "@/lib/date-format-settings";
+import { highlightParts } from "@/lib/search";
 
 /**
  * 予定の検索結果。押すとその日を開く。上の見出し (日時・タイトル) を押すと並び順が変わる
- * (Mail のテーブル表示の見出しと同じ見た目と動き)。
+ * (Mail のテーブル表示の見出しと同じ見た目と動き)。探した語は Mail の一覧と同じく目立たせ、
+ * 語がメモにだけあるときは、メモの抜粋を 2 行目に出す (Mail の本文の抜粋と同じ)。
  */
 export function SearchResults({
   query,
@@ -26,6 +34,7 @@ export function SearchResults({
   onSort,
   onOpen,
 }: {
+  /** 結果を探した検索の語 (目立たせる語を取り出す)。 */
   query: string;
   events: CalendarEvent[];
   calendars: Map<string, { calendar: Calendar; index: number }>;
@@ -36,12 +45,17 @@ export function SearchResults({
   onSort: (key: EventSearchSortKey) => void;
   onOpen: (event: CalendarEvent, day: Temporal.PlainDate) => void;
 }) {
+  const terms = useMemo(
+    () => eventHighlightTerms(parseEventSearch(query, { grouping: false })),
+    [query],
+  );
   const dateStyle = useDateStyle();
   const today = todayIn(timeZone);
   if (events.length === 0) {
+    // 条件のチップだけの検索もあるので、語を引用しない (Mail の 0 件の文と同じ)。
     return (
       <p className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground text-sm">
-        「{query}」に一致する予定はありません。
+        条件に合う予定は見つかりませんでした。
       </p>
     );
   }
@@ -78,6 +92,8 @@ export function SearchResults({
           const day = start
             ? start.toPlainDate()
             : Temporal.PlainDate.from(event.startDate ?? "1970-01-01");
+          const title = event.summary?.trim();
+          const excerpt = notesExcerpt(terms, event);
           return (
             <li key={event.id}>
               <button
@@ -97,11 +113,25 @@ export function SearchResults({
                   {formatDayLabel(day, today, dateStyle)}
                   {start ? ` ${formatTime(start, dateStyle)}` : ""}
                 </span>
-                <span className="min-w-0 flex-1 truncate">
-                  {event.summary?.trim() || "(タイトルなし)"}
-                  {event.location && (
-                    <span className="ml-2 text-muted-foreground">
-                      {event.location}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">
+                    {title ? (
+                      <Highlighted text={title} terms={terms.title} />
+                    ) : (
+                      "(タイトルなし)"
+                    )}
+                    {event.location && (
+                      <span className="ml-2 text-muted-foreground">
+                        <Highlighted
+                          text={event.location}
+                          terms={terms.location}
+                        />
+                      </span>
+                    )}
+                  </span>
+                  {excerpt && (
+                    <span className="truncate text-muted-foreground text-xs">
+                      <Highlighted text={excerpt} terms={terms.notes} />
                     </span>
                   )}
                 </span>
@@ -112,6 +142,26 @@ export function SearchResults({
       </ul>
     </div>
   );
+}
+
+/** 検索した語に当たる部分を目立たせて表示する (Mail の一覧 message-list.tsx と同じ見た目)。 */
+function Highlighted({ text, terms }: { text: string; terms: string[] }) {
+  if (terms.length === 0) return text;
+  let offset = 0;
+  return highlightParts(text, terms).map((part) => {
+    const key = offset;
+    offset += part.text.length;
+    return part.match ? (
+      <mark
+        key={key}
+        className="rounded-[2px] bg-amber-200 text-inherit dark:bg-amber-500/40"
+      >
+        {part.text}
+      </mark>
+    ) : (
+      part.text
+    );
+  });
 }
 
 function SortHeader({

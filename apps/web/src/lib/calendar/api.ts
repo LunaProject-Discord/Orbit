@@ -331,9 +331,14 @@ export async function listEvents(
   return (await response.json()) as EventRange;
 }
 
+/**
+ * 予定を探す。q の書き方はサーバーが @orbit/core/event-search で解釈する。timeZone は
+ * after: / before: / during: の日付の区切りに使う (省略するとサーバーの既定)。
+ */
 export async function searchEvents(
   q: string,
   sort?: { key: "date" | "title"; order: "asc" | "desc" },
+  timeZone?: string,
   signal?: AbortSignal,
 ): Promise<CalendarEvent[]> {
   const params = new URLSearchParams({ q });
@@ -341,6 +346,7 @@ export async function searchEvents(
     params.set("sort", sort.key);
     params.set("order", sort.order);
   }
+  if (timeZone) params.set("timeZone", timeZone);
   const response = await apiFetch(
     `/v1/calendars/events/search?${params.toString()}`,
     { signal },

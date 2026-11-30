@@ -118,7 +118,7 @@ describe("buildRoute と parseRoute", () => {
       "/?q=%E8%A6%8B%E7%A9%8D&from=tanaka%40example.com&subject=a+b&since=2026-11-01&until=2026-11-30&attachment=1&unread=1&starred=1",
     ).search;
     expect(search?.text).toBe(
-      '見積 from:tanaka@example.com subject:"a b" after:2026-11-01 before:2026-12-01 has:attachment is:unread is:starred',
+      '見積 from:tanaka@example.com subject:"a b" after:2026-10-31 before:2026-12-01 has:attachment is:unread is:starred',
     );
     expect(search?.filters).toEqual(emptyFilters);
   });

@@ -14,7 +14,7 @@ import {
   eventFromInput,
   provisionalException,
 } from "@/lib/calendar/offline/overlay";
-import { searchLocal } from "@/lib/calendar/offline/search";
+import { calendarNamesOf, searchLocal } from "@/lib/calendar/offline/search";
 import { type LocalStore, MemoryStore } from "@/lib/offline/store";
 
 /**
@@ -106,6 +106,8 @@ export class FakeCalendarServer {
   failSync = 0;
   /** 送られてきた本文 (確かめるため)。 */
   readonly bodies: unknown[] = [];
+  /** 最後の検索で送られてきたタイムゾーン (確かめるため)。 */
+  lastSearchTimeZone: string | undefined;
   private clock = Date.parse("2026-01-01T00:00:00Z");
 
   constructor() {
@@ -306,9 +308,13 @@ export class FakeCalendarServer {
         this.guard("events");
         return expandRange(this.events.values(), range);
       },
-      searchEvents: async (q, sort) => {
+      searchEvents: async (q, sort, timeZone) => {
         this.guard("search");
-        return searchLocal(this.events.values(), q, sort);
+        this.lastSearchTimeZone = timeZone;
+        return searchLocal(this.events.values(), q, sort, {
+          timeZone,
+          calendarNames: calendarNamesOf(this.calendars.values()),
+        });
       },
       syncCalendars: async (since) => {
         this.guard(`sync ${since}`);
