@@ -39,7 +39,7 @@ export const SETTINGS_PAGES = {
     "signatures",
     "notifications",
   ],
-  calendar: ["notifications"],
+  calendar: ["display", "notifications"],
   contacts: [],
 } as const satisfies Record<SettingsGroup, readonly string[]>;
 

@@ -89,6 +89,12 @@ export type Preferences = {
    * actions は一覧の行と同じ操作 (lib/swipe.ts の設定) を行う。off は何もしない。
    */
   messageSwipe: "navigate" | "actions" | "off";
+  /**
+   * カレンダーを開いたときの表示。広い画面 (幅 768px 以上) と狭い画面 (スマホ) で別々に選ぶ
+   * (選べる表示が違うため)。last は前回の表示 (calendar.last-view.* に覚える)。
+   */
+  calendarStartWide: "last" | "day" | "week" | "month" | "year" | "agenda";
+  calendarStartNarrow: "last" | "day" | "3day" | "month" | "year" | "agenda";
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -121,6 +127,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   shortcuts: true,
   trackpadSwipe: true,
   messageSwipe: "navigate",
+  calendarStartWide: "week",
+  calendarStartNarrow: "3day",
 };
 
 export const FONT_SIZES = [87.5, 93.75, 100, 106.25, 112.5, 125] as const;
@@ -149,6 +157,8 @@ const choices: {
   messageHeader: ["collapsed", "expanded"],
   motion: ["system", "off"],
   messageSwipe: ["navigate", "actions", "off"],
+  calendarStartWide: ["last", "day", "week", "month", "year", "agenda"],
+  calendarStartNarrow: ["last", "day", "3day", "month", "year", "agenda"],
 };
 
 /** 保存してあった値を読む。形の合わない項目や知らない値は、標準の値にする。 */
