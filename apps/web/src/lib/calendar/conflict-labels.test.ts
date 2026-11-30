@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Calendar } from "@/lib/calendar/api";
 import {
   calendarSyncStatus,
@@ -58,6 +58,13 @@ function op(overrides: Partial<QueuedOp>): QueuedOp {
   };
 }
 
+// 日時の文言は今日との近さで変わる (「明日」など) ので、今日を決めておく。
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-20T03:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
+
 describe("項目名", () => {
   it("表示の順に並べ、通知の 2 項目は 1 つにまとめる", () => {
     expect(
@@ -91,7 +98,7 @@ describe("値", () => {
         },
         TZ,
       ),
-    ).toMatch(/12月1日.*10:00.*11:30/);
+    ).toMatch(/12\/1 \(火\) 10:00〜11:30/);
   });
 
   it("終日の予定と、複数日の終日の予定", () => {
@@ -107,7 +114,7 @@ describe("値", () => {
         },
         TZ,
       ),
-    ).toMatch(/12月1日.*終日/);
+    ).toMatch(/12\/1 \(火\) 終日/);
     expect(
       fieldValueLabel(
         "time",
@@ -120,7 +127,7 @@ describe("値", () => {
         },
         TZ,
       ),
-    ).toMatch(/12月1日.*12月3日/);
+    ).toMatch(/12\/1〜12\/3/);
   });
 
   it("空の値・知らない値・通知・参加者", () => {
@@ -289,7 +296,7 @@ describe("日時と同期の表示", () => {
         undefined,
         TZ,
       ),
-    ).toMatch(/12月1日/);
+    ).toMatch(/12\/1 \(火\)/);
     expect(
       conflictWhen(item({ kept: null, lost: null }), undefined, TZ),
     ).toBeNull();

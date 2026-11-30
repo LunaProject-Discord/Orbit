@@ -1,10 +1,14 @@
 "use client";
 
+import type { BaseUIEvent } from "@base-ui/react/types";
 import { cn } from "cn";
 import {
   ChevronRightIcon,
   CircleAlertIcon,
+  LayersPlusIcon,
+  ListPlusIcon,
   MenuIcon,
+  PlusIcon,
   SettingsIcon,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -16,13 +20,34 @@ import {
 import {
   FLYOUT_CLASS,
   FlyoutAccount,
+  type FlyoutFolderMenuInfo,
+  FlyoutMenu,
+  FlyoutMenuOpenContext,
   FlyoutRow,
   type FlyoutSelection,
   useFlyoutCollapsed,
 } from "@/components/mail/rail-flyout";
+import {
+  AccountMenuItems,
+  type CategoryActions,
+  CategoryMenu,
+  CategoryMenuItems,
+  FolderMenuItems,
+  type SidebarMenuActions,
+  type SidebarOrderKind,
+  saveSidebarOrder,
+  type ViewMenuActions,
+  ViewMenuItems,
+} from "@/components/mail/sidebar-menus";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { BuiltinMark, UnifiedMark } from "@/components/mail/unified-mark";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import {
   Popover,
   PopoverContent,
@@ -51,7 +76,12 @@ import {
   SIDEBAR_FOLD_KEY_LABEL,
 } from "@/lib/sidebar-fold";
 import type { SyncStatus } from "@/lib/sync-status";
-import { builtinLabel, builtinStyle, type SidebarEntry } from "@/lib/unified";
+import {
+  builtinLabel,
+  builtinStyle,
+  type SidebarEntry,
+  sidebarEntries,
+} from "@/lib/unified";
 
 /**
  * サイドバーを折りたたむ / 広げたままにするボタン (ハンバーガーメニューのアイコン)。
@@ -106,6 +136,18 @@ type RailProps = {
   unified: UnifiedState;
   selectedUnifiedId: string | null;
   onSelectUnified: (id: string) => void;
+  /** アカウントを並び替えた。ids は新しい表示順。 */
+  onReorderAccounts: (ids: string[]) => void;
+  /** 同じ親を持つフォルダを並び替えた。ids は新しい表示順。 */
+  onReorderMailboxes: (ids: string[]) => void;
+  /** サイドバー上部の項目を並び替えた。keys は、見えている項目の新しい表示順。 */
+  onReorderViews: (keys: string[]) => void;
+  /** ポップアップの各行の右クリックメニューから呼ぶ操作 (広げたサイドバーと同じ)。 */
+  menuActions: SidebarMenuActions;
+  viewActions: ViewMenuActions;
+  categoryActions: CategoryActions;
+  /** アカウントを追加する (帯の空いている所の右クリックメニュー)。 */
+  onAdd: () => void;
   onCompose: ComposeHandler | null;
   onToggleFold: () => void;
   /** 同期の状況。設定の上に印だけを出す。 */
@@ -135,6 +177,8 @@ type ViewInfo = {
  * カーソルをウィンドウの左端 (またはそのすぐ近く) に寄せたときだけ (useSidebarPeek)。
  * 項目は等間隔に並べる (名前とアドレスの 2 行になるアカウントも 1 行と同じ高さ)。
  * アカウントとカテゴリは、乗せるか押すと右にポップアップを出し、中のフォルダなどを選べる。
+ * 帯の項目とポップアップの各行では、右クリック (タッチでは長押し) で広げたサイドバーと同じメニューを出せる。
+ * カテゴリの区切りは、押すとカテゴリを開閉する (ポップアップは乗せたときに出る)。
  */
 export function SidebarRail({
   accounts,
@@ -153,6 +197,13 @@ export function SidebarRail({
   unified,
   selectedUnifiedId,
   onSelectUnified,
+  onReorderAccounts,
+  onReorderMailboxes,
+  onReorderViews,
+  menuActions,
+  viewActions,
+  categoryActions,
+  onAdd,
   onCompose,
   onToggleFold,
   syncStatus,
@@ -165,12 +216,55 @@ export function SidebarRail({
   useEffect(() => {
     if (inert) setFlyout(null);
   }, [inert]);
+  /**
+   * ポップアップの行の右クリックメニューを開いている。その間は、カーソルがポップアップから
+   * 離れても (メニューの上へ動かしても) ポップアップを閉じない。閉じるとメニューも消えてしまう。
+   */
+  const menuOpenRef = useRef(false);
+  /** メニューを開いている間に来た「閉じる」。メニューを閉じた後、カーソルが外にあれば閉じる。 */
+  const pendingCloseRef = useRef<string | null>(null);
+  /** メニューを閉じた後の、カーソルの位置の確認を取りやめる。 */
+  const stopWatchRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopWatchRef.current?.(), []);
   const flyoutProps = (key: string) => ({
     open: flyout === key,
-    onOpenChange: (open: boolean) =>
-      setFlyout((current) => (open ? key : current === key ? null : current)),
+    onOpenChange: (open: boolean) => {
+      if (!open && menuOpenRef.current) {
+        pendingCloseRef.current = key;
+        return;
+      }
+      pendingCloseRef.current = null;
+      setFlyout((current) => (open ? key : current === key ? null : current));
+    },
   });
-  const close = () => setFlyout(null);
+  const close = () => {
+    pendingCloseRef.current = null;
+    stopWatchRef.current?.();
+    setFlyout(null);
+  };
+  const handleMenuOpenChange = (open: boolean) => {
+    menuOpenRef.current = open;
+    stopWatchRef.current?.();
+    if (open) return;
+    const key = pendingCloseRef.current;
+    pendingCloseRef.current = null;
+    if (key === null) return;
+    // メニューの上へ動かしたときに見送った分。メニューが消えた後、次にカーソルを動かしたときに
+    // ポップアップにも帯の項目にも乗っていなければ閉じる (乗っていれば、開いたまま続きを操作できる)。
+    const onMove = (event: PointerEvent) => {
+      stopWatchRef.current?.();
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-rail-flyout]")) {
+        return;
+      }
+      setFlyout((current) => (current === key ? null : current));
+    };
+    stopWatchRef.current = () => {
+      document.removeEventListener("pointermove", onMove);
+      stopWatchRef.current = null;
+    };
+    document.addEventListener("pointermove", onMove);
+  };
 
   const unreadByAccount = new Map<string, number>();
   const byAccount = new Map<string, MailboxSummary[]>();
@@ -201,6 +295,106 @@ export function SidebarRail({
     close();
     onSelect(accountId, mailboxId);
   };
+
+  // ここから、ポップアップの行の右クリックメニュー (広げたサイドバーと同じ中身)。
+  /** ポップアップを閉じてから呼ぶ (ダイアログや設定を開く操作)。 */
+  const closing =
+    <Args extends unknown[]>(action: (...args: Args) => void) =>
+    (...args: Args) => {
+      close();
+      action(...args);
+    };
+  // 並び替えや既読、同期のように、その場で済む操作では、ポップアップを開いたままにする。
+  const flyoutMenuActions: SidebarMenuActions = {
+    ...menuActions,
+    onEditSignature: closing(menuActions.onEditSignature),
+    onDeleteAccount: closing(menuActions.onDeleteAccount),
+    onOpenSettings: closing(menuActions.onOpenSettings),
+    onReauth: closing(menuActions.onReauth),
+    onCreateFolder: closing(menuActions.onCreateFolder),
+    onRenameFolder: closing(menuActions.onRenameFolder),
+    onDeleteFolder: closing(menuActions.onDeleteFolder),
+    onCustomizeFolder: closing(menuActions.onCustomizeFolder),
+  };
+  const flyoutViewActions: ViewMenuActions = {
+    ...viewActions,
+    onCreate: closing(viewActions.onCreate),
+    onEdit: closing(viewActions.onEdit),
+    onEditBuiltin: closing(viewActions.onEditBuiltin),
+    onDelete: closing(viewActions.onDelete),
+    onManage: closing(viewActions.onManage),
+  };
+  const flyoutCategoryActions = {
+    onCreate: closing(categoryActions.onCreate),
+    onRename: closing(categoryActions.onRename),
+    onDelete: closing(categoryActions.onDelete),
+  };
+  const sections = orderSections(groups, unified.sectionOrder);
+  const sectionKeys = sections.map((section) => section.key);
+  const reorder = (kind: SidebarOrderKind, ids: string[]) =>
+    saveSidebarOrder(
+      kind,
+      ids,
+      {
+        accountIds: (accounts ?? []).map((account) => account.id),
+        viewKeys: sidebarEntries(unified).visible.map((entry) => entry.key),
+      },
+      {
+        onReorderAccounts,
+        onReorderMailboxes,
+        onReorderViews,
+        categoryActions,
+      },
+    );
+  /** 項目 (アカウントや統合フォルダ) を入れるカテゴリを選ぶ、子メニュー。 */
+  const categoryMenu = (key: string, category: string | null) => (
+    <CategoryMenu
+      categories={unified.categories}
+      current={category}
+      onAssign={(next) => categoryActions.onAssign(key, next)}
+      onCreate={closing(() => categoryActions.onCreate(key))}
+    />
+  );
+  /** アカウントの名前の行のメニュー。category はアカウントが入っているカテゴリ (無ければ null)。 */
+  const accountMenu = (
+    account: Account,
+    ids: string[],
+    category: string | null,
+    /** ポップアップの中のメニューなら true (ダイアログなどを開く前にポップアップを閉じる)。 */
+    inFlyout = true,
+  ) => (
+    <AccountMenuItems
+      account={account}
+      accountIds={ids}
+      mailboxes={byAccount.get(account.id) ?? []}
+      // ポップアップではアカウントのフォルダをいつも出しているので、開閉の項目は出さない。
+      open
+      onOpen={() => selectFolder(account.id, null)}
+      onReorder={(next) =>
+        reorder(category === null ? "sections" : "account", next)
+      }
+      actions={inFlyout ? flyoutMenuActions : menuActions}
+      categoryMenu={categoryMenu(account.id, category)}
+    />
+  );
+  /** 帯の項目の右クリックメニューを開いたら、出ていたポップアップは閉じる (メニューと重なるため)。 */
+  const handleRailMenuOpenChange = (open: boolean) => {
+    if (open) close();
+  };
+  const folderMenu = (account: Account) => (info: FlyoutFolderMenuInfo) => (
+    <FolderMenuItems
+      account={account}
+      mailbox={info.node.mailbox}
+      unread={info.node.mailbox.unreadCount}
+      siblings={info.siblings}
+      hasChildren={info.node.children.length > 0}
+      open={info.open}
+      onOpen={info.onOpen}
+      onToggle={info.onToggle}
+      onReorder={(next) => reorder("mailbox", next)}
+      actions={flyoutMenuActions}
+    />
+  );
 
   const viewInfo = (entry: SidebarEntry): ViewInfo => {
     if (entry.folder) {
@@ -257,7 +451,12 @@ export function SidebarRail({
       },
     };
   };
-  const renderView = (entry: SidebarEntry) => {
+  /** keys は同じ並び (カテゴリなし、または同じカテゴリ) の見えている項目、category は入っているカテゴリ。 */
+  const renderView = (
+    entry: SidebarEntry,
+    keys: string[],
+    category: string | null,
+  ) => {
     const info = viewInfo(entry);
     return (
       <RailItem
@@ -267,15 +466,44 @@ export function SidebarRail({
         badgeTone={info.badgeTone}
         selected={info.selected}
         onClick={info.onClick}
+        menu={
+          <ViewMenuItems
+            entry={entry}
+            keys={keys}
+            onOpen={info.onClick}
+            onReorder={(next) => reorder("view", next)}
+            actions={viewActions}
+            categoryMenu={categoryMenu(entry.key, category)}
+          />
+        }
+        onMenuOpenChange={handleRailMenuOpenChange}
       >
         {info.icon}
       </RailItem>
     );
   };
-  const renderFlyoutView = (entry: SidebarEntry) => {
+  /** カテゴリのポップアップの中の 1 項目。keys は同じカテゴリの見えている項目 (いまの表示順)。 */
+  const renderFlyoutView = (
+    entry: SidebarEntry,
+    keys: string[],
+    category: string,
+  ) => {
     const info = viewInfo(entry);
     return (
-      <div key={info.key} className="flex items-center">
+      <FlyoutMenu
+        key={info.key}
+        menu={
+          <ViewMenuItems
+            entry={entry}
+            keys={keys}
+            onOpen={closing(info.onClick)}
+            onReorder={(next) => reorder("view", next)}
+            actions={flyoutViewActions}
+            categoryMenu={categoryMenu(entry.key, category)}
+          />
+        }
+        className="flex items-center"
+      >
         <span className="size-5 shrink-0" aria-hidden="true" />
         <FlyoutRow
           icon={info.icon}
@@ -287,10 +515,15 @@ export function SidebarRail({
             info.onClick();
           }}
         />
-      </div>
+      </FlyoutMenu>
     );
   };
-  const renderAccount = (account: Account) => {
+  /** ids は同じ並びの項目、category はアカウントが入っているカテゴリ (無ければ null)。 */
+  const renderAccount = (
+    account: Account,
+    ids: string[],
+    category: string | null,
+  ) => {
     const unread = unreadByAccount.get(account.id) ?? 0;
     const name = account.displayName || account.email;
     const problem =
@@ -311,6 +544,8 @@ export function SidebarRail({
         badgeTone={problem ? "problem" : "unread"}
         selected={folderView && selectedAccountId === account.id}
         onClick={() => {}}
+        menu={accountMenu(account, ids, category, false)}
+        onMenuOpenChange={handleRailMenuOpenChange}
         flyout={{
           ...flyoutProps(account.id),
           // 中身は開いている間だけ組み立てる (フォルダのツリーを毎回作らないため)。
@@ -322,6 +557,8 @@ export function SidebarRail({
               unread={unread}
               selection={selection}
               onSelect={selectFolder}
+              menu={accountMenu(account, ids, category)}
+              folderMenu={folderMenu(account)}
             />
           ),
         }}
@@ -348,117 +585,188 @@ export function SidebarRail({
     );
   };
   return (
-    <div
-      inert={inert}
-      className={cn(
-        "h-full w-12 flex-col items-center border-r bg-sidebar text-sidebar-foreground",
-        className,
-      )}
-    >
-      {/* デスクトップ版では、この行もタイトルバーを兼ねる (ドラッグだけ。幅が狭く、ボタンの分の余白は空けられない)。
-          macOS では信号機ボタンがこの帯に重なるので、開くボタンは一覧の見出しの左端に出す (mail-app.tsx)。 */}
+    <FlyoutMenuOpenContext.Provider value={handleMenuOpenChange}>
       <div
-        data-titlebar="drag"
-        className="flex h-14 w-full shrink-0 items-center justify-center"
-      >
-        <SidebarFoldButton
-          folded
-          onToggle={onToggleFold}
-          className="in-[[data-desktop=macos]]:hidden"
-        />
-      </div>
-      {onCompose && (
-        <div className="shrink-0 pb-2">
-          <RailComposeButton accounts={accounts ?? []} onCompose={onCompose} />
-        </div>
-      )}
-      <nav
-        aria-label="メールアカウントとフォルダ (折りたたみ中)"
-        data-scrollbar-hidden=""
-        className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden py-1"
-      >
-        {groups.views.map(renderView)}
-        {orderSections(groups, unified.sectionOrder).map((section) => {
-          if (section.account) return renderAccount(section.account);
-          const { category, views, accounts: members } = section.group;
-          const isFolded = folded.has(category.id);
-          const unread = members.reduce(
-            (sum, account) => sum + (unreadByAccount.get(account.id) ?? 0),
-            0,
-          );
-          return (
-            // サイドバーのカテゴリと同じく、上に 8px 空ける。
-            <div
-              key={category.id}
-              className="mt-2 flex shrink-0 flex-col items-center first:mt-0"
-            >
-              {/* カテゴリの区切り。乗せるか押すと、カテゴリの中身をポップアップで出す。 */}
-              <RailItem
-                label={`${category.name} (${isFolded ? "折りたたみ中" : "カテゴリ"})`}
-                badge={isFolded && unread > 0 ? `未読 ${unread} 件` : null}
-                selected={false}
-                onClick={() => {}}
-                flyout={{
-                  ...flyoutProps(category.id),
-                  content: flyout === category.id && (
-                    <CategoryFlyout
-                      name={category.name}
-                      folded={isFolded}
-                      onToggleFolded={() => toggleCategoryFolded(category.id)}
-                      views={views.map(renderFlyoutView)}
-                      members={members}
-                      accounts={accounts ?? []}
-                      treeOf={treeOf}
-                      unreadOf={(id) => unreadByAccount.get(id) ?? 0}
-                      selection={selection}
-                      onSelect={selectFolder}
-                    />
-                  ),
-                }}
-                className="h-6"
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex w-6 items-center gap-0.5 text-muted-foreground"
-                >
-                  <span className="h-px flex-1 bg-border" />
-                  <ChevronRightIcon
-                    className={cn(
-                      "size-3! transition-transform",
-                      !isFolded && "rotate-90",
-                    )}
-                  />
-                  <span className="h-px flex-1 bg-border" />
-                </span>
-              </RailItem>
-              {!isFolded && (
-                <div className="flex flex-col items-center gap-0.5">
-                  {views.map(renderView)}
-                  {members.map(renderAccount)}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
-      <div className="flex shrink-0 flex-col items-center py-2">
-        {syncStatus && (
-          // サイドバーの下の「同期済み」などと同じ。帯では印だけを出す。
-          <SyncIndicator
-            status={syncStatus}
-            iconOnly
-            className="h-8 justify-center"
-          />
+        inert={inert}
+        className={cn(
+          "h-full w-12 flex-col items-center border-r bg-sidebar text-sidebar-foreground",
+          className,
         )}
-        <RailItem
-          label="設定"
-          selected={special === "settings"}
-          onClick={() => onSelectSpecial("settings")}
+      >
+        {/* デスクトップ版では、この行もタイトルバーを兼ねる (ドラッグだけ。幅が狭く、ボタンの分の余白は空けられない)。
+          macOS では信号機ボタンがこの帯に重なるので、開くボタンは一覧の見出しの左端に出す (mail-app.tsx)。 */}
+        <div
+          data-titlebar="drag"
+          className="flex h-14 w-full shrink-0 items-center justify-center"
         >
-          <SettingsIcon />
-        </RailItem>
+          <SidebarFoldButton
+            folded
+            onToggle={onToggleFold}
+            className="in-[[data-desktop=macos]]:hidden"
+          />
+        </div>
+        {onCompose && (
+          <div className="shrink-0 pb-2">
+            <RailComposeButton
+              accounts={accounts ?? []}
+              onCompose={onCompose}
+            />
+          </div>
+        )}
+        {/* 項目の無いところを右クリックすると、追加のメニューを出す (広げたサイドバーと同じ)。 */}
+        <ContextMenu onOpenChange={handleRailMenuOpenChange}>
+          <ContextMenuTrigger
+            render={
+              <nav
+                aria-label="メールアカウントとフォルダ (折りたたみ中)"
+                data-scrollbar-hidden=""
+                // 横幅いっぱいに取り、項目の左右の空きでも右クリックメニューを出せるようにする。
+                className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden py-1"
+              />
+            }
+          >
+            {groups.views.map((entry) =>
+              renderView(
+                entry,
+                groups.views.map((view) => view.key),
+                null,
+              ),
+            )}
+            {sections.map((section) => {
+              if (section.account) {
+                return renderAccount(section.account, sectionKeys, null);
+              }
+              const { category, views, accounts: members } = section.group;
+              const viewKeys = views.map((entry) => entry.key);
+              const memberIds = members.map((account) => account.id);
+              const isFolded = folded.has(category.id);
+              const unread = members.reduce(
+                (sum, account) => sum + (unreadByAccount.get(account.id) ?? 0),
+                0,
+              );
+              return (
+                // サイドバーのカテゴリと同じく、上に 8px 空ける。
+                <div
+                  key={category.id}
+                  className="mt-2 flex shrink-0 flex-col items-center first:mt-0"
+                >
+                  {/* カテゴリの区切り。押すとカテゴリを開閉し、乗せると中身をポップアップで出す。 */}
+                  <RailItem
+                    label={`${category.name} (${isFolded ? "折りたたみ中" : "カテゴリ"})`}
+                    badge={isFolded && unread > 0 ? `未読 ${unread} 件` : null}
+                    selected={false}
+                    onClick={() => toggleCategoryFolded(category.id)}
+                    expanded={!isFolded}
+                    menu={
+                      <CategoryMenuItems
+                        category={category}
+                        ids={sectionKeys}
+                        folded={isFolded}
+                        onToggle={() => toggleCategoryFolded(category.id)}
+                        onReorder={(next) => reorder("sections", next)}
+                        actions={categoryActions}
+                      />
+                    }
+                    onMenuOpenChange={handleRailMenuOpenChange}
+                    flyout={{
+                      ...flyoutProps(category.id),
+                      content: flyout === category.id && (
+                        <CategoryFlyout
+                          name={category.name}
+                          folded={isFolded}
+                          onToggleFolded={() =>
+                            toggleCategoryFolded(category.id)
+                          }
+                          menu={
+                            <CategoryMenuItems
+                              category={category}
+                              ids={sectionKeys}
+                              folded={isFolded}
+                              onToggle={() => toggleCategoryFolded(category.id)}
+                              onReorder={(next) => reorder("sections", next)}
+                              actions={flyoutCategoryActions}
+                            />
+                          }
+                          views={views.map((entry) =>
+                            renderFlyoutView(entry, viewKeys, category.id),
+                          )}
+                          members={members}
+                          accountMenu={(account) =>
+                            accountMenu(account, memberIds, category.id)
+                          }
+                          folderMenu={folderMenu}
+                          accounts={accounts ?? []}
+                          treeOf={treeOf}
+                          unreadOf={(id) => unreadByAccount.get(id) ?? 0}
+                          selection={selection}
+                          onSelect={selectFolder}
+                        />
+                      ),
+                    }}
+                    className="h-6"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex w-6 items-center gap-0.5 text-muted-foreground"
+                    >
+                      <span className="h-px flex-1 bg-border" />
+                      <ChevronRightIcon
+                        className={cn(
+                          "size-3! transition-transform",
+                          !isFolded && "rotate-90",
+                        )}
+                      />
+                      <span className="h-px flex-1 bg-border" />
+                    </span>
+                  </RailItem>
+                  {!isFolded && (
+                    <div className="flex flex-col items-center gap-0.5">
+                      {views.map((entry) =>
+                        renderView(entry, viewKeys, category.id),
+                      )}
+                      {members.map((account) =>
+                        renderAccount(account, memberIds, category.id),
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </ContextMenuTrigger>
+          <ContextMenuContent className="w-60">
+            <ContextMenuItem onClick={onAdd}>
+              <PlusIcon />
+              アカウントを追加…
+            </ContextMenuItem>
+            <ContextMenuItem onClick={viewActions.onCreate}>
+              <LayersPlusIcon />
+              統合フォルダを追加…
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => categoryActions.onCreate()}>
+              <ListPlusIcon />
+              カテゴリを追加…
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+        <div className="flex shrink-0 flex-col items-center py-2">
+          {syncStatus && (
+            // サイドバーの下の「同期済み」などと同じ。帯では印だけを出す。
+            <SyncIndicator
+              status={syncStatus}
+              iconOnly
+              className="h-8 justify-center"
+            />
+          )}
+          <RailItem
+            label="設定"
+            selected={special === "settings"}
+            onClick={() => onSelectSpecial("settings")}
+          >
+            <SettingsIcon />
+          </RailItem>
+        </div>
       </div>
-    </div>
+    </FlyoutMenuOpenContext.Provider>
   );
 }
 
@@ -488,10 +796,19 @@ function CategoryFlyout({
   unreadOf,
   selection,
   onSelect,
+  menu,
+  accountMenu,
+  folderMenu,
 }: {
   name: string;
   folded: boolean;
   onToggleFolded: () => void;
+  /** 見出しを右クリックしたときのメニューの中身。 */
+  menu: React.ReactNode;
+  accountMenu: (account: Account) => React.ReactNode;
+  folderMenu: (
+    account: Account,
+  ) => (info: FlyoutFolderMenuInfo) => React.ReactNode;
   views: React.ReactNode[];
   members: Account[];
   accounts: Account[];
@@ -505,7 +822,10 @@ function CategoryFlyout({
   );
   return (
     <>
-      <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-1">
+      <FlyoutMenu
+        menu={menu}
+        className="flex items-center gap-2 px-1.5 pt-0.5 pb-1"
+      >
         <PopoverTitle className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
           {name}
         </PopoverTitle>
@@ -517,7 +837,7 @@ function CategoryFlyout({
         >
           {folded ? "帯で開く" : "帯で折りたたむ"}
         </Button>
-      </div>
+      </FlyoutMenu>
       {views}
       {members.map((account) => (
         <FlyoutAccount
@@ -530,6 +850,8 @@ function CategoryFlyout({
           collapsed={collapsed}
           onToggle={toggle}
           onSelect={onSelect}
+          menu={accountMenu(account)}
+          folderMenu={folderMenu(account)}
         />
       ))}
       {views.length === 0 && members.length === 0 && (
@@ -565,6 +887,9 @@ function RailItem({
   selected,
   onClick,
   flyout,
+  expanded,
+  menu,
+  onMenuOpenChange,
   className,
   children,
 }: {
@@ -574,8 +899,19 @@ function RailItem({
   badgeTone?: keyof typeof badgeTones;
   selected: boolean;
   onClick: () => void;
-  /** 乗せるか押すと右に出すポップアップ。あれば、押したときは onClick ではなくこれを開く。 */
+  /**
+   * 乗せるか押すと右に出すポップアップ。expanded を渡さなければ、押したときは onClick ではなく
+   * これを開く。
+   */
   flyout?: RailFlyout;
+  /**
+   * 開閉する項目 (カテゴリの区切り) の、いまの開き具合。渡すと、押したときに onClick を呼び、
+   * ポップアップは乗せたときだけ出す。
+   */
+  expanded?: boolean;
+  /** 右クリックメニューの中身。 */
+  menu?: React.ReactNode;
+  onMenuOpenChange?: (open: boolean) => void;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -600,43 +936,82 @@ function RailItem({
       )}
     </>
   );
+  /** 右クリックメニューで包む。メニューが無ければ、そのまま返す。 */
+  const withMenu = (item: React.ReactNode) =>
+    menu ? (
+      <ContextMenu
+        {...(onMenuOpenChange ? { onOpenChange: onMenuOpenChange } : {})}
+      >
+        {item}
+        <ContextMenuContent className="w-60">{menu}</ContextMenuContent>
+      </ContextMenu>
+    ) : (
+      item
+    );
   if (flyout) {
-    return (
+    const trigger = (
+      <PopoverTrigger
+        openOnHover
+        delay={FLYOUT_OPEN_DELAY}
+        closeDelay={FLYOUT_CLOSE_DELAY}
+        data-rail-flyout=""
+        aria-label={accessibleLabel}
+        aria-current={selected ? "page" : undefined}
+        className={buttonClass}
+        {...(expanded !== undefined
+          ? {
+              // 押したときはカテゴリを開閉する。ポップアップの開閉 (Base UI の既定の動き) は止め、
+              // ポップアップは乗せたときだけ出す。
+              onClick: (event: BaseUIEvent<React.MouseEvent>) => {
+                event.preventBaseUIHandler();
+                onClick();
+              },
+            }
+          : {})}
+        // メニューがあるときの中身は、外側の ContextMenuTrigger から渡す
+        // (ここで children を undefined と書くと、渡された中身を打ち消してしまう)。
+        {...(menu ? {} : { children: content })}
+      />
+    );
+    return withMenu(
       <Popover open={flyout.open} onOpenChange={flyout.onOpenChange}>
-        <PopoverTrigger
-          openOnHover
-          delay={FLYOUT_OPEN_DELAY}
-          closeDelay={FLYOUT_CLOSE_DELAY}
-          aria-label={accessibleLabel}
-          aria-current={selected ? "page" : undefined}
-          className={buttonClass}
-        >
-          {content}
-        </PopoverTrigger>
+        {menu ? (
+          // 右クリックを受ける要素と、ポップアップを出すボタンを、同じ 1 つの要素にする。
+          <ContextMenuTrigger render={trigger}>{content}</ContextMenuTrigger>
+        ) : (
+          trigger
+        )}
         <PopoverContent
           side="right"
           align="start"
           sideOffset={12}
           alignOffset={-6}
+          data-rail-flyout=""
           className={FLYOUT_CLASS}
         >
           {flyout.content}
         </PopoverContent>
-      </Popover>
+      </Popover>,
     );
   }
-  return (
+  const button = (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={accessibleLabel}
+      aria-current={selected ? "page" : undefined}
+      className={buttonClass}
+      {...(menu ? {} : { children: content })}
+    />
+  );
+  return withMenu(
     <Hint label={accessibleLabel} side="right">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={accessibleLabel}
-        aria-current={selected ? "page" : undefined}
-        className={buttonClass}
-      >
-        {content}
-      </button>
-    </Hint>
+      {menu ? (
+        <ContextMenuTrigger render={button}>{content}</ContextMenuTrigger>
+      ) : (
+        button
+      )}
+    </Hint>,
   );
 }
 

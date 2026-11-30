@@ -10,12 +10,13 @@ import { useMemo } from "react";
 import { Temporal } from "temporal-polyfill";
 import { calendarColor } from "@/components/calendar/colors";
 import type { Calendar, CalendarEvent } from "@/lib/calendar/api";
-import { formatMonthDayWeekday, formatTime } from "@/lib/calendar/dates";
+import { formatDayLabel, formatTime, todayIn } from "@/lib/calendar/dates";
 import { notesExcerpt } from "@/lib/calendar/search-excerpt";
 import type {
   EventSearchSort,
   EventSearchSortKey,
 } from "@/lib/calendar/search-sort";
+import { useDateStyle } from "@/lib/date-format-settings";
 import { highlightParts } from "@/lib/search";
 
 /**
@@ -48,6 +49,8 @@ export function SearchResults({
     () => eventHighlightTerms(parseEventSearch(query, { grouping: false })),
     [query],
   );
+  const dateStyle = useDateStyle();
+  const today = todayIn(timeZone);
   if (events.length === 0) {
     // 条件のチップだけの検索もあるので、語を引用しない (Mail の 0 件の文と同じ)。
     return (
@@ -66,7 +69,7 @@ export function SearchResults({
             sortKey="date"
             sort={sort}
             onSort={onSort}
-            className="w-[11.125rem] shrink-0 pl-[1.875rem]"
+            className="w-[12.125rem] shrink-0 pl-[1.875rem]"
           />
           <SortHeader
             label="タイトル"
@@ -106,11 +109,9 @@ export function SearchResults({
                       : calendarColor(undefined, 0),
                   }}
                 />
-                <span className="w-36 shrink-0 text-muted-foreground tabular-nums">
-                  {day.year !== Temporal.Now.plainDateISO(timeZone).year &&
-                    `${day.year}年`}
-                  {formatMonthDayWeekday(day)}
-                  {start ? ` ${formatTime(start)}` : ""}
+                <span className="w-40 shrink-0 text-muted-foreground tabular-nums">
+                  {formatDayLabel(day, today, dateStyle)}
+                  {start ? ` ${formatTime(start, dateStyle)}` : ""}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">

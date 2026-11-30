@@ -18,6 +18,7 @@ import {
   toReminderMessage,
   updateText,
 } from "./calendar-notifications.js";
+import { DEFAULT_DATE_FORMATS } from "./date-format.js";
 import { planReminders } from "./reminders.js";
 
 const tokyo = {
@@ -46,7 +47,7 @@ const snapshot = (
 
 describe("formatEventWhen", () => {
   it("今日は時刻だけ、別の日は日付付き", () => {
-    expect(formatEventWhen(meeting, tokyo)).toBe("10:00〜11:00");
+    expect(formatEventWhen(meeting, tokyo)).toBe("今日 10:00〜11:00");
     expect(
       formatEventWhen(
         {
@@ -56,7 +57,7 @@ describe("formatEventWhen", () => {
         },
         tokyo,
       ),
-    ).toBe("11月29日(日) 10:00〜11:00");
+    ).toBe("明日 10:00〜11:00");
   });
 
   it("日をまたぐ予定は終わりにも日付", () => {
@@ -69,54 +70,111 @@ describe("formatEventWhen", () => {
         },
         tokyo,
       ),
-    ).toBe("22:00〜11月29日(日) 01:00");
+    ).toBe("今日 22:00〜明日 1:00");
   });
 
-  it("終日は今日・明日・日付、複数日は範囲", () => {
+  it("終日は今日・明日・明後日・日付、複数日は範囲", () => {
     const day = (startDate: string, endDate: string) =>
       formatEventWhen({ allDay: true, startDate, endDate }, tokyo);
     expect(day("2026-11-28", "2026-11-29")).toBe("今日 (終日)");
     expect(day("2026-11-29", "2026-11-30")).toBe("明日 (終日)");
-    expect(day("2026-11-30", "2026-12-01")).toBe("11月30日(月) (終日)");
-    expect(day("2026-11-30", "2026-12-03")).toBe("11月30日(月)〜12月2日(水)");
+    expect(day("2026-11-30", "2026-12-01")).toBe("明後日 (終日)");
+    expect(day("2026-12-01", "2026-12-02")).toBe("12/1 (火) (終日)");
+    expect(day("2026-11-30", "2026-12-03")).toBe("明後日〜12/2 (水)");
+    expect(day("2026-12-01", "2026-12-04")).toBe("12/1 (火)〜12/3 (木)");
   });
 
   it("利用者のタイムゾーンで今日を決める", () => {
     expect(
       formatEventWhen(meeting, { ...tokyo, timeZone: "America/New_York" }),
-    ).toBe("20:00〜21:00"); // ニューヨークでは 11/27 の夜で、今日
+    ).toBe("今日 20:00〜21:00"); // ニューヨークでは 11/27 の夜で、今日
     expect(
       formatEventWhen(meeting, {
         ...tokyo,
         now: Date.parse("2026-11-27T04:00:00Z"),
         timeZone: "America/New_York",
       }),
-    ).toBe("11月27日(金) 20:00〜21:00");
+    ).toBe("明日 20:00〜21:00");
     expect(
       formatEventWhen(meeting, {
         ...tokyo,
         now: Date.parse("2026-11-27T04:00:00Z"),
       }),
-    ).toBe("11月28日(土) 10:00〜11:00");
+    ).toBe("明日 10:00〜11:00");
   });
 
-  it("書き方を差し替えられる", () => {
+  it("今日より前の予定は日付で出す", () => {
     expect(
       formatEventWhen(
         {
           allDay: false,
-          startAt: "2026-11-29T01:00:00Z",
-          endAt: "2026-11-29T02:00:00Z",
+          startAt: "2026-11-27T01:00:00Z",
+          endAt: "2026-11-27T02:00:00Z",
         },
-        {
-          ...tokyo,
-          format: {
-            date: (date) => date.toString(),
-            time: (time) => `${time.hour}時`,
-          },
-        },
+        tokyo,
       ),
-    ).toBe("2026-11-29 10時〜11時");
+    ).toBe("11/27 (金) 10:00〜11:00");
+  });
+
+  it("開始か終了が今年以外なら、日付は年付きの短い日付", () => {
+    const newYearEve = { ...tokyo, now: Date.parse("2026-12-30T00:00:00Z") };
+    expect(
+      formatEventWhen(
+        {
+          allDay: false,
+          startAt: "2026-12-31T14:00:00Z",
+          endAt: "2026-12-31T16:00:00Z",
+        },
+        newYearEve,
+      ),
+    ).toBe("明日 23:00〜明後日 1:00");
+    expect(
+      formatEventWhen(
+        {
+          allDay: false,
+          startAt: "2026-12-31T14:00:00Z",
+          endAt: "2027-01-02T16:00:00Z",
+        },
+        newYearEve,
+      ),
+    ).toBe("明日 23:00〜2027/01/03 (日) 1:00");
+    expect(
+      formatEventWhen(
+        { allDay: true, startDate: "2027-01-05", endDate: "2027-01-06" },
+        tokyo,
+      ),
+    ).toBe("2027/01/05 (火) (終日)");
+  });
+
+  it("書式の設定に従う", () => {
+    const formats = {
+      ...DEFAULT_DATE_FORMATS,
+      monthDayFormat: "M月d日 (ddd)",
+      shortTimeFormat: "tth:mm",
+    };
+    expect(
+      formatEventWhen(
+        {
+          allDay: false,
+          startAt: "2026-12-05T01:00:00Z",
+          endAt: "2026-12-05T02:00:00Z",
+        },
+        { ...tokyo, formats },
+      ),
+    ).toBe("12月5日 (土) 午前10:00〜午前11:00");
+  });
+
+  it("言葉を使わない設定では、今日も日付で出す", () => {
+    const formats = { ...DEFAULT_DATE_FORMATS, relativeDays: false };
+    expect(formatEventWhen(meeting, { ...tokyo, formats })).toBe(
+      "11/28 (土) 10:00〜11:00",
+    );
+    expect(
+      formatEventWhen(
+        { allDay: true, startDate: "2026-11-28", endDate: "2026-11-29" },
+        { ...tokyo, formats },
+      ),
+    ).toBe("11/28 (土) (終日)");
   });
 });
 
@@ -128,13 +186,13 @@ describe("リマインダーの文言", () => {
         { summary: "定例会議", location: "会議室 A" },
         tokyo,
       ),
-    ).toEqual({ title: "定例会議", body: "10:00〜11:00 · 会議室 A" });
+    ).toEqual({ title: "定例会議", body: "今日 10:00〜11:00 · 会議室 A" });
   });
 
   it("題名なし、長い題名の切り詰め、制御文字", () => {
     expect(
       reminderText(meeting, { summary: "  ", location: null }, tokyo),
-    ).toEqual({ title: "(タイトルなし)", body: "10:00〜11:00" });
+    ).toEqual({ title: "(タイトルなし)", body: "今日 10:00〜11:00" });
     const long = reminderText(
       meeting,
       { summary: `a\u0000b\nc${"x".repeat(200)}`, location: null },
@@ -152,7 +210,7 @@ describe("リマインダーの文言", () => {
         { summary: "秘密", location: "どこか" },
         { ...tokyo, detail: "private" },
       ),
-    ).toEqual({ title: "予定のリマインダー", body: "10:00 から" });
+    ).toEqual({ title: "予定のリマインダー", body: "今日 10:00 から" });
     expect(
       reminderText(
         { allDay: true, startDate: "2026-11-29", endDate: "2026-11-30" },
@@ -203,7 +261,7 @@ describe("リマインダーの文言", () => {
     expect(message).toEqual({
       kind: "event-reminder",
       title: "定例会議",
-      body: "10:00〜11:00",
+      body: "今日 10:00〜11:00",
       tag: "cal-rem:e1:-:10",
       eventId: "e1",
       recurrenceId: null,
@@ -214,7 +272,7 @@ describe("リマインダーの文言", () => {
     expect(toCalendarFcmData(message)).toEqual({
       kind: "event-reminder",
       title: "定例会議",
-      body: "10:00〜11:00",
+      body: "今日 10:00〜11:00",
       tag: "cal-rem:e1:-:10",
       eventId: "e1",
       expiresAt: String(Date.parse(meeting.endAt)),
@@ -230,10 +288,10 @@ describe("招待・変更・取り消しの文言", () => {
   it("招待", () => {
     expect(inviteText(snapshot(), tokyo)).toEqual({
       title: "招待: 定例会議",
-      body: "山田 太郎 さんから · 10:00〜11:00",
+      body: "山田 太郎 さんから · 今日 10:00〜11:00",
     });
     expect(inviteText(snapshot({ organizer: null }), tokyo).body).toBe(
-      "10:00〜11:00",
+      "今日 10:00〜11:00",
     );
     expect(inviteText(snapshot(), { ...tokyo, detail: "private" })).toEqual({
       title: "新しい招待",
@@ -255,20 +313,20 @@ describe("招待・変更・取り消しの文言", () => {
     } as Partial<EventNoticeSnapshot>);
     expect(updateText(snapshot(), moved, tokyo)).toEqual({
       title: "変更: 定例会議",
-      body: "日時が 11月29日(日) 13:00〜14:00 になりました",
+      body: "日時が 明日 13:00〜14:00 になりました",
     });
     expect(
       updateText(snapshot(), snapshot({ location: "会議室 B" }), tokyo).body,
     ).toBe("場所が 会議室 B になりました");
     expect(
       updateText(snapshot(), { ...moved, location: "会議室 B" }, tokyo).body,
-    ).toBe("11月29日(日) 13:00〜14:00 · 会議室 B になりました");
+    ).toBe("明日 13:00〜14:00 · 会議室 B になりました");
   });
 
   it("取り消しと出欠の失敗", () => {
     expect(cancelText(snapshot(), tokyo)).toEqual({
       title: "取り消し: 定例会議",
-      body: "10:00〜11:00 の予定は取り消されました",
+      body: "今日 10:00〜11:00 の予定は取り消されました",
     });
     expect(rsvpFailedText("定例会議")).toEqual({
       title: "出欠を反映できませんでした",
@@ -284,10 +342,10 @@ describe("招待・変更・取り消しの文言", () => {
     };
     const series = snapshot({ rrule: "FREQ=WEEKLY" });
     expect(inviteText(series, tokyo, next).body).toBe(
-      "山田 太郎 さんから · 12月5日(土) 10:00〜11:00",
+      "山田 太郎 さんから · 12/5 (土) 10:00〜11:00",
     );
     expect(cancelText(series, tokyo, next).body).toBe(
-      "12月5日(土) 10:00〜11:00 の予定は取り消されました",
+      "12/5 (土) 10:00〜11:00 の予定は取り消されました",
     );
     // 変わった項目の判定は snapshot どうしで行い、日時だけ差し替える。
     expect(

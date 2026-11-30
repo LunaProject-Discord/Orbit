@@ -33,6 +33,9 @@ export function parseDateStyle(saved: unknown): DateStyle {
   if (record.listDate === "auto" || record.listDate === "datetime") {
     result.listDate = record.listDate;
   }
+  if (typeof record.relativeDays === "boolean") {
+    result.relativeDays = record.relativeDays;
+  }
   for (const key of FORMAT_KEYS) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) {
@@ -69,7 +72,9 @@ export function legacyDateStyle(raw: string | null): DateStyle | null {
 
 function sameStyle(a: DateStyle, b: DateStyle): boolean {
   return (
-    a.listDate === b.listDate && FORMAT_KEYS.every((key) => a[key] === b[key])
+    a.listDate === b.listDate &&
+    a.relativeDays === b.relativeDays &&
+    FORMAT_KEYS.every((key) => a[key] === b[key])
   );
 }
 

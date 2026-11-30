@@ -1,3 +1,9 @@
+import {
+  formatPlainDay,
+  localTimeZone,
+  parsePlainDate,
+  todayIn,
+} from "@/lib/calendar/dates";
 /**
  * 繰り返しの規則 (RRULE) の、画面での選び方と言い表し方。
  * 作成画面で選べるのは簡単な規則だけ (毎日・毎週・毎月・毎年、終わりの日)。
@@ -112,7 +118,12 @@ export function describeRule(rule: string | null): string | null {
   const until = parts.get("UNTIL");
   const count = parts.get("COUNT");
   if (until) {
-    text += ` · ${Number(until.slice(4, 6))}月${Number(until.slice(6, 8))}日まで`;
+    const day = parsePlainDate(
+      `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`,
+    );
+    if (day) {
+      text += ` · ${formatPlainDay(day, todayIn(localTimeZone()))} まで`;
+    }
   } else if (count) {
     text += ` · ${count} 回`;
   }

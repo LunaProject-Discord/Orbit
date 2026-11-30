@@ -5,6 +5,7 @@ import {
   formatDateWith,
   formatExactDate,
   formatFullDate,
+  formatHeaderDate,
   formatListDate,
   formatScheduledDate,
   formatTableDate,
@@ -101,6 +102,31 @@ describe("formatTableDate", () => {
   });
 });
 
+describe("formatHeaderDate", () => {
+  const now = new Date(2026, 10, 30, 10, 0);
+  const at = (...parts: [number, number, number, number, number]) =>
+    new Date(...parts).toISOString();
+
+  it("一昨日までは言葉と時刻、それより前は長い日付と短い時刻", () => {
+    expect(formatHeaderDate(at(2026, 10, 30, 9, 35), now)).toBe("今日 9:35");
+    expect(formatHeaderDate(at(2026, 10, 29, 18, 40), now)).toBe("昨日 18:40");
+    expect(formatHeaderDate(at(2026, 10, 28, 7, 10), now)).toBe("一昨日 7:10");
+    expect(formatHeaderDate(at(2026, 10, 27, 9, 35), now)).toBe(
+      "2026年11月27日 (金) 9:35",
+    );
+  });
+
+  it("言葉を使わない設定では、常に長い日付と短い時刻", () => {
+    expect(
+      formatHeaderDate(
+        at(2026, 10, 30, 9, 35),
+        now,
+        style({ relativeDays: false }),
+      ),
+    ).toBe("2026年11月30日 (月) 9:35");
+  });
+});
+
 describe("formatScheduledDate", () => {
   const now = new Date(2026, 10, 30, 10, 0);
   const at = (...parts: [number, number, number, number, number]) =>
@@ -128,6 +154,37 @@ describe("formatScheduledDate", () => {
 
   it("日時として読めない値は空文字", () => {
     expect(formatScheduledDate("x", now)).toBe("");
+  });
+});
+
+describe("言葉を使わない設定", () => {
+  const now = new Date(2026, 10, 30, 10, 0);
+  const at = (...parts: [number, number, number, number, number]) =>
+    new Date(...parts).toISOString();
+  const plain = style({ relativeDays: false });
+
+  it("一覧は今日なら時刻、それ以外は日付", () => {
+    expect(formatListDate(at(2026, 10, 30, 9, 5), now, plain)).toBe("9:05");
+    expect(formatListDate(at(2026, 10, 29, 18, 40), now, plain)).toBe("11/29");
+    expect(
+      formatListDate(at(2026, 10, 30, 9, 5), now, {
+        ...plain,
+        listDate: "datetime",
+      }),
+    ).toBe("11/30 9:05");
+  });
+
+  it("テーブル表示は今日なら時刻、それ以外は短い日付と時刻", () => {
+    expect(formatTableDate(at(2026, 10, 30, 9, 5), now, plain)).toBe("9:05");
+    expect(formatTableDate(at(2026, 10, 29, 18, 40), now, plain)).toBe(
+      "2026/11/29 18:40",
+    );
+  });
+
+  it("予約送信は長い日付と短い時刻", () => {
+    expect(formatScheduledDate(at(2026, 11, 1, 8, 0), now, plain)).toBe(
+      "2026年12月1日 (火) 8:00",
+    );
   });
 });
 

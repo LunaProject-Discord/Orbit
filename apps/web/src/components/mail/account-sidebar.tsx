@@ -24,19 +24,12 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "cn";
 import {
   ChevronRightIcon,
-  ChevronsDownUpIcon,
-  ChevronsUpDownIcon,
   CircleAlertIcon,
-  EyeOffIcon,
-  FolderOpenIcon,
   LayersPlusIcon,
-  ListChecksIcon,
   ListPlusIcon,
   ListXIcon,
-  PencilIcon,
   PlusIcon,
   SettingsIcon,
-  Trash2Icon,
 } from "lucide-react";
 import {
   createContext,
@@ -55,11 +48,16 @@ import {
 import { MailboxMark } from "@/components/mail/mailbox-icon";
 import {
   AccountMenuItems,
+  type CategoryActions,
   CategoryMenu,
+  CategoryMenuItems,
   FolderMenuItems,
-  MoveItems,
   type SidebarMenuActions,
+  saveSidebarOrder,
+  type ViewMenuActions,
+  ViewMenuItems,
 } from "@/components/mail/sidebar-menus";
+
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { BuiltinMark, UnifiedMark } from "@/components/mail/unified-mark";
 import { SidebarAddButton } from "@/components/sidebar-add-button";
@@ -68,7 +66,6 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -78,7 +75,6 @@ import {
   type MailboxSummary,
   oauthProviderOf,
   type SidebarCategory,
-  type UnifiedFolder,
   type UnifiedState,
   type User,
 } from "@/lib/api";
@@ -93,14 +89,12 @@ import {
 import type { SidebarView } from "@/lib/route";
 import {
   groupSidebar,
-  mergeSubsetOrder,
   orderSections,
   toggleCategoryFolded,
   useFoldedCategories,
 } from "@/lib/sidebar-categories";
 import type { SyncStatus } from "@/lib/sync-status";
 import {
-  type BuiltinView,
   builtinLabel,
   builtinStyle,
   type SidebarEntry,
@@ -194,40 +188,6 @@ function useDropLine(id: string) {
   return <DropLine edge={hint.edge} />;
 }
 const viewGroup = (category: string | null) => `views:${category ?? ""}`;
-
-/** カテゴリの見出しの右クリックメニューなどから呼ぶ操作。 */
-export type CategoryActions = {
-  /** 新しいカテゴリを作る。key を渡すと、その項目を作ったカテゴリへ入れる。 */
-  onCreate: (key?: string) => void;
-  onRename: (category: SidebarCategory) => void;
-  onDelete: (category: SidebarCategory) => void;
-  /**
-   * 項目を別のカテゴリへ移す。categoryId が null ならカテゴリから外す。
-   * sectionOrder を渡すと、カテゴリなしのアカウントとカテゴリの並びも一緒に保存する。
-   */
-  onAssign: (
-    key: string,
-    categoryId: string | null,
-    sectionOrder?: string[],
-  ) => void;
-  /** カテゴリを並び替えた。ids は新しい表示順。 */
-  onReorder: (ids: string[]) => void;
-  /** カテゴリなしのアカウントとカテゴリを、混ぜて並び替えた。keys は新しい表示順。 */
-  onReorderSections: (keys: string[]) => void;
-};
-
-/** サイドバー上部の項目 (初めからある項目と統合フォルダ) の右クリックメニューから呼ぶ操作。 */
-export type ViewMenuActions = {
-  onCreate: () => void;
-  onEdit: (folder: UnifiedFolder) => void;
-  /** 初めからある項目の名前・アイコン・色を変える。 */
-  onEditBuiltin: (view: BuiltinView) => void;
-  onDelete: (folder: UnifiedFolder) => void;
-  /** 項目をサイドバーから隠す。key は初めからある項目の名前か、統合フォルダの ID。 */
-  onHide: (key: string) => void;
-  /** 表示する項目を選ぶ画面 (設定) を開く。 */
-  onManage: () => void;
-};
 
 /**
  * ドラッグ中の項目と同じ並びの項目だけを、入れ替え先の候補にする。
@@ -483,20 +443,17 @@ export function AccountSidebar({
   const accountIds = (accounts ?? []).map((account) => account.id);
   /** ids は同じ group (カテゴリの中など) の新しい順。全体の並びに戻して保存する。 */
   const move = (data: SortData, ids: string[], id: string) => {
-    if (data.group === SECTION_GROUP) {
-      // カテゴリなしのアカウントとカテゴリを混ぜた並び。アカウントの順番も変わっていれば保存する。
-      const accountOrder = ids.filter((key) => accountIds.includes(key));
-      const current = accountIds.filter((key) => accountOrder.includes(key));
-      if (accountOrder.join() !== current.join()) {
-        onReorderAccounts(mergeSubsetOrder(accountIds, accountOrder));
-      }
-      categoryActions.onReorderSections(ids);
-    } else if (data.kind === "account") {
-      onReorderAccounts(mergeSubsetOrder(accountIds, ids));
-    } else if (data.kind === "view") {
-      onReorderViews(mergeSubsetOrder(viewKeys, ids));
-    } else if (data.kind === "category") categoryActions.onReorder(ids);
-    else onReorderMailboxes(ids);
+    saveSidebarOrder(
+      data.group === SECTION_GROUP ? "sections" : data.kind,
+      ids,
+      { accountIds, viewKeys },
+      {
+        onReorderAccounts,
+        onReorderMailboxes,
+        onReorderViews,
+        categoryActions,
+      },
+    );
     setAnnouncement(
       `${data.label} を ${ids.length} 件中 ${ids.indexOf(id) + 1} 番目に移動しました`,
     );
@@ -937,7 +894,6 @@ function ViewItem({
   };
   const dropLine = useDropLine(entry.key);
   const item = useSortableItem(entry.key, sortData, onKeyboardMove);
-  const { folder } = entry;
   return (
     <div
       ref={item.setNodeRef}
@@ -961,57 +917,21 @@ function ViewItem({
           </Hint>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-60">
-          <ContextMenuItem onClick={onOpen}>
-            <FolderOpenIcon />
-            開く
-          </ContextMenuItem>
-          <ContextMenuItem
-            onClick={() =>
-              folder
-                ? actions.onEdit(folder)
-                : actions.onEditBuiltin(entry.builtin)
-            }
-          >
-            <PencilIcon />
-            {folder ? "編集…" : "名前・アイコン・色を変更…"}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <MoveItems
-            id={entry.key}
-            ids={keys}
+          <ViewMenuItems
+            entry={entry}
+            keys={keys}
+            onOpen={onOpen}
             onReorder={(ids) => onKeyboardMove(sortData, ids, entry.key)}
+            actions={actions}
+            categoryMenu={
+              <CategoryMenu
+                categories={categories}
+                current={category}
+                onAssign={(next) => categoryActions.onAssign(entry.key, next)}
+                onCreate={() => categoryActions.onCreate(entry.key)}
+              />
+            }
           />
-          <CategoryMenu
-            categories={categories}
-            current={category}
-            onAssign={(next) => categoryActions.onAssign(entry.key, next)}
-            onCreate={() => categoryActions.onCreate(entry.key)}
-          />
-          <ContextMenuItem onClick={() => actions.onHide(entry.key)}>
-            <EyeOffIcon />
-            サイドバーから隠す
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onClick={actions.onCreate}>
-            <LayersPlusIcon />
-            統合フォルダを作成…
-          </ContextMenuItem>
-          <ContextMenuItem onClick={actions.onManage}>
-            <ListChecksIcon />
-            表示する項目を選ぶ…
-          </ContextMenuItem>
-          {folder && (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                variant="destructive"
-                onClick={() => actions.onDelete(folder)}
-              >
-                <Trash2Icon />
-                削除…
-              </ContextMenuItem>
-            </>
-          )}
         </ContextMenuContent>
       </ContextMenu>
     </div>
@@ -1107,33 +1027,14 @@ function CategorySection({
           </Hint>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-60">
-          <ContextMenuItem onClick={toggle}>
-            {folded ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
-            {folded ? "開く" : "折りたたむ"}
-          </ContextMenuItem>
-          <ContextMenuItem onClick={() => actions.onRename(category)}>
-            <PencilIcon />
-            名前を変更…
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <MoveItems
-            id={category.id}
+          <CategoryMenuItems
+            category={category}
             ids={ids}
+            folded={folded}
+            onToggle={toggle}
             onReorder={(next) => onKeyboardMove(sortData, next, category.id)}
+            actions={actions}
           />
-          <ContextMenuSeparator />
-          <ContextMenuItem onClick={() => actions.onCreate()}>
-            <ListPlusIcon />
-            新しいカテゴリ…
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
-            onClick={() => actions.onDelete(category)}
-          >
-            <Trash2Icon />
-            カテゴリを削除
-          </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       {/* 中の最後に入ることを示す線 (折りたたんでいれば見出しの下)。 */}

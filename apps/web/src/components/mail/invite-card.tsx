@@ -22,6 +22,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { OrbitAppIcon } from "@/components/brand/orbit-logo";
+import { CalendarPicker } from "@/components/calendar/calendar-picker";
+import { calendarColor } from "@/components/calendar/colors";
 import { PendingBadge } from "@/components/calendar/pending-badge";
 import {
   RsvpButtons,
@@ -40,7 +42,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { accountColorHex } from "@/lib/account-colors";
 import {
+  type Account,
   ApiError,
   type Attachment,
   applyMessageInvite,
@@ -58,8 +62,7 @@ import type {
 } from "@/lib/calendar/api";
 import { errorReasonLabel, pendingState } from "@/lib/calendar/conflict-labels";
 import {
-  formatMonthDayWeekday,
-  formatTimeRange,
+  formatOccurrenceWhen,
   localTimeZone,
   toLocal,
 } from "@/lib/calendar/dates";
@@ -168,6 +171,23 @@ function useRsvpAccounts(
   return given !== undefined ? given : loaded;
 }
 
+/** カレンダーを選ぶ欄に出すアカウント (印・名前・色)。選べるカレンダーが 2 つ以上のときだけ読む。 */
+function usePickerAccountList(wanted: boolean): readonly Account[] | null {
+  const [loaded, setLoaded] = useState<readonly Account[] | null>(null);
+  const load = wanted && loaded === null;
+  useEffect(() => {
+    if (!load) return;
+    const controller = new AbortController();
+    listAccounts(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setLoaded(list);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [load]);
+  return loaded;
+}
+
 type Shown = {
   summary: string | null;
   location: string | null;
@@ -234,21 +254,14 @@ export function inviteRange(
   };
 }
 
-/** 日時の 1 行 (「12月10日(木) 10:00〜11:00」)。 */
+/** 日時の 1 行 (「12/10 (木) 10:00〜11:00」。設定「日付と時刻」の書式)。 */
 export function inviteWhen(
   occurrence: Occurrence,
   timeZone: string,
 ): string | null {
   const local = toLocal(occurrence, timeZone);
   if (!local) return null;
-  const range = formatTimeRange(local);
-  if (
-    local.allDay &&
-    Temporal.PlainDate.compare(local.firstDay, local.lastDay) !== 0
-  ) {
-    return range;
-  }
-  return `${formatMonthDayWeekday(local.firstDay)} ${range}`;
+  return formatOccurrenceWhen(local);
 }
 
 /**
@@ -611,12 +624,27 @@ export function InviteCard({
     else void run(expect, { status });
   };
 
+  const pickerAccounts = usePickerAccountList(
+    (invite.calendars?.length ?? 0) > 1,
+  );
   const calendarOptions = (invite.calendars ?? []).map((entry) => ({
     value: entry.id,
     label:
       calendars?.find((calendar) => calendar.id === entry.id)?.name ??
       "カレンダー",
   }));
+  /** 追加先に選べるカレンダー (控えにあるもの)。 */
+  const targetCalendars = (invite.calendars ?? []).flatMap((entry) => {
+    const found = calendars?.find((calendar) => calendar.id === entry.id);
+    return found ? [found] : [];
+  });
+  // 色はカレンダーの画面と同じ決め方 (並び順はカレンダーの一覧での位置)。
+  const colorOfTarget = (calendar: Calendar) =>
+    calendarColor(
+      calendar,
+      calendars?.findIndex((entry) => entry.id === calendar.id) ?? 0,
+      (id) => accountColorHex(pickerAccounts ?? [], id),
+    );
   const actionDisabled = applying || authPending || apply === null;
   const replyLabel = reply
     ? `${personLabel(reply)} さんからの出欠の返事 (${RSVP_SHORT[reply.status]})`
@@ -816,7 +844,19 @@ export function InviteCard({
               )}
               {action === "import" && (
                 <div className="flex flex-wrap items-center gap-2">
-                  {calendarOptions.length > 1 ? (
+                  {calendarOptions.length > 1 &&
+                  targetCalendars.length === calendarOptions.length ? (
+                    <CalendarPicker
+                      label="追加するカレンダー"
+                      value={targetCalendarId}
+                      calendars={targetCalendars}
+                      accounts={pickerAccounts}
+                      colorOf={colorOfTarget}
+                      disabled={actionDisabled}
+                      onChange={setTargetCalendarId}
+                      className="min-w-0 max-w-full flex-1 justify-between sm:flex-none"
+                    />
+                  ) : calendarOptions.length > 1 ? (
                     <SimpleSelect
                       label="追加するカレンダー"
                       value={targetCalendarId}

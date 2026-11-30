@@ -20,6 +20,7 @@ import {
   type RsvpChoice,
 } from "@/components/calendar/rsvp-buttons";
 import { type DisplayItem, itemTitle } from "@/components/calendar/types";
+import { Hint } from "@/components/hint";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import type {
@@ -29,7 +30,10 @@ import type {
   Reminder,
 } from "@/lib/calendar/api";
 import type { PendingState } from "@/lib/calendar/conflict-labels";
-import { formatMonthDayWeekday, formatTimeRange } from "@/lib/calendar/dates";
+import {
+  formatOccurrenceExact,
+  formatOccurrenceWhen,
+} from "@/lib/calendar/dates";
 import type { ImipAccount } from "@/lib/calendar/imip";
 import {
   allDayDefault,
@@ -44,6 +48,7 @@ import {
   type RsvpAccount,
   rsvpDelivery,
 } from "@/lib/calendar/rsvp";
+import { useDateStyle } from "@/lib/date-format-settings";
 
 const STATUS: Record<Attendee["status"], { label: string; tone: string }> = {
   accepted: { label: "参加", tone: "text-emerald-600 dark:text-emerald-500" },
@@ -224,8 +229,8 @@ function DetailBody({
     {} as Partial<Record<Attendee["status"], number>>,
   );
   const delivery = inviteDeliveryLabel(event);
-  const date = formatMonthDayWeekday(local.firstDay);
-  const range = formatTimeRange(local);
+  const dateStyle = useDateStyle();
+  const when = formatOccurrenceWhen(local, undefined, dateStyle);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-start gap-3">
@@ -238,7 +243,9 @@ function DetailBody({
             {itemTitle(item)}
           </p>
           <p className="text-muted-foreground text-sm">
-            {local.allDay && range !== "終日" ? range : `${date} ${range}`}
+            <Hint label={formatOccurrenceExact(local, dateStyle)}>
+              <span className="cursor-default">{when}</span>
+            </Hint>
           </p>
         </div>
         <div className="-mt-1 -mr-1 flex shrink-0">

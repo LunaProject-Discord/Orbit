@@ -76,8 +76,10 @@ function ContextMenuContent({
     <ContextMenuPrimitive.Portal>
       {backdrop && <ContextMenuPrimitive.Backdrop className={sheetBackdrop} />}
       <ContextMenuPrimitive.Positioner
+        // ポップオーバー (z-[70]) の中の行から開いても、その手前に出す
+        // (折りたたんだサイドバーのポップアップなど)。デスクトップ版のタイトルバー (z-[60]) よりも手前。
         className={cn(
-          "isolate z-50 outline-none",
+          "isolate z-[70] outline-none",
           sheetPositioner,
           positionerClassName,
         )}

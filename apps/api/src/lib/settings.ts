@@ -78,6 +78,8 @@ export const dateFormatSettings = z.object({
   longDateFormat: dateFormatString,
   shortTimeFormat: dateFormatString,
   longTimeFormat: dateFormatString,
+  /** 一昨日〜明後日を「今日」「昨日」「明日」などの言葉で出す。古い端末は送らないので、既定は有効。 */
+  relativeDays: z.boolean().default(true),
 });
 
 /** 保存してあった日時の形式を読む。保存していない (または形が合わない) なら null。 */
@@ -90,6 +92,12 @@ export function readDateFormat(saved: unknown): DateFormatSettings | null {
 export const senderIconSettings = z.object({
   /** Gravatar で探す。 */
   gravatar: z.boolean(),
+});
+
+/** カレンダーを開いたときの表示。last は前回の表示 (前回の表示そのものは端末ごと)。 */
+export const calendarStartViewSettings = z.object({
+  wide: z.enum(["last", "day", "week", "month", "year", "agenda"]),
+  narrow: z.enum(["last", "day", "3day", "month", "year", "agenda"]),
 });
 
 /** メールを書くときの既定の形式。 */

@@ -46,6 +46,11 @@
       "types": "./dist/holiday-regions.d.ts",
       "default": "./dist/holiday-regions.js"
     },
+    "./date-format": {
+      "mail-source": "./src/date-format.ts",
+      "types": "./dist/date-format.d.ts",
+      "default": "./dist/date-format.js"
+    },
     "./calendar-notifications": {
       "mail-source": "./src/calendar-notifications.ts",
       "types": "./dist/calendar-notifications.d.ts",

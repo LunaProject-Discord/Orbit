@@ -23,7 +23,12 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { formatMonthDayWeekday } from "@/lib/calendar/dates";
+import {
+  formatDayLabel,
+  formatMinutes,
+  localTimeZone,
+  todayIn,
+} from "@/lib/calendar/dates";
 
 /** 右クリック (スマホは長押し) した場所。 */
 export type CalendarMenuTarget =
@@ -162,14 +167,11 @@ export function CalendarContextMenu({
       );
     }
     const { day, minutes } = target;
-    const time =
-      minutes === null
-        ? ""
-        : ` ${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+    const time = minutes === null ? "" : ` ${formatMinutes(minutes)}`;
     return (
       <ContextMenuGroup>
         <ContextMenuLabel>
-          {formatMonthDayWeekday(day)}
+          {formatDayLabel(day, todayIn(localTimeZone()))}
           {time}
         </ContextMenuLabel>
         <ContextMenuItem onClick={() => onCreate(day, minutes)}>

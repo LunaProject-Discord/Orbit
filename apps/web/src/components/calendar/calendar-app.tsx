@@ -73,6 +73,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { accountColorHex } from "@/lib/account-colors";
+import type { CalendarStartView } from "@/lib/api";
 import { type Account, ApiError, NetworkError, type User } from "@/lib/api";
 import {
   type Calendar,
@@ -163,10 +164,15 @@ import {
   type EventSearchSort,
   nextEventSearchSort,
 } from "@/lib/calendar/search-sort";
+import {
+  refreshCalendarStartView,
+  useCalendarStartView,
+} from "@/lib/calendar/start-view-settings";
+import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
 import { listAccounts, useOnline } from "@/lib/offline";
-import { type Preferences, usePreferences } from "@/lib/preferences";
+import { usePreferences } from "@/lib/preferences";
 import { completeQuery } from "@/lib/search-input";
 import { openSettings } from "@/lib/settings-route";
 import { isTypingTarget, resolveShortcut } from "@/lib/shortcuts";
@@ -237,8 +243,14 @@ export function CalendarApp({ user }: { user: User }) {
   const medium = useMediaQuery("(min-width: 768px)");
   const [now, setNow] = useState(() => Temporal.Now.zonedDateTimeISO(timeZone));
   const today = now.toPlainDate();
+  // 日付と時刻の書式が変わったら、見出しなどを描き直す。
+  const dateStyle = useDateStyle();
 
-  const preferences = usePreferences();
+  const startSetting = useCalendarStartView();
+  // 開いたときの表示はどの端末でも同じ (サーバーの設定)。届くまでは前回の控えを使う。
+  useEffect(() => {
+    void refreshCalendarStartView();
+  }, []);
   const initialRoute = useMemo(
     () => parseCalendarRoute(window.location.pathname),
     [],
@@ -249,7 +261,7 @@ export function CalendarApp({ user }: { user: User }) {
   );
   // 広い画面には 3 日が無いので、週にして見せる (狭い画面では週も選べる)。
   const shownView: CalendarView = (() => {
-    const chosen = view ?? startView(medium, preferences);
+    const chosen = view ?? startView(medium, startSetting);
     if (medium && chosen === "3day") return "week";
     // スマホには週の表示が無い (狭くて読めないため)。週の URL や前に選んだ週は 3 日で出す。
     if (!medium && chosen === "week") return "3day";
@@ -1735,8 +1747,8 @@ export function CalendarApp({ user }: { user: User }) {
               {results
                 ? "検索結果"
                 : shownView === "agenda" && agendaMonth
-                  ? viewTitle("month", agendaMonth)
-                  : viewTitle(shownView, date, today)}
+                  ? viewTitle("month", agendaMonth, today, dateStyle)
+                  : viewTitle(shownView, date, today, dateStyle)}
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!showSidebar && (
@@ -2228,13 +2240,8 @@ function lastViewKey(medium: boolean): string {
 }
 
 /** カレンダーを開いたときの表示 (設定の「表示」の「開いたときの表示」)。 */
-function startView(
-  medium: boolean,
-  preferences: Pick<Preferences, "calendarStartWide" | "calendarStartNarrow">,
-): CalendarView {
-  const chosen = medium
-    ? preferences.calendarStartWide
-    : preferences.calendarStartNarrow;
+function startView(medium: boolean, setting: CalendarStartView): CalendarView {
+  const chosen = medium ? setting.wide : setting.narrow;
   if (chosen !== "last") return chosen;
   const fallback: CalendarView = medium ? "week" : "3day";
   try {
