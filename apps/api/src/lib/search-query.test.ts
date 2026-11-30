@@ -68,7 +68,7 @@ describe("parseSearchQuery", () => {
     });
   });
 
-  it("after: と before: はその日を含まず、since: は含み、until: は before: と同じ", () => {
+  it("after: と before: はその日を含まない。since: と until: はその別名", () => {
     expect(parseSearchQuery("after:2026-11-30").nodes).toEqual([
       { kind: "since", date: "2026-12-01" },
     ]);
@@ -76,7 +76,7 @@ describe("parseSearchQuery", () => {
       { kind: "since", date: "2027-01-01" },
     ]);
     expect(parseSearchQuery("since:2026/11/30").nodes).toEqual([
-      { kind: "since", date: "2026-11-30" },
+      { kind: "since", date: "2026-12-01" },
     ]);
     expect(
       parseSearchQuery("until:2026-12-01 before:2026-12-02").nodes,

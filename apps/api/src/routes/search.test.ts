@@ -301,11 +301,12 @@ describe.skipIf(!adminUrl)("検索 (PostgreSQL)", () => {
     expect(await search("お世話")).toEqual([]);
   });
 
-  it("期間: after: と before: はその日を含まず、since: と during: は含む", async () => {
+  it("期間: after: と before: はその日を含まず (since: と until: は別名)、during: は含む", async () => {
     // invoice は 2026-11-01 00:01 (UTC) に届いたメール。
     expect(await search("invoice after:2026-10-31")).toEqual(["invoice"]);
     expect(await search("invoice after:2026-11-01")).toEqual([]);
-    expect(await search("invoice since:2026-11-01")).toEqual(["invoice"]);
+    expect(await search("invoice since:2026-11-01")).toEqual([]);
+    expect(await search("invoice since:2026-10-31")).toEqual(["invoice"]);
     expect(await search("invoice before:2026-11-01")).toEqual([]);
     expect(await search("invoice before:2026-11-02")).toEqual(["invoice"]);
     expect(await search("invoice until:2026-11-02")).toEqual(["invoice"]);

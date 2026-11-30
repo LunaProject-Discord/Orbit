@@ -154,7 +154,7 @@ export function hasPositiveFolder(
 }
 
 export type SearchConditionOptions = {
-  /** 日付 (after: / before: / since: / during:) の区切りに使うタイムゾーン。省略すると UTC。 */
+  /** 日付 (after: / before: / during:) の区切りに使うタイムゾーン。省略すると UTC。 */
   timeZone?: string;
   /**
    * 語の条件の作り方 (TermMode)。loose は、当てはまるメールを必ず含むように作る

@@ -111,7 +111,7 @@ export function hasCalendarTerm(search: ParsedEventSearch): boolean {
 export type EventSearchConditionOptions = {
   /** 利用者 (event_search を絞る)。 */
   userId: string;
-  /** after: / before: / since: / during: の日付の区切りに使うタイムゾーン。省略すると UTC。 */
+  /** after: / before: / during: の日付の区切りに使うタイムゾーン。省略すると UTC。 */
   timeZone?: string;
   /** 利用者のカレンダー (calendar: の照合に使う)。calendar: が無ければ空でよい。 */
   calendars?: readonly SearchCalendar[];

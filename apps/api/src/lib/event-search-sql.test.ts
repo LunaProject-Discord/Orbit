@@ -678,8 +678,8 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
     expect(await keys("has:location")).toEqual(["abc", "no-end", "weekly"]);
     expect(await keys("50%")).toEqual(["percent"]);
     expect(await keys("_")).toEqual(["percent"]);
-    // since: は、12/1 の 0 時 (東京) 以降にかかる時刻付きの予定と、繰り返し (UNTIL が 12/1 以降か無いもの)。
-    expect(await keys("since:2026-12-01 -is:allday")).toEqual([
+    // after:2026-11-30 は、12/1 の 0 時 (東京) 以降にかかる時刻付きの予定と、繰り返し (UNTIL が 12/1 以降か無いもの)。
+    expect(await keys("after:2026-11-30 -is:allday")).toEqual([
       "abc",
       "count",
       "empty",
@@ -692,7 +692,9 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
     // after: はその日を含まない (Discord と同じ)。12/1 の 0:30 (東京) からの abc は after:2026-11-30 だけ。
     expect(await keys("after:2026-11-30 title:abc")).toEqual(["abc"]);
     expect(await keys("after:2026-12-01 title:abc")).toEqual([]);
-    expect(await keys("since:2026-12-01 title:abc")).toEqual(["abc"]);
+    // since: は after: の別名。
+    expect(await keys("since:2026-11-30 title:abc")).toEqual(["abc"]);
+    expect(await keys("since:2026-12-01 title:abc")).toEqual([]);
     // UTC では、abc は 11/30 の予定。
     expect(await keys("before:2026-12-01 title:abc", "UTC")).toEqual(["abc"]);
     expect(await keys("before:2026-12-01 title:abc")).toEqual([]);

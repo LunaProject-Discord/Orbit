@@ -744,14 +744,15 @@ describe.skipIf(!adminUrl)("予定の API", () => {
       "演算子の確認 A",
     ]);
     expect(await search("演算子 calendar:祝日")).toEqual([]);
+    // after: はその日を含まない (Discord と同じ)。終日の A (12/25) は after:2026-12-25 に入らない。
     // 日付の区切りは timeZone (省略すると UTC)。B は東京では 12/26、UTC では 12/25。
     expect(
-      await search("演算子 since:2026-12-26", "&timeZone=Asia/Tokyo"),
-    ).toEqual(["演算子の確認 B"]);
-    expect(await search("演算子 since:2026-12-26")).toEqual([]);
-    // after: はその日を含まない (Discord と同じ)。終日の A (12/25) は after:2026-12-25 に入らない。
-    expect(
       await search("演算子 after:2026-12-25", "&timeZone=Asia/Tokyo"),
+    ).toEqual(["演算子の確認 B"]);
+    expect(await search("演算子 after:2026-12-25")).toEqual([]);
+    // since: は after: の別名。
+    expect(
+      await search("演算子 since:2026-12-25", "&timeZone=Asia/Tokyo"),
     ).toEqual(["演算子の確認 B"]);
     expect(await search("演算子 after:2026-12-24")).toEqual([
       "演算子の確認 B",

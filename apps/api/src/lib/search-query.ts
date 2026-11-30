@@ -12,7 +12,7 @@ import { normalizeSearchPeriod } from "@orbit/core";
  * - has:attachment、is:unread、is:read、is:starred で状態を絞り込む。
  * - after:2026-11-01 (その日より後。その日は含まない)、before:2026-12-01 (その日より前。その日は含まない)
  *   で期間を絞り込む。どちらもその日を含まないのは Discord の検索と同じ (あおいさん指定)。
- *   since:2026-11-01 はその日を含む (その日以降)、until: は before: と同じ。
+ *   since: は after:、until: は before: の別名。その日を含めたいときは during: を使う。
  * - during:2026-11-10 (その日)、during:2026-11 (その月)、during:2026 (その年) で期間を絞り込む。
  * - folder:受信トレイ (in: でも可) で、そのフォルダにあるメールに絞り込む。名前は、アプリでの
  *   表示名・受信トレイなどの役割の名前・メールサーバー上の名前やパスのどれかと一致すればよく、
@@ -212,11 +212,9 @@ function leafOf(token: { text: string }): SearchLeaf | null {
     }
   }
   if (!negated && (key === "after" || key === "since")) {
-    // after: はその日を含まない (翌日の 0 時以降)、since: はその日を含む。
+    // after: (と別名の since:) はその日を含まない。葉は翌日の 0 時以降にする。
     const date = normalizeDate(value);
-    if (date) {
-      return { kind: "since", date: key === "after" ? nextDay(date) : date };
-    }
+    if (date) return { kind: "since", date: nextDay(date) };
   }
   if (!negated && (key === "before" || key === "until")) {
     const date = normalizeDate(value);

@@ -5,8 +5,8 @@
 
 ## 期間の書き方
 
-- Discord の検索に合わせてある。`after:D` (D より後) と `before:D` (D より前) はその日を含まない。その日を含めたいときは
-  `since:D` (D 以降) か `during:` (`2026-11-10` はその日、`2026-11` はその月、`2026` はその年) を使う。`until:` は `before:` と同じ。
+- Discord の検索に合わせてある。`after:D` (D より後) と `before:D` (D より前) はどちらもその日を含まない。その日を含めたいときは
+  `during:` (`2026-11-10` はその日、`2026-11` はその月、`2026` はその年) を使う。
 - `search-query.ts` は `after:D` を D の翌日の `since` の葉にする (葉の意味は「その日の 0 時以降」のまま)。`during:` は
   `@orbit/core` の `normalizeSearchPeriod` で期間 (from 以上 to 未満の日付) にし、SQL は `received_at` を from と to の 0 時で区切る。
   0 時は、クエリの `timeZone` で見る。`-after:` や `-during:` のように - を付けたものは条件にせず、ただの語として探す。
@@ -66,8 +66,8 @@
 - カレンダー (`calendar:`) は、名前の照合を DB でなく API の中で行う。利用者のカレンダーを読み、名前を `foldForSearch` で
   そろえて完全一致するものの ID で絞る。画面は誕生日・祝日のカレンダーをそれぞれ 1 つの「誕生日」「祝日」にまとめて出すので、
   `calendar:誕生日` / `calendar:祝日` は `isBirthdaysCalendar` / `isHolidaysCalendar` に当てはまるカレンダーも含む。索引は使わない。
-- 期間の書き方は Discord の検索に合わせてある (メールも同じ)。`after:D` と `before:D` はその日を含まず、その日を含めたいときは
-  `during:` か `since:` を使う。解釈 (`parseEventSearch`) の時点で、`after:D` は D の翌日の `since` の葉に、`until:` は `before` の葉にする。
+- 期間の書き方は Discord の検索に合わせてある (メールも同じ)。`after:D` と `before:D` はどちらもその日を含まず、その日を含めたいときは
+  `during:` を使う。解釈 (`parseEventSearch`) の時点で、`after:D` は D の翌日の `since` の葉にする。
   - `since` の葉は「その日以降にかかる」予定、`before` の葉は「その日より前に始まる」予定。日付の区切りは、クエリの `timeZone`
     (省略すると UTC) の 0 時。終日の予定は日付で比べる (終わりが無いか開始と同じなら、開始の翌日に終わるとみなす)。
   - 繰り返す予定は、回を展開せず原本 (と例外) の行で見る。`since` では、RRULE の `UNTIL` の日付がその日以降か `UNTIL` が無ければ
