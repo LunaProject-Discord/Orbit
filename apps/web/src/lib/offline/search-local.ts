@@ -1,3 +1,4 @@
+import { normalizeSearchPeriod } from "@orbit/core/event-search";
 import type { Address, SearchFilters } from "@/lib/api";
 import { findFolded, foldForSearch } from "@/lib/search-fold";
 
@@ -15,6 +16,7 @@ import { findFolded, foldForSearch } from "@/lib/search-fold";
  * - from: / to: / subject: / body: を付けると、探す場所を限定する (cc: は to: と同じ)。
  * - has:attachment、is:unread、is:read、is:starred で状態を絞り込む。
  * - after:2026-11-01 (その日以降)、before:2026-12-01 (その日より前) で期間を絞り込む。
+ * - during:2026-11-10 (その日)、during:2026-11 (その月)、during:2026 (その年) に受け取ったメールに絞り込む。
  * - folder:受信トレイ (in: でも可) で、そのフォルダにあるメールに絞り込む。
  */
 
@@ -45,7 +47,9 @@ export type SearchLeaf =
   /** この日 (YYYY-MM-DD) 以降。 */
   | { kind: "since"; date: string }
   /** この日 (YYYY-MM-DD) より前 (この日は含まない)。 */
-  | { kind: "before"; date: string };
+  | { kind: "before"; date: string }
+  /** from の日 (YYYY-MM-DD) 以降、to の日より前 (during:)。 */
+  | { kind: "during"; from: string; to: string };
 
 /** 条件の木。and / or は子のすべて / どれか、not は子に当てはまらないもの。 */
 export type SearchNode =
@@ -208,6 +212,10 @@ function leafOf(token: { text: string }): SearchLeaf | null {
   if (!negated && (key === "before" || key === "until")) {
     const date = normalizeDate(value);
     if (date) return { kind: "before", date };
+  }
+  if (!negated && key === "during") {
+    const period = normalizeSearchPeriod(value);
+    if (period) return { kind: "during", ...period };
   }
   // 演算子として解釈できなければ、入力そのままを語として探す (URL や「Re:」など)。
   return textLeaf("any", text);
@@ -534,6 +542,10 @@ export function matchSearch(
         return received >= startOfDay(leaf.date);
       case "before":
         return received < startOfDay(leaf.date);
+      case "during":
+        return (
+          received >= startOfDay(leaf.from) && received < startOfDay(leaf.to)
+        );
     }
   };
   const matches = (node: SearchNode): boolean => {

@@ -708,6 +708,58 @@ describe.skipIf(!adminUrl)("予定の API", () => {
     expect(await search("abc", otherApp)).toEqual([]);
   });
 
+  it("検索の書き方 (場所の限定、除外、is:、after:、calendar:) で絞り込める", async () => {
+    await call("POST", "/events", {
+      calendarId,
+      summary: "演算子の確認 A",
+      location: "第二会議室",
+      time: { allDay: true, startDate: "2026-12-25", endDate: "2026-12-26" },
+    });
+    await call("POST", "/events", {
+      calendarId,
+      summary: "演算子の確認 B",
+      time: {
+        allDay: false,
+        startAt: "2026-12-26T00:30:00+09:00",
+        endAt: "2026-12-26T01:30:00+09:00",
+        startTimeZone: "Asia/Tokyo",
+      },
+    });
+    const search = async (q: string, query = "") => {
+      const result = await call(
+        "GET",
+        `/events/search?q=${encodeURIComponent(q)}${query}`,
+      );
+      expect(result.status).toBe(200);
+      return (result.body.events as EventJson[]).map((e) => e.summary);
+    };
+    expect(await search("演算子の確認 is:allday")).toEqual(["演算子の確認 A"]);
+    expect(await search("演算子の確認 -location:会議室")).toEqual([
+      "演算子の確認 B",
+    ]);
+    expect(await search('"確認 a"')).toEqual(["演算子の確認 A"]);
+    // カレンダーの名前は、前の確かめで x に変えてある (大文字と小文字は区別しない)。
+    expect(await search("title:演算子 calendar:X")).toEqual([
+      "演算子の確認 B",
+      "演算子の確認 A",
+    ]);
+    expect(await search("演算子 calendar:祝日")).toEqual([]);
+    // after: の日付の区切りは timeZone (省略すると UTC)。B は東京では 12/26、UTC では 12/25。
+    expect(
+      await search("演算子 after:2026-12-26", "&timeZone=Asia/Tokyo"),
+    ).toEqual(["演算子の確認 B"]);
+    expect(await search("演算子 after:2026-12-26")).toEqual([]);
+    // 条件の無い検索は、何も返さない。
+    expect(await search("")).toEqual([]);
+    expect(await search("   ")).toEqual([]);
+    expect(
+      (await call("GET", `/events/search?q=${"a".repeat(501)}`)).status,
+    ).toBe(400);
+    expect(
+      (await call("GET", "/events/search?q=a&timeZone=Not/AZone")).status,
+    ).toBe(400);
+  });
+
   it("検索結果を日時・タイトルの順に並べ替えられる (指定がなければ新しい順)", async () => {
     for (const [summary, day] of [
       ["並び替え b", "10"],

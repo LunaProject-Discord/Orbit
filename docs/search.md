@@ -1,6 +1,7 @@
 # メールの検索の仕組み
 
 検索欄の書き方と画面の動きは README の「検索」を参照。ここではサーバー側の仕組みをまとめる。
+予定の検索は、末尾の「予定の検索」を参照。
 
 ## 検索用の文字列 (`message_search`)
 
@@ -36,3 +37,27 @@
 - API は、索引が有効ですべてのメールに行がそろうまで、索引を使わずに探す (結果は同じだが遅い)。そろったかは 30 秒ごとに確かめる。
 - 計測 (疑似的な日本語メール 9.8 万通、x86 4 コアのクラウド環境): 行の作成 約 30 秒、索引の作成 約 4 分、索引の大きさ 約 230 MB。
   以前の 4 つの trigram 索引 (本文だけで約 360 MB) は外れる。
+
+## 予定の検索 (`GET /v1/calendars/events/search`)
+
+- 書き方の解釈 (`parseEventSearch`) と端末内の照合 (`matchEventSearch`) は `@orbit/core` の `event-search.ts` にあり、
+  API と Web で共通。API は解釈した条件の木を `apps/api/src/lib/event-search-sql.ts` で SQL の条件 1 つにする
+  (and / or / not の組み立てはメールの `search-sql.ts` と同じ)。SQL と `matchEventSearch` は同じ結果になるようにしてあり、
+  `event-search-sql.test.ts` が実際の PostgreSQL で突き合わせている。片方を変えるときは、もう片方もそろえること。
+- 検索欄では、メールと同じく OR とかっこを使わない (`grouping: false`)。条件が何も無ければ、何も返さない。
+- 検索用の文字列は `event_search` (マイグレーション 0043)。予定 1 件に 1 行で、`doc` は
+  `タイトル \x01 場所 \x01 メモ` (それぞれ `mail_search_normalize` でそろえたもの。メモは HTML ならタグを除いたもの)。
+  `events` の追加と、タイトル・場所・メモの変更のたびにトリガー (`events_search_sync`) が作り直す。
+  語は、メールと同じく `mail_search_grams(doc)` の索引 (`event_search_grams_idx`) で候補を引き、`LIKE` で確かめる
+  (`title:` / `location:` / `notes:` のときは `split_part(doc, chr(1), n)` を確かめる)。予定はメールほど多くないので、
+  候補を 1 件ずつ確かめるような工夫はしていない。
+- 参加者 (`with:`) は、`event_attendees` の名前・アドレスと `events.organizer` (主催者) を、その場で
+  `mail_search_normalize` してから `LIKE` で確かめる。索引は使わない。
+- カレンダー (`calendar:`) は、名前の照合を DB でなく API の中で行う。利用者のカレンダーを読み、名前を `foldForSearch` で
+  そろえて完全一致するものの ID で絞る。画面は誕生日・祝日のカレンダーをそれぞれ 1 つの「誕生日」「祝日」にまとめて出すので、
+  `calendar:誕生日` / `calendar:祝日` は `isBirthdaysCalendar` / `isHolidaysCalendar` に当てはまるカレンダーも含む。索引は使わない。
+- `after:` は「その日以降にかかる」予定、`before:` は「その日より前に始まる」予定。日付の区切りは、クエリの `timeZone`
+  (省略すると UTC) の 0 時。終日の予定は日付で比べる (終わりが無いか開始と同じなら、開始の翌日に終わるとみなす)。
+- 繰り返す予定は、回を展開せず原本 (と例外) の行で見る。`after:` では、RRULE の `UNTIL` の日付がその日以降か `UNTIL` が無ければ
+  (終わらないか、回数 `COUNT` で終わる。回数からの終わりは計算しない) 当てはまり、追加の回 (RDATE) にその日以降のものがあっても当てはまる。
+  `before:` は最初の回 (原本の開始) で見る。`is:recurring` は、RRULE か RDATE がある原本と、その回だけ変えた例外 (`parent_id` がある行)。
