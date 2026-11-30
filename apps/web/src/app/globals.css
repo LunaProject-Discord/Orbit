@@ -522,6 +522,11 @@ html[data-motion="off"] *::after {
     opacity: 0;
   }
 }
+@keyframes orbit-vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes orbit-vt-zoom-in {
   from {
     opacity: 0;
@@ -572,15 +577,45 @@ html[data-transition="swap"]::view-transition-new(calendar-body) {
 html[data-transition="sidebar"] .\[view-transition-name\:calendar-body\] {
   view-transition-name: none;
 }
-/* サイドバーだけが出入りするとき (Calendar) は横から。帯と入れ替わるとき (Mail) は形を変えながら重ねる。 */
+/*
+ * サイドバーの開閉は、ほかの切り替えより少し長く、始まりと終わりをなめらかにする
+ * (速く飛び出して急に止まる動きだと、きつく見えるため)。
+ */
+html[data-transition="sidebar"]::view-transition-group(app-sidebar),
+html[data-transition="sidebar"]::view-transition-group(app-main) {
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+/* サイドバーだけが出入りするとき (Calendar) は横から。 */
 ::view-transition-new(app-sidebar):only-child {
-  animation: orbit-vt-sidebar-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: orbit-vt-sidebar-in 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 ::view-transition-old(app-sidebar):only-child {
-  animation: orbit-vt-sidebar-out 200ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: orbit-vt-sidebar-out 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 ::view-transition-group(app-sidebar) {
   overflow: clip;
+}
+/*
+ * 帯と入れ替わるとき (Mail) は、絵を伸び縮みさせずに左上にそろえたまま重ねる
+ * (枠の形に合わせて引き伸ばすと、アイコンが大きく膨らんで見えるため)。
+ */
+html[data-transition="sidebar"]::view-transition-old(app-sidebar),
+html[data-transition="sidebar"]::view-transition-new(app-sidebar) {
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+}
+html[data-transition="sidebar"]::view-transition-old(app-sidebar):not(
+    :only-child
+  ) {
+  animation: orbit-vt-fade-out 180ms ease-out both;
+}
+html[data-transition="sidebar"]::view-transition-new(app-sidebar):not(
+    :only-child
+  ) {
+  animation: orbit-vt-fade-in 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 /* サイドバーの開閉以外 (前後の移動など) では、サイドバーは入れ替えの動きを付けずにすぐ変える。 */
 html:not([data-transition="sidebar"])::view-transition-old(app-sidebar) {
@@ -589,7 +624,10 @@ html:not([data-transition="sidebar"])::view-transition-old(app-sidebar) {
 html:not([data-transition="sidebar"])::view-transition-new(app-sidebar) {
   animation: none;
 }
-/* 右側は、新しい形の絵を左上に固定したまま、枠の大きさだけを変える (中身は伸び縮みさせない)。 */
+/*
+ * 右側は、新しい形の絵を左上に固定したまま、枠の大きさだけを変える (中身は伸び縮みさせない)。
+ * 前の絵と重ねると文字が二重に見えるので、前の絵は出さない。
+ */
 ::view-transition-old(app-main) {
   display: none;
 }

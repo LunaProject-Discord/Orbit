@@ -3819,7 +3819,7 @@ const MailView = memo(function MailView({
         ref={asideRef}
         id="mail-sidebar"
         className={cn(
-          "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform md:translate-x-0 md:[view-transition-name:app-sidebar]",
+          "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] md:translate-x-0 md:[view-transition-name:app-sidebar]",
           // 折りたたみ中は細い帯の幅だけを確保し、サイドバーは一覧の上に重ねて出す。
           sidebarFolded
             ? // relative では top がずらす量になるので、タイトルバーの分を 0 に戻す (デスクトップ版で帯が下がっていた)。

@@ -1541,7 +1541,7 @@ export function CalendarApp({ user }: { user: User }) {
         ref={asideRef}
         id="calendar-sidebar"
         className={cn(
-          "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform md:translate-x-0",
+          "fixed inset-y-0 top-(--titlebar-height) left-0 z-40 w-72 max-w-[85vw] transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] md:translate-x-0",
           // 広い画面で閉じたときは、帯を残さずに消す (ハンバーガーはヘッダーの左端に出す)。
           sidebarShown
             ? "md:static md:z-auto md:w-(--sidebar-width) md:[view-transition-name:app-sidebar]"
