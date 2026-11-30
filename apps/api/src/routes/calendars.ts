@@ -15,6 +15,7 @@ import {
   type EventTiming,
   eventFieldValues,
   expandOccurrences,
+  hasEventSearchPeriod,
   type ImipEvent,
   type ImipPlan,
   type InviteErrorCode,
@@ -22,13 +23,12 @@ import {
   type InviteRole,
   inviteRole,
   isBirthdaysCalendar,
-  hasEventSearchPeriod,
   isEmptyEventSearch,
   isHolidaysCalendar,
   isSendableAccount,
   loadSubscription,
-  matchEventSearch,
   MY_RESPONSE_FIELD,
+  matchEventSearch,
   normalizeRecurrenceId,
   parseEventSearch,
   planImip,
@@ -1780,7 +1780,9 @@ export function calendarRoutes({
       .where(and(eq(events.userId, userId), condition))
       .orderBy(...searchOrder(sort, order));
     if (!period) {
-      return c.json({ events: await publicEvents(db, await query.limit(limit)) });
+      return c.json({
+        events: await publicEvents(db, await query.limit(limit)),
+      });
     }
     const names = new Map(
       calendarRows.map((row) => [row.id, searchCalendarNames(row)]),

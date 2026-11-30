@@ -57,7 +57,8 @@ describe("parseSearchQuery", () => {
       hasAttachment: true,
       seen: false,
       flagged: true,
-      since: "2026-11-01",
+      // after: はその日を含まない (Discord と同じ) ので、翌日の 0 時以降。
+      since: "2026-11-02",
       before: "2026-12-01",
     });
     expect(parseSearchQuery("is:read -has:attachment")).toMatchObject({
@@ -65,6 +66,45 @@ describe("parseSearchQuery", () => {
       seen: true,
       hasAttachment: false,
     });
+  });
+
+  it("after: と before: はその日を含まず、since: は含み、until: は before: と同じ", () => {
+    expect(parseSearchQuery("after:2026-11-30").nodes).toEqual([
+      { kind: "since", date: "2026-12-01" },
+    ]);
+    expect(parseSearchQuery("after:2026-12-31").nodes).toEqual([
+      { kind: "since", date: "2027-01-01" },
+    ]);
+    expect(parseSearchQuery("since:2026/11/30").nodes).toEqual([
+      { kind: "since", date: "2026-11-30" },
+    ]);
+    expect(
+      parseSearchQuery("until:2026-12-01 before:2026-12-02").nodes,
+    ).toEqual([
+      { kind: "before", date: "2026-12-01" },
+      { kind: "before", date: "2026-12-02" },
+    ]);
+  });
+
+  it("during: はその日・その月・その年", () => {
+    expect(parseSearchQuery("during:2026-11-10")).toMatchObject({
+      nodes: [{ kind: "during", from: "2026-11-10", to: "2026-11-11" }],
+      during: { from: "2026-11-10", to: "2026-11-11" },
+    });
+    expect(parseSearchQuery("during:2026/2").nodes).toEqual([
+      { kind: "during", from: "2026-02-01", to: "2026-03-01" },
+    ]);
+    expect(parseSearchQuery("during:2026-12").nodes).toEqual([
+      { kind: "during", from: "2026-12-01", to: "2027-01-01" },
+    ]);
+    expect(parseSearchQuery("during:2026").nodes).toEqual([
+      { kind: "during", from: "2026-01-01", to: "2027-01-01" },
+    ]);
+    // 期間として読めないものと、- を付けたものは、そのまま語として探す (after: と同じ)。
+    expect(parseSearchQuery("during:来週 -during:2026").terms).toEqual([
+      { field: "any", text: "during:来週", negated: false },
+      { field: "any", text: "during:2026", negated: true },
+    ]);
   });
 
   it("演算子として解釈できないものは、そのまま語として探す", () => {

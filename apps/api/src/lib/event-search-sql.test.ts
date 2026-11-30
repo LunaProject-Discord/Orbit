@@ -1,6 +1,7 @@
 /**
  * 予定の検索の SQL (eventSearchCondition) が、端末内の照合 (@orbit/core の matchEventSearch) と
- * 同じ結果になることを、実際の PostgreSQL で確かめる。
+ * 同じ結果になることを、実際の PostgreSQL で確かめる。during: (SQL は広めの条件) は、SQL の結果が
+ * 当てはまる予定をすべて含むことと、ルート (/events/search) の結果が matchEventSearch と同じことを確かめる。
  *
  * DATABASE_URL が無い環境では、DB を使う確かめは実行しない。接続先に確認用の DB を作り、終わったら消す。
  */
@@ -22,8 +23,11 @@ import {
 } from "@orbit/db";
 import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Hono } from "hono";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AppEnv } from "../context.js";
+import { calendarRoutes } from "../routes/calendars.js";
 import {
   calendarIdsNamed,
   eventSearchCondition,
@@ -84,6 +88,8 @@ type Seed = {
   endDate?: string | null;
   rrule?: string | null;
   rdates?: string[] | null;
+  exdates?: string[] | null;
+  startTimeZone?: string | null;
   /** 例外の原本の key。 */
   parent?: string;
   organizer?: EventPerson | null;
@@ -231,6 +237,42 @@ const SEEDS: Seed[] = [
     organizer: { email: "only@example.org" },
   },
   {
+    key: "exdate",
+    calendar: "work",
+    summary: "火曜の勉強会",
+    // 11/3、11/10 (除く)、11/17 の 3 回。東京の 10 時。
+    startAt: "2026-11-03T01:00:00Z",
+    endAt: "2026-11-03T02:00:00Z",
+    startTimeZone: "Asia/Tokyo",
+    rrule: "FREQ=WEEKLY;COUNT=3",
+    exdates: ["2026-11-10T01:00:00Z"],
+  },
+  {
+    key: "yearly-old",
+    calendar: "personal",
+    summary: "結婚記念日",
+    allDay: true,
+    startDate: "2020-03-03",
+    endDate: "2020-03-04",
+    rrule: "FREQ=YEARLY",
+  },
+  {
+    key: "zero",
+    calendar: "personal",
+    summary: "長さの無い予定",
+    // 東京では 12/13 の 0 時ちょうど。
+    startAt: "2026-12-12T15:00:00Z",
+    endAt: "2026-12-12T15:00:00Z",
+  },
+  {
+    key: "overnight",
+    calendar: "personal",
+    summary: "夜通しの作業",
+    // 東京では 12/12 の 23 時から 12/13 の 1 時。
+    startAt: "2026-12-12T14:00:00Z",
+    endAt: "2026-12-12T16:00:00Z",
+  },
+  {
     key: "empty",
     calendar: "personal",
     summary: "",
@@ -275,6 +317,9 @@ const QUERIES = [
   "has:location",
   "-has:location",
   "after:2026-12-01",
+  "since:2026-12-01",
+  "since:2026-11-30",
+  "until:2026-12-01",
   "after:2026-11-30",
   "after:2026-11-29",
   "after:2026-12-02",
@@ -296,6 +341,37 @@ const QUERIES = [
   "-(with:佐藤 OR has:location)",
 ];
 
+/**
+ * during: の検索。SQL は当てはまる予定をすべて含む広めの条件で、ルートが 1 件ずつ確かめる。
+ * 日・月・年と、繰り返し (毎年・毎週・EXDATE・UNTIL・COUNT)、長さの無い予定、日をまたぐ予定を見る。
+ */
+const PERIOD_QUERIES = [
+  "during:2026-11-10",
+  "during:2026-11-17",
+  "during:2026-11",
+  "during:2026-12",
+  "during:2026",
+  "during:2025",
+  "during:2027-01",
+  "during:2026-03",
+  "during:2026-04",
+  "during:2026-12-12",
+  "during:2026-12-13",
+  "during:2025-01-03",
+  "during:2025-01-06",
+  "during:2026-10-12",
+  "during:2026-11-23",
+  "during:2026-12-01",
+  "during:2027-01-10",
+  "会議 during:2026-10",
+  "during:2026-12 is:allday",
+  "during:2026-12 -calendar:誕生日",
+  "-during:2026-11",
+  "-(during:2026-11)",
+  "during:2026-12 OR is:allday",
+  "-(during:2026-12 -is:allday)",
+];
+
 const TIME_ZONES = ["UTC", "Asia/Tokyo", "America/Los_Angeles"];
 
 describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
@@ -307,6 +383,7 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
   const calendarRows: SearchCalendar[] = [];
   const keyOf = new Map<string, string>();
   let searchable: { key: string; event: SearchableEvent }[] = [];
+  let app: Hono<AppEnv>;
 
   beforeAll(async () => {
     admin = new pg.Client({ connectionString: adminUrl });
@@ -370,6 +447,8 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
           endDate: seed.endDate ?? null,
           rrule: seed.rrule ?? null,
           rdates: seed.rdates ?? null,
+          exdates: seed.exdates ?? null,
+          startTimeZone: seed.startTimeZone ?? null,
           organizer: seed.organizer ?? null,
         })
         .returning({ id: events.id });
@@ -416,15 +495,34 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
         endDate: row.endDate,
         rrule: row.rrule,
         rdates: row.rdates,
+        exdates: row.exdates,
+        startTimeZone: row.startTimeZone,
         organizer: row.organizer,
         attendees: attendees.filter((person) => person.eventId === row.id),
       },
     }));
   });
 
+  beforeAll(() => {
+    app = new Hono<AppEnv>();
+    app.use(async (c, next) => {
+      c.set("user", { id: userId, email: "owner@example.com", name: "owner" });
+      await next();
+    });
+    app.route("/calendars", calendarRoutes({ db, writebackSources: [] }));
+  });
+
   afterAll(async () => {
     await pool?.end();
-    await admin?.query(`drop database if exists ${dbName} with (force)`);
+    // 接続が閉じ切るまで、消すのを少し待つ。
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        await admin?.query(`drop database if exists ${dbName}`);
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
     await admin?.end();
   });
 
@@ -479,6 +577,80 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
     expect(mismatches).toEqual([]);
   });
 
+  const routeKeys = async (q: string, timeZone: string, query = "") => {
+    const response = await app.request(
+      `/calendars/events/search?q=${encodeURIComponent(q)}&timeZone=${timeZone}&limit=200${query}`,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { events: { uid: string }[] };
+    return body.events.map((event) => event.uid);
+  };
+
+  it("during: は、SQL が当てはまる予定をすべて含み、ルートの結果は端末内の照合と同じ", async () => {
+    const mismatches: string[] = [];
+    for (const timeZone of TIME_ZONES) {
+      for (const q of PERIOD_QUERIES) {
+        const local = localKeys(q, false, timeZone);
+        for (const grouping of [true, false]) {
+          const candidates = await sqlKeys(q, grouping, timeZone);
+          const missing = localKeys(q, grouping, timeZone).filter(
+            (key) => !candidates.includes(key),
+          );
+          if (missing.length > 0) {
+            mismatches.push(
+              `${q} (${timeZone}, grouping=${grouping}): SQL に無い ${missing.join(",")}`,
+            );
+          }
+        }
+        const fromRoute = (await routeKeys(q, timeZone)).sort();
+        if (JSON.stringify(fromRoute) !== JSON.stringify(local)) {
+          mismatches.push(
+            `${q} (${timeZone}, ルート): ${fromRoute.join(",")} / 端末 ${local.join(",")}`,
+          );
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it("during: の主な結果と、並び順・件数", async () => {
+    const keys = (q: string) => localKeys(q, false, "Asia/Tokyo");
+    // EXDATE で除いた回の日は当てはまらない。
+    expect(await routeKeys("during:2026-11-10", "Asia/Tokyo")).not.toContain(
+      "exdate",
+    );
+    expect(keys("during:2026-11-17")).toContain("exdate");
+    // SQL の候補は、繰り返さない予定は期間で決まり、繰り返す予定は始まりが期間より前のものに絞る。
+    expect(await sqlKeys("during:2026-03", false, "Asia/Tokyo")).toEqual([
+      "count",
+      "rdate",
+      "yearly-old",
+    ]);
+    // 毎年の予定は、何年たっても当てはまる。
+    expect(keys("during:2026-03")).toEqual(["yearly-old"]);
+    // UNTIL の後の回は無い (最後は 11/23)。
+    expect(keys("during:2026-11-23")).toContain("weekly");
+    expect(keys("during:2026-12-01")).not.toContain("weekly");
+    // 長さの無い予定は開始の日、日をまたぐ予定は両方の日。
+    expect(keys("during:2026-12-13")).toEqual(
+      expect.arrayContaining(["zero", "overnight"]),
+    );
+    expect(keys("during:2026-12-12")).toContain("overnight");
+    expect(keys("during:2026-12-12")).not.toContain("zero");
+    // 並び順は SQL のまま (古い順)、先頭 limit 件。
+    const ordered = await routeKeys(
+      "during:2026-12 -calendar:誕生日",
+      "Asia/Tokyo",
+      "&sort=date&order=asc",
+    );
+    expect(ordered.slice(0, 3)).toEqual(["abc", "same-end", "percent"]);
+    const limited = await app.request(
+      `/calendars/events/search?q=${encodeURIComponent("during:2026-12 -calendar:誕生日")}&timeZone=Asia/Tokyo&sort=date&order=asc&limit=2`,
+    );
+    const body = (await limited.json()) as { events: { uid: string }[] };
+    expect(body.events.map((event) => event.uid)).toEqual(["abc", "same-end"]);
+  });
+
   it("書き方ごとの結果 (主なもの)", async () => {
     const keys = (q: string, timeZone = "Asia/Tokyo") =>
       sqlKeys(q, true, timeZone);
@@ -495,23 +667,32 @@ describe.skipIf(!adminUrl)("予定の検索の SQL (PostgreSQL)", () => {
     expect(await keys("is:recurring")).toEqual([
       "birthday",
       "count",
+      "exdate",
       "moved",
       "rdate",
       "until-date",
       "weekly",
+      "yearly-old",
     ]);
     expect(await keys("-has:location has:attendees")).toEqual([]);
     expect(await keys("has:location")).toEqual(["abc", "no-end", "weekly"]);
     expect(await keys("50%")).toEqual(["percent"]);
     expect(await keys("_")).toEqual(["percent"]);
-    // 12/1 の 0 時 (東京) より後にかかる時刻付きの予定と、繰り返し (UNTIL が 12/1 以降か無いもの)。
-    expect(await keys("after:2026-12-01 -is:allday")).toEqual([
+    // since: は、12/1 の 0 時 (東京) 以降にかかる時刻付きの予定と、繰り返し (UNTIL が 12/1 以降か無いもの)。
+    expect(await keys("since:2026-12-01 -is:allday")).toEqual([
       "abc",
       "count",
       "empty",
+      "exdate",
+      "overnight",
       "percent",
       "rdate",
+      "zero",
     ]);
+    // after: はその日を含まない (Discord と同じ)。12/1 の 0:30 (東京) からの abc は after:2026-11-30 だけ。
+    expect(await keys("after:2026-11-30 title:abc")).toEqual(["abc"]);
+    expect(await keys("after:2026-12-01 title:abc")).toEqual([]);
+    expect(await keys("since:2026-12-01 title:abc")).toEqual(["abc"]);
     // UTC では、abc は 11/30 の予定。
     expect(await keys("before:2026-12-01 title:abc", "UTC")).toEqual(["abc"]);
     expect(await keys("before:2026-12-01 title:abc")).toEqual([]);

@@ -300,4 +300,25 @@ describe.skipIf(!adminUrl)("検索 (PostgreSQL)", () => {
     expect(await search("見積書")).toEqual(["invoice"]);
     expect(await search("お世話")).toEqual([]);
   });
+
+  it("期間: after: と before: はその日を含まず、since: と during: は含む", async () => {
+    // invoice は 2026-11-01 00:01 (UTC) に届いたメール。
+    expect(await search("invoice after:2026-10-31")).toEqual(["invoice"]);
+    expect(await search("invoice after:2026-11-01")).toEqual([]);
+    expect(await search("invoice since:2026-11-01")).toEqual(["invoice"]);
+    expect(await search("invoice before:2026-11-01")).toEqual([]);
+    expect(await search("invoice before:2026-11-02")).toEqual(["invoice"]);
+    expect(await search("invoice until:2026-11-02")).toEqual(["invoice"]);
+    expect(await search("invoice during:2026-11-01")).toEqual(["invoice"]);
+    expect(await search("invoice during:2026-11")).toEqual(["invoice"]);
+    expect(await search("invoice during:2026")).toEqual(["invoice"]);
+    expect(await search("invoice during:2026-10")).toEqual([]);
+    expect(await search("invoice during:2026-11-02")).toEqual([]);
+    // 日付の区切りは timeZone。ロサンゼルスでは 10/31 の夕方に届いている。
+    const response = await app.request(
+      `/search?q=${encodeURIComponent("invoice during:2026-10-31")}&timeZone=America/Los_Angeles`,
+    );
+    const body = (await response.json()) as { messages: unknown[] };
+    expect(body.messages).toHaveLength(1);
+  });
 });
