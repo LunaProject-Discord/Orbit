@@ -2,7 +2,7 @@
 
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
 import type { Address, SenderCheck } from "@/lib/api";
 
@@ -18,9 +18,15 @@ export function SenderSelectButton({
   label,
   onToggle,
   className,
+  icon,
 }: {
   address: Address | undefined;
   check: SenderCheck | null | undefined;
+  /**
+   * 差出人のアイコンの代わりに出す絵 (送信待ちの一覧の、送信の状態を表す絵など)。
+   * 渡すと address と check は使わない。
+   */
+  icon?: ReactNode;
   checked: boolean;
   /** 読み上げ用の名前 (「〜 を選択」)。 */
   label: string;
@@ -48,6 +54,13 @@ export function SenderSelectButton({
           className="fade-in-0 zoom-in-75 flex size-full animate-in items-center justify-center rounded-full bg-primary text-primary-foreground duration-150"
         >
           <CheckIcon className="size-1/2" strokeWidth={3} />
+        </span>
+      ) : icon !== undefined ? (
+        <span
+          aria-hidden="true"
+          className="flex size-full items-center justify-center rounded-full bg-muted [&_svg]:size-4"
+        >
+          {icon}
         </span>
       ) : (
         <SenderAvatar

@@ -17,6 +17,44 @@ import {
 /** この印を付けた要素の上から始めたドラッグでは、範囲選択をしない。 */
 export const BAND_IGNORE_ATTRIBUTE = "data-band-ignore";
 
+/** 範囲選択の対象の行に付ける属性。値はその行の ID。 */
+export const BAND_ROW_ATTRIBUTE = "data-band-row";
+
+/**
+ * 仮想化していない一覧 (下書き、送信待ち) の、選べる行の縦の位置を画面から読む。
+ * BAND_ROW_ATTRIBUTE を付けた要素が対象。
+ */
+export function domBandRows(scroll: HTMLElement | null): BandRow[] {
+  if (!scroll) return [];
+  const base = scroll.getBoundingClientRect().top - scroll.scrollTop;
+  const rows: BandRow[] = [];
+  for (const element of scroll.querySelectorAll(`[${BAND_ROW_ATTRIBUTE}]`)) {
+    const id = element.getAttribute(BAND_ROW_ATTRIBUTE);
+    if (!id) continue;
+    const rect = element.getBoundingClientRect();
+    rows.push({ id, start: rect.top - base, end: rect.bottom - base });
+  }
+  return rows;
+}
+
+/** 描いている範囲選択の四角。一覧の先頭を基準に置く枠 (relative) の中に出す。 */
+export function RubberBandBox({ band }: { band: BandRect | null }) {
+  if (!band) return null;
+  return (
+    <div
+      aria-hidden="true"
+      data-rubber-band=""
+      className="pointer-events-none absolute z-20 rounded-[3px] border border-blue-500/80 bg-blue-500/15 dark:border-blue-400/80 dark:bg-blue-400/20"
+      style={{
+        left: band.left,
+        top: band.top,
+        width: band.width,
+        height: band.height,
+      }}
+    />
+  );
+}
+
 type Options = {
   /** 一覧をスクロールさせている要素。ここで押したマウスのドラッグを範囲選択にする。 */
   scrollRef: RefObject<HTMLElement | null>;

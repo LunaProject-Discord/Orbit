@@ -15,6 +15,11 @@ import {
 export type PermanentDeleteRequest = {
   /** 完全に削除するメールの数。 */
   count: number;
+  /**
+   * メールの完全な削除ではない確認 (下書きの破棄、送信の取り消し) の文言。
+   * 省略すると、ごみ箱からの完全な削除の文言を出す。
+   */
+  wording?: { title: string; description: string; confirm: string };
   /** 削除を確定したときに行う処理。 */
   run: () => void;
 };
@@ -33,6 +38,7 @@ export function PermanentDeleteDialog({ request, onClose }: Props) {
   const [shown, setShown] = useState<PermanentDeleteRequest | null>(request);
   if (request && request !== shown) setShown(request);
   const count = shown?.count ?? 0;
+  const wording = shown?.wording;
 
   return (
     <Dialog
@@ -49,12 +55,15 @@ export function PermanentDeleteDialog({ request, onClose }: Props) {
       >
         <DialogHeader className="px-6 pt-6 pb-4 max-sm:px-4 max-sm:pt-0">
           <DialogTitle>
-            {count > 1
-              ? `${count.toLocaleString()} 通のメールを完全に削除しますか？`
-              : "メールを完全に削除しますか？"}
+            {wording
+              ? wording.title
+              : count > 1
+                ? `${count.toLocaleString()} 通のメールを完全に削除しますか？`
+                : "メールを完全に削除しますか？"}
           </DialogTitle>
           <DialogDescription>
-            ごみ箱から削除したメールは、メールサーバーからも完全に消えます。
+            {wording?.description ??
+              "ごみ箱から削除したメールは、メールサーバーからも完全に消えます。"}
             <span className="max-sm:hidden">
               {" "}
               Shift キーを押しながら削除すると、この確認を出さずに削除します。
@@ -82,7 +91,7 @@ export function PermanentDeleteDialog({ request, onClose }: Props) {
             }}
             className="max-sm:h-11"
           >
-            完全に削除
+            {wording?.confirm ?? "完全に削除"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -34,6 +34,7 @@ import {
 } from "@/components/mail/message-table";
 import {
   BAND_IGNORE_ATTRIBUTE,
+  RubberBandBox,
   useRubberBand,
 } from "@/components/mail/rubber-band";
 import { SenderWarningMark } from "@/components/mail/sender-check";
@@ -71,23 +72,23 @@ export type MessageListHandle = {
 
 /** 高さを測る前の 1 行の見積もり (差出人、件名、本文 2 行)。 */
 /** 行の間隔の設定ごとの、行の上下の余白とチェックボックスの位置。 */
-const rowPadding = {
+export const rowPadding = {
   compact: "py-1.5",
   standard: "py-3",
   comfortable: "py-4",
 } as const;
-const checkboxTop = {
+export const checkboxTop = {
   compact: "top-2",
   standard: "top-3.5",
   comfortable: "top-4.5",
 } as const;
 /** 差出人のアイコンの位置 (行の上の余白と同じ) と大きさ。 */
-const avatarTop = {
+export const avatarTop = {
   compact: "top-1.5",
   standard: "top-3",
   comfortable: "top-4",
 } as const;
-const avatarSize = {
+export const avatarSize = {
   compact: "size-8",
   standard: "size-9",
   comfortable: "size-9",
@@ -98,7 +99,7 @@ const chevronTop = {
   standard: "mt-4",
   comfortable: "mt-5",
 } as const;
-const previewClamp = {
+export const previewClamp = {
   0: "hidden",
   1: "line-clamp-1",
   2: "line-clamp-2",
@@ -1008,19 +1009,7 @@ export function MessageList({
 
   return (
     <div className="relative flex flex-col">
-      {band && (
-        <div
-          aria-hidden="true"
-          data-rubber-band=""
-          className="pointer-events-none absolute z-20 rounded-[3px] border border-blue-500/80 bg-blue-500/15 dark:border-blue-400/80 dark:bg-blue-400/20"
-          style={{
-            left: band.left,
-            top: band.top,
-            width: band.width,
-            height: band.height,
-          }}
-        />
-      )}
+      <RubberBandBox band={band} />
       {table && (
         <TableHeader
           columns={table.columns}
