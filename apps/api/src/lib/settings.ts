@@ -94,6 +94,12 @@ export const senderIconSettings = z.object({
   gravatar: z.boolean(),
 });
 
+/** カレンダーを開いたときの表示。last は前回の表示 (前回の表示そのものは端末ごと)。 */
+export const calendarStartViewSettings = z.object({
+  wide: z.enum(["last", "day", "week", "month", "year", "agenda"]),
+  narrow: z.enum(["last", "day", "3day", "month", "year", "agenda"]),
+});
+
 /** メールを書くときの既定の形式。 */
 export const composeFormatSettings = z.object({
   format: z.enum(["html", "text"]),

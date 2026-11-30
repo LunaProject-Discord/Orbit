@@ -1252,8 +1252,16 @@ export const userSettings = pgTable("user_settings", {
    * @orbit/core の readHolidaySettings で読む)。
    */
   calendarHolidays: jsonb().$type<StoredHolidaySettings>(),
+  /** カレンダーを開いたときの表示 (広い画面とスマホで別々)。null は標準の値。 */
+  calendarStartView: jsonb().$type<CalendarStartView>(),
   updatedAt: updatedAt(),
 });
+
+/** user_settings.calendar_start_view。"last" は前回の表示 (前回の表示そのものは端末ごと)。 */
+export type CalendarStartView = {
+  wide: "last" | "day" | "week" | "month" | "year" | "agenda";
+  narrow: "last" | "day" | "3day" | "month" | "year" | "agenda";
+};
 
 /** user_settings.calendar_holidays (@orbit/core の HolidaySettings と同じ形)。 */
 export type StoredHolidaySettings = {
