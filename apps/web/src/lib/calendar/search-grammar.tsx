@@ -15,8 +15,8 @@ import {
   UsersIcon,
 } from "lucide-react";
 import type { CalendarGroup } from "@/lib/calendar/groups";
-import type { FolderSuggestion } from "@/lib/search-folders";
 import { foldForSearch } from "@/lib/search-fold";
+import type { FolderSuggestion } from "@/lib/search-folders";
 import { canonicalKey, type SearchGrammar } from "@/lib/search-input";
 
 /**
@@ -51,8 +51,8 @@ const CHIP_LABELS: Record<string, string> = {
   cal: "カレンダー",
   is: "種類",
   has: "項目",
-  after: "以降",
-  since: "以降",
+  after: "より後",
+  since: "より後",
   before: "より前",
   until: "より前",
   during: "期間",
@@ -87,10 +87,13 @@ export const calendarSearchGrammar: SearchGrammar = {
     { key: "calendar", label: "カレンダー", example: "仕事" },
     { key: "is", label: "終日・繰り返し", example: "allday" },
     { key: "has", label: "参加者あり・場所あり", example: "attendees" },
-    { key: "after", label: "この日以降", example: "2026-11-01" },
+    { key: "after", label: "この日より後", example: "2026-11-01" },
     { key: "before", label: "この日より前", example: "2026-12-01" },
     { key: "during", label: "この期間 (日・月・年)", example: "2026-11" },
-  ].map((operator) => ({ ...operator, exampleAliases: aliasesOf(operator.key) })),
+  ].map((operator) => ({
+    ...operator,
+    exampleAliases: aliasesOf(operator.key),
+  })),
   aliases: ALIASES,
   textKeys: [
     "title",
@@ -128,7 +131,7 @@ export const calendarSearchGrammar: SearchGrammar = {
   dateKeys: ["after", "since", "before", "until", "during"],
   periodKeys: ["during"],
   dateTitles: {
-    after: "この日以降の予定を探す",
+    after: "この日より後にかかる予定を探す",
     before: "この日より前に始まる予定を探す",
     during: "この日にかかる予定を探す",
   },

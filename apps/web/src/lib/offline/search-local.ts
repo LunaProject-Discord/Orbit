@@ -15,7 +15,8 @@ import { findFolded, foldForSearch } from "@/lib/search-fold";
  * - 先頭に - を付けると、その語を含まないメールに絞り込む。
  * - from: / to: / subject: / body: を付けると、探す場所を限定する (cc: は to: と同じ)。
  * - has:attachment、is:unread、is:read、is:starred で状態を絞り込む。
- * - after:2026-11-01 (その日以降)、before:2026-12-01 (その日より前) で期間を絞り込む。
+ * - after:2026-11-01 (その日より後。翌日の 0 時以降。since: も同じ)、before:2026-12-01
+ *   (その日より前。until: も同じ) で期間を絞り込む (Discord と同じ)。
  * - during:2026-11-10 (その日)、during:2026-11 (その月)、during:2026 (その年) に受け取ったメールに絞り込む。
  * - folder:受信トレイ (in: でも可) で、そのフォルダにあるメールに絞り込む。
  */
@@ -166,6 +167,13 @@ export function normalizeDate(value: string): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+/** YYYY-MM-DD の翌日。 */
+function nextDate(date: string): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + 1);
+  return value.toISOString().slice(0, 10);
+}
+
 /** 語 1 つを条件の葉にする。 */
 function leafOf(token: { text: string }): SearchLeaf | null {
   let text = token.text;
@@ -206,8 +214,9 @@ function leafOf(token: { text: string }): SearchLeaf | null {
     }
   }
   if (!negated && (key === "after" || key === "since")) {
+    // after: はその日を含まないので、翌日以降として扱う。
     const date = normalizeDate(value);
-    if (date) return { kind: "since", date };
+    if (date) return { kind: "since", date: nextDate(date) };
   }
   if (!negated && (key === "before" || key === "until")) {
     const date = normalizeDate(value);

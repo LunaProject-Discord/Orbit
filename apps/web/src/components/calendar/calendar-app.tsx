@@ -55,10 +55,10 @@ import {
 } from "@/components/calendar/use-event-drag";
 import { CalendarViewMenu } from "@/components/calendar/view-menu";
 import { YearView } from "@/components/calendar/year-view";
+import { rememberSearch, SearchBox } from "@/components/mail/search-bar";
 import { useSidebarPeek } from "@/components/mail/sidebar-rail";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { NOTICE_MS, showNotice } from "@/components/mail/toasts";
-import { SearchField } from "@/components/search-field";
 import { ToolbarButton } from "@/components/toolbar-button";
 import {
   AlertDialog,
@@ -155,6 +155,10 @@ import {
 } from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
 import {
+  calendarNameSuggestions,
+  calendarSearchGrammar,
+} from "@/lib/calendar/search-grammar";
+import {
   DEFAULT_EVENT_SEARCH_SORT,
   type EventSearchSort,
   nextEventSearchSort,
@@ -163,6 +167,7 @@ import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
 import { listAccounts, useOnline } from "@/lib/offline";
 import { type Preferences, usePreferences } from "@/lib/preferences";
+import { completeQuery } from "@/lib/search-input";
 import { openSettings } from "@/lib/settings-route";
 import { isTypingTarget, resolveShortcut } from "@/lib/shortcuts";
 import {
@@ -290,6 +295,8 @@ export function CalendarApp({ user }: { user: User }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CalendarEvent[] | null>(null);
+  /** results を探した検索の語 (結果で目立たせる語と、最近の検索に残す語)。 */
+  const [searchedQuery, setSearchedQuery] = useState("");
   /** 検索結果の並び順 (既定は古い順)。 */
   const [searchSort, setSearchSort] = useState<EventSearchSort>(
     DEFAULT_EVENT_SEARCH_SORT,
@@ -637,6 +644,11 @@ export function CalendarApp({ user }: { user: User }) {
   const groups = useMemo(
     () => groupCalendars(calendars ?? [], accounts),
     [calendars, accounts],
+  );
+  /** 検索欄の calendar: の候補 (サイドバーと同じまとまりのカレンダーの名前)。 */
+  const calendarNameOptions = useCallback(
+    (text: string) => calendarNameSuggestions(groups, text),
+    [groups],
   );
   const writable = useMemo(
     () => (calendars ?? []).filter((calendar) => !calendar.readOnly),
@@ -1241,9 +1253,15 @@ export function CalendarApp({ user }: { user: User }) {
     if (!client) return;
     try {
       // サーバーに届かなければ、client が端末の控えから探す。
-      const found = await client.search(trimmed, searchSortRef.current);
+      // after: などの日付は、画面で使っているタイムゾーンで区切る。
+      const found = await client.search(
+        trimmed,
+        searchSortRef.current,
+        timeZone,
+      );
       if (request !== searchRequest.current) return;
       setResults(found);
+      setSearchedQuery(trimmed);
       // 広い画面の検索も、戻る操作で閉じられるよう履歴に積む (スマホは開いたときに積んである)。
       pushSearchEntry();
     } catch {
@@ -1254,21 +1272,23 @@ export function CalendarApp({ user }: { user: User }) {
   const runSearchRef = useRef(runSearch);
   runSearchRef.current = runSearch;
   // 検索欄の入力が止まったら検索する (Mail と同じ)。並び順を変えたときは、すぐに探し直す。
+  // 値をまだ入れていない演算子 (「title:」だけなど) は除いて探し、語が変わらなければ探し直さない。
+  const searchText = completeQuery(query, calendarSearchGrammar);
   const searchedSortRef = useRef(searchSort);
   // biome-ignore lint/correctness/useExhaustiveDependencies: client は用意できたときに探し直すきっかけとして使う
   useEffect(() => {
     const sortChanged = searchedSortRef.current !== searchSort;
     searchedSortRef.current = searchSort;
-    if (!query.trim()) {
+    if (!searchText) {
       searchRequest.current += 1;
       return;
     }
     const timer = setTimeout(
-      () => void runSearchRef.current(query),
+      () => void runSearchRef.current(searchText),
       sortChanged ? 0 : SEARCH_DELAY_MS,
     );
     return () => clearTimeout(timer);
-  }, [query, searchSort, client]);
+  }, [searchText, searchSort, client]);
   /** 検索を開いたことを履歴に積む (戻る操作で閉じられるよう。Mail の検索画面と同じ)。 */
   const pushSearchEntry = () => {
     if (isSearchEntry()) return;
@@ -1291,6 +1311,7 @@ export function CalendarApp({ user }: { user: User }) {
     setSearchOpen(false);
     setQuery("");
     setResults(null);
+    setSearchedQuery("");
     if (!isSearchEntry()) return;
     window.history.back();
     // Android の WebView では戻れないことがある。そのときは、印だけ外す。
@@ -1452,7 +1473,7 @@ export function CalendarApp({ user }: { user: User }) {
 
   const content = results ? (
     <SearchResults
-      query={query}
+      query={searchedQuery}
       events={results}
       calendars={calendarIndex}
       colorOf={colorOf}
@@ -1462,6 +1483,8 @@ export function CalendarApp({ user }: { user: User }) {
         setSearchSort((current) => nextEventSearchSort(current, key))
       }
       onOpen={(event, day) => {
+        // 検索結果から開いたら、その検索を「最近の検索」に残す (Mail と同じ)。
+        rememberSearch(searchedQuery, calendarSearchGrammar);
         closeSearch();
         goTo(day, "day");
         void event;
@@ -1734,17 +1757,22 @@ export function CalendarApp({ user }: { user: User }) {
                 }}
               />
               {/* 検索欄は Mail と同じく右端。フォーカスすると左へ広がり、表示の切り替えに重なる。 */}
-              <SearchField
+              <SearchBox
+                key="popup"
                 variant="popup"
+                grammar={calendarSearchGrammar}
                 inputId={SEARCH_INPUT_ID}
-                label="予定を検索"
+                nameSuggestions={calendarNameOptions}
                 placeholder="検索"
-                value={query}
-                onChange={(text) => {
+                value={{ text: query }}
+                onChange={({ text }) => {
                   setQuery(text);
                   if (!text && results) closeSearch();
                 }}
-                onSubmit={(text) => void runSearch(text)}
+                onSubmit={(text) => {
+                  setQuery(text);
+                  void runSearch(completeQuery(text, calendarSearchGrammar));
+                }}
               />
             </div>
           </header>
@@ -1754,18 +1782,23 @@ export function CalendarApp({ user }: { user: User }) {
             data-titlebar=""
             className="flex h-14 shrink-0 items-center border-b px-4"
           >
-            <SearchField
+            <SearchBox
+              key="screen"
               variant="screen"
+              grammar={calendarSearchGrammar}
               inputId={SEARCH_INPUT_ID}
-              label="予定を検索"
+              nameSuggestions={calendarNameOptions}
               placeholder="予定を検索"
               autoFocus
-              value={query}
-              onChange={(text) => {
+              value={{ text: query }}
+              onChange={({ text }) => {
                 setQuery(text);
                 if (!text) setResults(null);
               }}
-              onSubmit={(text) => void runSearch(text)}
+              onSubmit={(text) => {
+                setQuery(text);
+                void runSearch(completeQuery(text, calendarSearchGrammar));
+              }}
               onClose={closeSearch}
               className="h-full flex-1"
             />

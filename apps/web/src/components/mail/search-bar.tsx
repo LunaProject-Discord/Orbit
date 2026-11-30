@@ -68,6 +68,7 @@ import {
   type SearchInputParts,
   type SearchOperator,
   splitChipRaw,
+  splitChips,
   splitSearchInput,
   tokenAt,
   valueSpecOf,
@@ -82,6 +83,8 @@ type Suggestion = {
   id: string;
   icon: ReactNode;
   label: ReactNode;
+  /** 読み上げ用の名前 (label が文字だけでないとき)。 */
+  ariaLabel?: string;
   /** 行の右に添える説明。 */
   detail?: ReactNode;
   apply: () => void;
@@ -105,7 +108,10 @@ const operatorIcons: Record<SearchOperator["key"], ReactNode> = {
 };
 
 /** Mail の検索の書き方に、演算子のアイコンを添えたもの (SearchBox の既定)。 */
-const MAIL_GRAMMAR: SearchGrammar = { ...mailSearchGrammar, icons: operatorIcons };
+const MAIL_GRAMMAR: SearchGrammar = {
+  ...mailSearchGrammar,
+  icons: operatorIcons,
+};
 
 /** 演算子のアイコン (別名は正規の演算子のもの)。 */
 function grammarIcon(grammar: SearchGrammar, key: string): ReactNode {
@@ -980,6 +986,7 @@ export function SearchBox<T extends { text: string }>({
                           key={item.id}
                           id={`${id}-option-${itemIndex}`}
                           role="option"
+                          aria-label={item.ariaLabel}
                           aria-selected={itemIndex === activeIndex}
                           onClick={item.apply}
                           onPointerMove={() => setActive(itemIndex)}
@@ -1114,10 +1121,7 @@ export function SearchBox<T extends { text: string }>({
                       </li>
                     );
                   }
-                  const { label, value: chipValue } = chipLabel(
-                    chip,
-                    grammar,
-                  );
+                  const { label, value: chipValue } = chipLabel(chip, grammar);
                   return (
                     <li
                       // 同じ条件を 2 回書くこともあるので、位置も含める。
@@ -1524,6 +1528,46 @@ function GroupItems({
 }
 
 /** チップの頭 (アイコンと条件の名前)。値と見分けられるよう、色を薄くして細めの字にする。 */
+/**
+ * 最近の検索の 1 件。条件は検索欄と同じ見た目のチップ (押せない表示用。× は無い) にし、
+ * 条件以外の語はそのままの文字で、検索欄と同じく「チップが先、語が後」に並べる。
+ * 長いときは 1 行のまま右を切る。条件が無ければ、文字だけを出す。
+ */
+function HistoryLabel({
+  text,
+  grammar,
+}: {
+  text: string;
+  grammar: SearchGrammar;
+}) {
+  // 末尾の語も入力し終えたものとしてチップにするため、空白を足して分ける。
+  const { chips, rest } = splitChips(`${text} `, SEARCH_GROUPING, grammar);
+  if (chips.length === 0) return text;
+  const words = rest.trim();
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+      {chips.map((chip, index) => {
+        const { label, value } = chipLabel(chip, grammar);
+        return (
+          <span
+            key={`${index}:${chip.raw}`}
+            className={cn(chipClass(chip.negated, false, false), "pr-1.5")}
+          >
+            <ChipHead
+              chipKey={chip.key}
+              label={label}
+              negated={chip.negated}
+              grammar={grammar}
+            />
+            <span className="max-w-28 truncate font-semibold">{value}</span>
+          </span>
+        );
+      })}
+      {words && <span className="shrink-0">{words}</span>}
+    </span>
+  );
+}
+
 function ChipHead({
   chipKey,
   label,
@@ -1730,7 +1774,12 @@ function buildSections({
       items: history.map((item) => ({
         id: `history-${item}`,
         icon: <ClockIcon />,
-        label: item,
+        label: <HistoryLabel text={item} grammar={grammar} />,
+        // チップにして出すときだけ、検索の語そのものを読み上げる。
+        ariaLabel:
+          splitChips(`${item} `, SEARCH_GROUPING, grammar).chips.length > 0
+            ? item
+            : undefined,
         apply: () => runHistory(item),
         remove: () => removeHistory(item),
       })),

@@ -126,7 +126,7 @@ export const SEARCH_OPERATORS: readonly SearchOperator[] = [
   { key: "folder", label: "フォルダ", example: "受信トレイ" },
   { key: "has", label: "添付ファイルあり", example: "attachment" },
   { key: "is", label: "未読・既読・スター付き", example: "unread" },
-  { key: "after", label: "この日以降", example: "2026-11-01" },
+  { key: "after", label: "この日より後", example: "2026-11-01" },
   { key: "before", label: "この日より前", example: "2026-12-01" },
   { key: "during", label: "この期間 (日・月・年)", example: "2026-11" },
 ];
@@ -551,8 +551,8 @@ const CHIP_LABELS: Record<string, string> = {
   in: "フォルダ",
   has: "添付",
   is: "状態",
-  after: "以降",
-  since: "以降",
+  after: "より後",
+  since: "より後",
   before: "より前",
   until: "より前",
   during: "期間",
@@ -633,9 +633,14 @@ export function normalizeQuery(text: string): string {
 
 /** YYYY-MM-DD の翌日。 */
 function nextDay(date: string): string {
+  return addDays(date, 1);
+}
+
+/** YYYY-MM-DD の days 日後 (負なら前)。 */
+function addDays(date: string, days: number): string {
   const [year, month, day] = date.split("-").map(Number);
   const next = new Date(
-    Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) + 1),
+    Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) + days),
   );
   return next.toISOString().slice(0, 10);
 }
@@ -653,7 +658,8 @@ export function filtersToText(text: string, filters: SearchFilters): string {
   if (filters.subject.trim()) {
     parts.push(`subject:${quoteValue(filters.subject.trim())}`);
   }
-  if (filters.since) parts.push(`after:${filters.since}`);
+  // 始まりはその日を含んでいたので、after: (その日を含まない) には前の日を入れる。
+  if (filters.since) parts.push(`after:${addDays(filters.since, -1)}`);
   if (filters.until) parts.push(`before:${nextDay(filters.until)}`);
   if (filters.hasAttachment) parts.push("has:attachment");
   if (filters.unread) parts.push("is:unread");
@@ -760,7 +766,7 @@ export const mailSearchGrammar: SearchGrammar = {
   },
   dateKeys: DATE_OPERATORS,
   dateTitles: {
-    after: "この日以降のメールを探す",
+    after: "この日より後のメールを探す",
     before: "この日より前のメールを探す",
     during: "この日のメールを探す",
   },
