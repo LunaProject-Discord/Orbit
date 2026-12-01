@@ -102,24 +102,80 @@ export async function applyGraphMailboxOperation(
           );
         } catch (error) {
           // 他の端末で先に消されていた場合は、することが無い。
-          if (!(error instanceof GraphError && error.notFound)) throw error;
+          if (error instanceof GraphError && error.notFound) break;
+          // Exchange は、ごみ箱の中のフォルダの削除を「Object cannot be deleted.」で
+          // 断ることがある (Outlook でも消せず、黙って元に戻る)。ごみ箱の中なら
+          // すでに捨てたものなので、完全に削除する呼び出しでやり直す。
+          if (
+            !isRefusal(error) ||
+            !(await isInDeletedItems(client, operation.payload.path, signal))
+          ) {
+            throw error;
+          }
+          try {
+            await client.request(
+              "POST",
+              `${folder(operation.payload.path)}/permanentDelete`,
+              undefined,
+              signal,
+            );
+          } catch (retryError) {
+            if (!(retryError instanceof GraphError && retryError.notFound)) {
+              throw retryError;
+            }
+          }
         }
         break;
     }
     return { ok: true };
   } catch (error) {
     // 制限 (429) と障害 (5xx) は、時間を置けば通るのでやり直す。
-    if (
-      error instanceof GraphError &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 429 &&
-      error.status !== 401
-    ) {
-      return { ok: false, reason: error.message };
-    }
+    if (isRefusal(error)) return { ok: false, reason: error.message };
     throw error;
   }
+}
+
+/** Graph が操作そのものを断った (時間を置いても通らない)。 */
+function isRefusal(error: unknown): error is GraphError {
+  return (
+    error instanceof GraphError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429 &&
+    error.status !== 401
+  );
+}
+
+/** フォルダの親をたどる上限。Exchange のフォルダの深さの上限 (300) より多くはたどらない。 */
+const MAX_FOLDER_DEPTH = 300;
+
+/** フォルダが、ごみ箱 (削除済みアイテム) の中にあるか。ごみ箱そのものは含めない。 */
+async function isInDeletedItems(
+  client: GraphClient,
+  id: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  type Folder = { id: string; parentFolderId?: string | null };
+  const get = async (name: string) => {
+    try {
+      return await client.get<Folder>(
+        `/me/mailFolders/${encodeURIComponent(name)}?$select=id,parentFolderId`,
+        signal,
+      );
+    } catch (error) {
+      // メールボックスの根より上や、消えたフォルダは取得できない。
+      if (isRefusal(error)) return null;
+      throw error;
+    }
+  };
+  const trash = await get("deleteditems");
+  if (!trash) return false;
+  let parent = (await get(id))?.parentFolderId;
+  for (let depth = 0; parent && depth < MAX_FOLDER_DEPTH; depth++) {
+    if (parent === trash.id) return true;
+    parent = (await get(parent))?.parentFolderId;
+  }
+  return false;
 }
 
 /**
