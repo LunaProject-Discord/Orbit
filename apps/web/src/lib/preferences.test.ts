@@ -17,6 +17,21 @@ describe("parsePreferences", () => {
     expect(parsePreferences("[]")).toEqual(DEFAULT_PREFERENCES);
   });
 
+  it("外部の画像の以前の値を読み替える", () => {
+    expect(
+      parsePreferences(JSON.stringify({ remoteImages: "always" })).remoteImages,
+    ).toBe("all");
+    // ask は以前の標準だったので、いまの標準 (auto) に戻す。
+    expect(
+      parsePreferences(JSON.stringify({ remoteImages: "ask" })).remoteImages,
+    ).toBe("auto");
+    expect(
+      parsePreferences(JSON.stringify({ remoteImages: "confirm" }))
+        .remoteImages,
+    ).toBe("confirm");
+    expect(DEFAULT_PREFERENCES.remoteImages).toBe("auto");
+  });
+
   it("保存した項目だけを上書きする", () => {
     const result = parsePreferences(
       JSON.stringify({ density: "compact", previewLines: 0 }),

@@ -60,6 +60,11 @@
       "mail-source": "./src/event-notification-actions.ts",
       "types": "./dist/event-notification-actions.d.ts",
       "default": "./dist/event-notification-actions.js"
+    },
+    "./remote-images": {
+      "mail-source": "./src/remote-images.ts",
+      "types": "./dist/remote-images.d.ts",
+      "default": "./dist/remote-images.js"
     }
   },
   "scripts": {

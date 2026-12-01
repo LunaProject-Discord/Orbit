@@ -25,6 +25,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
 import type { EventsHub } from "../lib/events-hub.js";
+import { type ImageFilter, imageFilterFor } from "../lib/image-filter.js";
 import {
   listOrderQuery,
   listOrderSql,
@@ -73,7 +74,12 @@ const THREAD_LIMIT = 200;
 export function messageRoutes({
   db,
   hub,
-}: Pick<RouteDeps, "db"> & { hub: EventsHub }) {
+  imageFilter = imageFilterFor(db),
+}: Pick<RouteDeps, "db"> & {
+  hub: EventsHub;
+  /** 本文の外部の画像とフィルタリングリストの照合 (テストで差し替える)。 */
+  imageFilter?: ImageFilter;
+}) {
   const app = new Hono<AppEnv>();
   const dir = attachmentsDir();
 
@@ -338,19 +344,32 @@ export function messageRoutes({
           )
           .catch(() => {});
       }
-      const files = await db
-        .select({
-          id: attachments.id,
-          filename: attachments.filename,
-          contentType: attachments.contentType,
-          size: attachments.size,
-          contentId: attachments.contentId,
-          inline: attachments.inline,
-        })
-        .from(attachments)
-        .where(eq(attachments.messageId, id))
-        .orderBy(asc(attachments.partId));
-      return c.json({ message: { ...message, attachments: files } });
+      const [files, imageCheck] = await Promise.all([
+        db
+          .select({
+            id: attachments.id,
+            filename: attachments.filename,
+            contentType: attachments.contentType,
+            size: attachments.size,
+            contentId: attachments.contentId,
+            inline: attachments.inline,
+          })
+          .from(attachments)
+          .where(eq(attachments.messageId, id))
+          .orderBy(asc(attachments.partId)),
+        // 本文の外部の画像のうち、フィルタリングリストに当たるもの (docs/remote-images.md)。
+        // 本文 (HTML) が無ければ付けない。照合に失敗しても、ここでは例外にならない。
+        message.bodyHtml === null
+          ? null
+          : imageFilter.checkImages(message.bodyHtml),
+      ]);
+      return c.json({
+        message: {
+          ...message,
+          attachments: files,
+          ...(imageCheck ? { imageCheck } : {}),
+        },
+      });
     },
   );
 

@@ -185,6 +185,7 @@ import {
 import { type DraftSaveResult, DraftSaver } from "@/lib/draft-saver";
 import { type ServerEvent, subscribeEvents } from "@/lib/events";
 import { formatScheduledDate } from "@/lib/format";
+import { refreshImageSenders } from "@/lib/image-senders";
 import { keepRows } from "@/lib/kept-rows";
 import { DEFAULT_SORT, isDefaultSort, sortComparator } from "@/lib/list-sort";
 import {
@@ -1177,6 +1178,7 @@ const MailView = memo(function MailView({
     void loadDrafts();
     void loadUnified();
     void refreshSwipeSettings();
+    void refreshImageSenders();
     void refreshDateStyle();
     void refreshSenderIconSettings();
     void refreshComposeFormat();
@@ -2057,6 +2059,7 @@ const MailView = memo(function MailView({
         void loadDrafts();
         void loadUnified();
         void refreshSwipeSettings();
+        void refreshImageSenders();
         void refreshDateStyle();
         void refreshSenderIconSettings();
         void refreshComposeFormat();
@@ -2096,6 +2099,7 @@ const MailView = memo(function MailView({
       void loadDrafts();
       void loadUnified();
       void refreshSwipeSettings();
+      void refreshImageSenders();
       void refreshDateStyle();
       void refreshSenderIconSettings();
       void refreshComposeFormat();

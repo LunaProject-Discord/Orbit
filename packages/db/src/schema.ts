@@ -1339,6 +1339,63 @@ export const senderIcons = pgTable("sender_icons", {
   expiresAt: timestamp({ withTimezone: true }).notNull(),
 });
 
+/**
+ * メール本文の外部の画像の判定に使うフィルタリングリスト (EasyPrivacy など)。
+ * 利用者に紐付かない全体のもので、worker が定期的に取得し (image-filter-lists.ts)、
+ * API が読んで照合する。リストはアプリに同梱せず、実行時に配布元から取得する。
+ */
+export const imageFilterLists = pgTable("image_filter_lists", {
+  /** 取得元 (環境変数 IMAGE_FILTER_LISTS の 1 つ)。 */
+  url: text().primaryKey(),
+  /** 最後に取得できたリストの本文。まだ取得できていなければ null。 */
+  content: text(),
+  /** リストの見出し (! Title:) から読んだ名前。 */
+  title: text(),
+  /** 本文の規則の数 (空行と注釈を除いた行の数)。 */
+  rules: integer(),
+  etag: text(),
+  lastModified: text(),
+  /**
+   * 最後に内容を受け取った日時。変わっていない (304) ときは進めない
+   * (API はこれが変わったときだけ照合の仕組みを作り直す)。
+   */
+  fetchedAt: timestamp({ withTimezone: true }),
+  /** 最後に確認した日時 (取得できなかったときも進める)。 */
+  checkedAt: timestamp({ withTimezone: true }),
+  /** 次に確認する日時。 */
+  nextCheckAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  /** 取得に失敗し続けているとき、最初に失敗した日時。 */
+  failingSince: timestamp({ withTimezone: true }),
+  /** 最後に失敗したときの理由。取得できたら null に戻す。 */
+  lastError: text(),
+  createdAt: createdAt(),
+});
+
+/** 画像を常に表示する差出人の決め方 (@orbit/core の ImageSenderKind と同じ)。 */
+export type ImageAllowedSenderKind = "address" | "domain";
+
+/** 画像を常に表示する差出人 (利用者ごと、どの端末でも共通)。 */
+export const imageAllowedSenders = pgTable(
+  "image_allowed_senders",
+  {
+    id: id(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text().$type<ImageAllowedSenderKind>().notNull(),
+    /** 小文字にしたアドレス (kind=address) か、ドメイン (kind=domain)。 */
+    value: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("image_allowed_senders_value_idx").on(
+      t.userId,
+      t.kind,
+      t.value,
+    ),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // カレンダー
 // ---------------------------------------------------------------------------
