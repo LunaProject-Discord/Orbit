@@ -1,3 +1,7 @@
+import {
+  REMOTE_IMAGE_MODES,
+  type RemoteImageMode,
+} from "@orbit/core/remote-images";
 import { useSyncExternalStore } from "react";
 
 /**
@@ -66,8 +70,11 @@ export type Preferences = {
   bodyFontSize: number;
   /** メール本文の行間。 */
   bodyLineHeight: number;
-  /** 外部の画像。ask はメールごとに確認し、always は常に表示する。 */
-  remoteImages: "ask" | "always";
+  /**
+   * 外部の画像。auto は迷惑メールでは表示せず、追跡用と判定した画像を外して表示する。
+   * all はすべて表示し、confirm はメールごとに確認する (許可した差出人のメールは表示する)。
+   */
+  remoteImages: RemoteImageMode;
   /**
    * メールの見出し (件名、差出人、宛先、日時)。collapsed は 2 行にまとめ、
    * expanded は差出人や宛先のアドレスまで出す。見出しのボタンで切り替えた状態を覚える。
@@ -120,7 +127,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   bodyCustomFont: "",
   bodyFontSize: 14,
   bodyLineHeight: 1.6,
-  remoteImages: "ask",
+  remoteImages: "auto",
   messageHeader: "collapsed",
   quickReply: true,
   motion: "system",
@@ -153,7 +160,7 @@ const choices: {
   bodyFont: ["sans", "serif", "mono", "custom"],
   bodyFontSize: BODY_FONT_SIZES,
   bodyLineHeight: BODY_LINE_HEIGHTS,
-  remoteImages: ["ask", "always"],
+  remoteImages: REMOTE_IMAGE_MODES,
   messageHeader: ["collapsed", "expanded"],
   motion: ["system", "off"],
   messageSwipe: ["navigate", "actions", "off"],
@@ -172,7 +179,7 @@ export function parsePreferences(raw: string | null): Preferences {
   if (typeof saved !== "object" || saved === null) return DEFAULT_PREFERENCES;
   const result: Record<string, unknown> = { ...DEFAULT_PREFERENCES };
   for (const key of Object.keys(DEFAULT_PREFERENCES) as (keyof Preferences)[]) {
-    const value = (saved as Record<string, unknown>)[key];
+    const value = renamedValue(key, (saved as Record<string, unknown>)[key]);
     if (typeof value !== typeof DEFAULT_PREFERENCES[key]) continue;
     const allowed = choices[key] as readonly unknown[] | undefined;
     if (allowed && !allowed.includes(value)) continue;
@@ -181,6 +188,15 @@ export function parsePreferences(raw: string | null): Preferences {
       : value;
   }
   return result as Preferences;
+}
+
+/**
+ * 以前の値を、いまの値に読み替える。外部の画像の always (常に表示) は all にする
+ * (ask は以前の標準だったので、知らない値として標準の auto に戻る)。
+ */
+function renamedValue(key: keyof Preferences, value: unknown): unknown {
+  if (key === "remoteImages" && value === "always") return "all";
+  return value;
 }
 
 /** フォントの名前を入れる項目。読むときに cleanFontName を通す。 */

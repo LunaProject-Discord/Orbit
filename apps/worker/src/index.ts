@@ -17,8 +17,10 @@ import {
   createDb,
   drafts,
   HOLIDAY_BATCH,
+  loadImageFilterListUrls,
   outbox,
   refreshDueHolidayCalendars,
+  refreshDueImageFilterLists,
 } from "@orbit/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { AccountManager } from "./account-manager.js";
@@ -53,6 +55,8 @@ if (!databaseUrl) {
 const encryptionKey = loadEncryptionKey(process.env.CREDENTIALS_ENCRYPTION_KEY);
 
 const webPush = loadWebPushConfig(process.env);
+// メール本文の外部の画像の判定に使うフィルタリングリスト (docs/remote-images.md)。
+const imageFilterListUrls = loadImageFilterListUrls(process.env);
 const fcm = loadFcmConfig(process.env);
 
 // 通知のボタンを押したときの送り先 (API)。URL が分からなければ、ボタンを付けない。
@@ -238,12 +242,31 @@ const refreshHolidays = async () => {
 void refreshHolidays();
 const holidayTimer = setInterval(refreshHolidays, 60_000);
 
+// メール本文の外部の画像の判定に使うフィルタリングリスト (EasyPrivacy など) を 1 日 1 回取得して
+// DB に置く (取得できなければ前回の内容を残し、1 時間後にやり直す)。1 分ごとに時期を確かめる。
+// IMAGE_FILTER_LISTS を空にしたときも、外れたリストを DB から消すために呼ぶ。
+let refreshingImageFilters = false;
+const refreshImageFilters = async () => {
+  if (refreshingImageFilters || stopping) return;
+  refreshingImageFilters = true;
+  try {
+    await refreshDueImageFilterLists(db, { urls: imageFilterListUrls });
+  } catch (error) {
+    console.error("フィルタリングリストを確かめられませんでした。", error);
+  } finally {
+    refreshingImageFilters = false;
+  }
+};
+void refreshImageFilters();
+const imageFilterTimer = setInterval(refreshImageFilters, 60_000);
+
 async function shutdown() {
   stopping = true;
   clearInterval(sweepTimer);
   clearInterval(staleInviteTimer);
   clearInterval(subscriptionTimer);
   clearInterval(holidayTimer);
+  clearInterval(imageFilterTimer);
   await notificationDispatcher.stop();
   await reminderIndexer.stop();
   await calendarManager.stop();

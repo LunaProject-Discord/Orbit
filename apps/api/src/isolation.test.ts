@@ -36,6 +36,7 @@ import {
   drafts,
   eventAttendees,
   events,
+  imageAllowedSenders,
   mailboxes,
   messageMailboxes,
   messages,
@@ -233,6 +234,12 @@ async function seed(db: Database, userId: string, mark: string) {
       })
       .returning({ id: signatureRules.id }),
   ).id;
+  const imageSender = one(
+    await db
+      .insert(imageAllowedSenders)
+      .values({ userId, kind: "domain", value: `${mark}-images.example.com` })
+      .returning({ id: imageAllowedSenders.id }),
+  ).id;
   const endpoint = `https://fcm.googleapis.com/fcm/send/${mark}-endpoint`;
   await db
     .insert(pushSubscriptions)
@@ -253,6 +260,7 @@ async function seed(db: Database, userId: string, mark: string) {
     failure,
     unified,
     signature,
+    imageSender,
     endpoint,
   };
 }
@@ -271,6 +279,7 @@ async function snapshot(db: Database, userId: string) {
     unified_folders: sql`select * from unified_folders where user_id = ${userId}`,
     sidebar_layouts: sql`select * from sidebar_layouts where user_id = ${userId}`,
     signature_rules: sql`select * from signature_rules where user_id = ${userId}`,
+    image_allowed_senders: sql`select * from image_allowed_senders where user_id = ${userId}`,
     push_subscriptions: sql`select * from push_subscriptions where user_id = ${userId}`,
     devices: sql`select * from devices where user_id = ${userId}`,
     user_settings: sql`select * from user_settings where user_id = ${userId}`,
@@ -337,6 +346,7 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
     a.failure,
     a.unified,
     a.signature,
+    a.imageSender,
   ];
 
   beforeAll(async () => {
@@ -499,6 +509,8 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       expect(await unified.text()).toContain(own.message);
       const contacts = await request(token, "GET", "/contacts?q=sender");
       expect(await contacts.text()).toContain(`${own.mark}-sender`);
+      const images = await request(token, "GET", "/remote-images");
+      expect(await images.text()).toContain(own.imageSender);
     }
   });
 
@@ -627,6 +639,7 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       `/unified/${collect}/messages`,
       `/unified/${collect}/messages?sort=subject&order=desc`,
       "/signatures",
+      "/remote-images",
       "/contacts?limit=5000",
       "/contacts?q=sender",
       "/settings",
@@ -815,6 +828,8 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
         404,
       ],
       ["DELETE", `/signatures/${a.signature}`, undefined, 404],
+      // 画像を常に表示する差出人
+      ["DELETE", `/remote-images/senders/${a.imageSender}`, undefined, 404],
       // 通知の送り先、表示中のフォルダ
       ["DELETE", "/push/subscriptions", { endpoint: a.endpoint }, 204],
       ["POST", "/focus", { accountId: a.account, mailboxId: a.inbox }, 204],
@@ -1851,6 +1866,11 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
         "PUT",
         "/signatures/contact",
         { address: "alice-private-contact@example.com", signatureHtml: "x" },
+      ],
+      [
+        "POST",
+        "/remote-images/senders",
+        { kind: "domain", value: "alice-private-images.example.com" },
       ],
       [
         "POST",

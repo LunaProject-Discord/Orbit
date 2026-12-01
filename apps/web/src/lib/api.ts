@@ -16,6 +16,12 @@ import type {
   InviteApplyResult,
   MessageInviteImipFields,
 } from "@orbit/core/event-invite";
+import type {
+  ImageCheck,
+  ImageSender,
+  ImageSenderKind,
+  RemoteImageSettings,
+} from "@orbit/core/remote-images";
 import type { AccountIconName } from "@/lib/account-icons";
 import {
   AUTH_STATE_HEADER,
@@ -491,6 +497,11 @@ export type MessageDetail = {
   answered: boolean;
   draft: boolean;
   attachments: Attachment[];
+  /**
+   * 本文の画像の URL をフィルタリングリストと照合した結果 (bodyHtml があるとき)。
+   * 端末に保存してあった古い内容や、古いサーバーには無い。
+   */
+  imageCheck?: ImageCheck | null;
 };
 
 /** アプリ内で付けられる役割。"none" は、役割なし (ふつうのフォルダ) として扱う。 */
@@ -1978,6 +1989,32 @@ export async function saveSenderIconSettings(settings: {
 
 export async function saveSwipeSettings(swipe: SwipeSettings): Promise<void> {
   await apiFetch("/v1/settings/swipe", { method: "PUT", body: swipe });
+}
+
+/** 画像を常に表示する差出人と、追跡の判定に使うリストの状態を取得する。 */
+export async function getRemoteImageSettings(
+  signal?: AbortSignal,
+): Promise<RemoteImageSettings> {
+  return apiJson<RemoteImageSettings>("/v1/remote-images", { signal });
+}
+
+/** 画像を常に表示する差出人を足す。 */
+export async function createImageSender(
+  kind: ImageSenderKind,
+  value: string,
+): Promise<ImageSender> {
+  const { sender } = await apiJson<{ sender: ImageSender }>(
+    "/v1/remote-images/senders",
+    { method: "POST", body: { kind, value } },
+  );
+  return sender;
+}
+
+/** 画像を常に表示する差出人を外す。 */
+export async function deleteImageSender(id: string): Promise<void> {
+  await apiFetch(`/v1/remote-images/senders/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 export async function listUnified(signal?: AbortSignal): Promise<UnifiedState> {

@@ -34,6 +34,7 @@ export * from "./outbox.js";
 export * from "./pop3.js";
 export * from "./recurrence.js";
 export * from "./reminders.js";
+export * from "./remote-images.js";
 export * from "./search-fold.js";
 export * from "./sender-auth.js";
 export * from "./sso-oauth.js";
