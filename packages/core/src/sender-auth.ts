@@ -85,6 +85,41 @@ export function authExplanationMissing(
   );
 }
 
+/**
+ * 判定結果が無いメールのうち、取り直しを頼む候補 (理由をまだ記録していない、または
+ * 信頼しない判定サーバーの結果だけがあった)。信頼する判定サーバーを後から足したときに
+ * 取り直せるようにする。実際に取り直すかは、アカウントごとに authRecheckNeeded で決める。
+ */
+export function authRecheckCandidate(
+  check: SenderCheck | null | undefined,
+  auth: AuthResults | null | undefined,
+): boolean {
+  return (
+    authExplanationMissing(check, auth) ||
+    (isCurrentSenderCheck(check) &&
+      !auth &&
+      typeof check.ignoredAuthservId === "string")
+  );
+}
+
+/**
+ * 判定結果が無いメールを取り直すか。理由をまだ記録していないか、信頼しなかった判定サーバーを
+ * いまは信頼するようになったとき (信頼する名前を後から足したとき)。
+ */
+export function authRecheckNeeded(
+  check: SenderCheck | null | undefined,
+  auth: AuthResults | null | undefined,
+  trust: AuthTrust | null | undefined,
+): boolean {
+  if (authExplanationMissing(check, auth)) return true;
+  return (
+    isCurrentSenderCheck(check) &&
+    !auth &&
+    typeof check.ignoredAuthservId === "string" &&
+    isTrustedAuthservId(trust, check.ignoredAuthservId)
+  );
+}
+
 /** 保存済みの確認結果が、いまの決まりで作ったものか。 */
 export function isCurrentSenderCheck(
   check: SenderCheck | null | undefined,
@@ -579,7 +614,7 @@ type TrustRule =
   | { kind: "microsoft" }
   | { kind: "icloud" }
   /** 一般のサーバー: 受信ホストと組織のドメイン (登録ドメイン) が同じ名前。 */
-  | { kind: "domain"; domain: string }
+  | { kind: "domain"; domains: readonly string[] }
   | { kind: "none" };
 
 /** 受信ホストの組織のドメインから、大手のサービスかを見分ける (一般の設定で足したアカウント)。 */
@@ -592,6 +627,15 @@ const HOST_PROVIDERS: Record<string, "gmail" | "microsoft" | "icloud"> = {
   "live.com": "microsoft",
   "me.com": "icloud",
   "icloud.com": "icloud",
+};
+
+/**
+ * 受信ホストの組織のドメインと、判定サーバーの名前の組織のドメインが違うサービス。
+ * ドコモメールは受信が *.spmode.ne.jp、判定サーバーの名前が docomo.ne.jp
+ * (2026-12-01 あおいさんの実際のメールで確認)。
+ */
+const HOST_AUTHSERV_DOMAINS: Record<string, readonly string[]> = {
+  "spmode.ne.jp": ["docomo.ne.jp"],
 };
 
 function hostDomain(host: string | null): string | null {
@@ -610,7 +654,11 @@ function trustRule(trust: AuthTrust | null | undefined): TrustRule {
   const domain = hostDomain(trust.host);
   if (!domain) return { kind: "none" };
   const known = HOST_PROVIDERS[domain];
-  return known ? { kind: known } : { kind: "domain", domain };
+  if (known) return { kind: known };
+  return {
+    kind: "domain",
+    domains: [domain, ...(HOST_AUTHSERV_DOMAINS[domain] ?? [])],
+  };
 }
 
 /**
@@ -619,11 +667,13 @@ function trustRule(trust: AuthTrust | null | undefined): TrustRule {
  * - Microsoft (Graph、Outlook.com / Exchange Online の IMAP・POP3): 名前を省いた形 (空) か、
  *   .outlook.com で終わる名前。Exchange Online は名前を省いて付ける (公開資料のヘッダーの例)。
  *   .outlook.com は推測 (保護のサーバー *.protection.outlook.com が付けることがある)。
+ *   mx.microsoft.com は Outlook.com が付ける名前 (2026-12-01 あおいさんの実際のメールで確認)。
  * - iCloud: .icloud.com で終わる名前。iCloud は dmarc.icloud.com / dkim-verifier.icloud.com /
  *   spf.icloud.com / bimi.icloud.com のように方式ごとに分けて付ける (レビューの記憶と、
  *   公開されているヘッダーの例による。推測を含む)。
  * - 一般の IMAP / POP3: 受信ホストと組織のドメイン (登録ドメイン) が同じ名前だけ。
  *   例: imap.example.net なら mx.example.net を信頼し、mx.small.example は信頼しない。
+ *   受信ホストと判定サーバーのドメインが違うサービスは HOST_AUTHSERV_DOMAINS で足す。
  */
 export function isTrustedAuthservId(
   trust: AuthTrust | null | undefined,
@@ -635,12 +685,16 @@ export function isTrustedAuthservId(
     case "gmail":
       return id === "mx.google.com";
     case "microsoft":
-      return id === "" || id.endsWith(".outlook.com");
+      return (
+        id === "" || id === "mx.microsoft.com" || id.endsWith(".outlook.com")
+      );
     case "icloud":
       return id.endsWith(".icloud.com");
     case "domain": {
       const domain = domainOf(id);
-      return domain !== null && organizationalDomain(domain) === rule.domain;
+      return (
+        domain !== null && rule.domains.includes(organizationalDomain(domain))
+      );
     }
     default:
       return false;

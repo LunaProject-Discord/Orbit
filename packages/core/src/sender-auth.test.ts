@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   type AuthTrust,
   authExplanationMissing,
+  authRecheckCandidate,
+  authRecheckNeeded,
   checkSender,
   displayNameMismatch,
   ignoredAuthservId,
@@ -231,7 +233,22 @@ describe("信頼する判定サーバー", () => {
     expect(isTrustedAuthservId(microsoft, "x.eurprd01.prod.outlook.com")).toBe(
       true,
     );
+    expect(isTrustedAuthservId(microsoft, "mx.microsoft.com")).toBe(true);
+    expect(
+      isTrustedAuthservId(microsoft, "mx.microsoft.com.evil.example"),
+    ).toBe(false);
     expect(isTrustedAuthservId(microsoft, "mx.google.com")).toBe(false);
+    // ドコモメールは受信が *.spmode.ne.jp、判定サーバーが docomo.ne.jp。
+    const docomo: AuthTrust = {
+      provider: "generic",
+      host: "imap2.spmode.ne.jp",
+    };
+    expect(isTrustedAuthservId(docomo, "docomo.ne.jp")).toBe(true);
+    expect(isTrustedAuthservId(docomo, "mx.spmode.ne.jp")).toBe(true);
+    expect(isTrustedAuthservId(docomo, "docomo.ne.jp.evil.example")).toBe(
+      false,
+    );
+    expect(isTrustedAuthservId(generic, "docomo.ne.jp")).toBe(false);
     expect(isTrustedAuthservId(icloud, "dmarc.icloud.com")).toBe(true);
     expect(isTrustedAuthservId(icloud, "icloud.com.evil.example")).toBe(false);
     expect(isTrustedAuthservId(generic, "mx.example.net")).toBe(true);
@@ -289,6 +306,31 @@ describe("信頼する判定サーバー", () => {
     expect(ignoredAuthservId([], gmail)).toBeNull();
     // 名前の無いヘッダー (Microsoft 以外では信頼しない) は空文字。
     expect(ignoredAuthservId([pass], gmail)).toBe("");
+  });
+
+  it("Outlook.com の判定 (名前の後ろに版の数字) を読み、信頼する", () => {
+    const values = [
+      "mx.microsoft.com 1; spf=pass smtp.mailfrom=example.com; dkim=pass header.d=example.com; dmarc=pass action=none header.from=example.com",
+    ];
+    const results = selectAuthResults(values, microsoft);
+    expect(results?.authservId).toBe("mx.microsoft.com");
+    expect(checkSender(from, results).verified).toBe(true);
+  });
+
+  it("信頼しなかった判定サーバーを、いまは信頼するなら取り直す", () => {
+    const base = { verified: false, warnings: [], claimed: null, version: 2 };
+    const ignored = { ...base, ignoredAuthservId: "mx.microsoft.com" };
+    expect(authRecheckCandidate(ignored, null)).toBe(true);
+    expect(authRecheckNeeded(ignored, null, microsoft)).toBe(true);
+    expect(authRecheckNeeded(ignored, null, gmail)).toBe(false);
+    expect(
+      authRecheckNeeded({ ...base, ignoredAuthservId: null }, null, microsoft),
+    ).toBe(false);
+    expect(
+      authRecheckCandidate({ ...base, ignoredAuthservId: null }, null),
+    ).toBe(false);
+    // 理由が未記録なら、アカウントにかかわらず取り直す。
+    expect(authRecheckNeeded(base, null, gmail)).toBe(true);
   });
 
   it("判定結果が無く、理由を記録する前に判定したメールを見分ける", () => {
