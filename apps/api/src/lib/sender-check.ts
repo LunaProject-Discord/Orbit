@@ -34,12 +34,12 @@ export function senderCheckStale(senderCheck: AnyPgColumn): SQL {
 }
 
 /**
- * 判定結果が無いメールのうち、理由 (ignoredAuthservId) を記録する前に判定したもの
- * (@orbit/core の authExplanationMissing)。見られたときに一度だけ取り直しを頼む。
+ * 判定結果が無いメールのうち、取り直しの候補 (@orbit/core の authRecheckCandidate)。
+ * 見られたときに同期ワーカーへ頼み、取り直すかはワーカーがアカウントごとに決める。
  */
-export function authExplanationMissing(
+export function authRecheckCandidate(
   authResults: AnyPgColumn,
   senderCheck: AnyPgColumn,
 ): SQL {
-  return sql`(${authResults} is null and ${senderCheck}->>'version' = ${String(SENDER_CHECK_VERSION)} and not (${senderCheck} ? 'ignoredAuthservId'))`;
+  return sql`(${authResults} is null and ${senderCheck}->>'version' = ${String(SENDER_CHECK_VERSION)} and (not (${senderCheck} ? 'ignoredAuthservId') or jsonb_typeof(${senderCheck}->'ignoredAuthservId') = 'string'))`;
 }

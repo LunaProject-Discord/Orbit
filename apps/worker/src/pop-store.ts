@@ -1,4 +1,6 @@
 import {
+  authRecheckNeeded,
+  isCurrentSenderCheck,
   MAX_PREVIEW,
   NEW_MAIL_MAX_AGE_MS,
   type NewMailCandidate,
@@ -19,7 +21,7 @@ import type { SpecialUse } from "./mailbox-list.js";
 import { renameMailboxPaths } from "./mailbox-operations.js";
 import { removePlacements, type SyncAccount } from "./mailbox-store.js";
 import {
-  authExplanationMissing,
+  authRecheckCandidate,
   authTrustOf,
   headerBackfillPending,
   parseListHeaders,
@@ -499,11 +501,13 @@ export async function fillPopSenderChecks(
   messageIds: string[],
 ): Promise<void> {
   if (messageIds.length === 0) return;
-  const pending = await db
+  const candidates = await db
     .select({
       id: messages.id,
       from: messages.from,
       raw: messageSources.raw,
+      senderCheck: messages.senderCheck,
+      authResults: messages.authResults,
     })
     .from(messages)
     .leftJoin(messageSources, eq(messageSources.messageId, messages.id))
@@ -511,9 +515,16 @@ export async function fillPopSenderChecks(
       and(
         eq(messages.accountId, account.id),
         inArray(messages.id, messageIds),
-        or(senderCheckPending, authExplanationMissing),
+        or(senderCheckPending, authRecheckCandidate),
       ),
     );
+  const trust = authTrustOf(account);
+  // 判定結果が無いメールは、理由が未記録か、信頼しなかった判定サーバーをいまは信頼するときだけ取り直す。
+  const pending = candidates.filter(
+    (row) =>
+      !isCurrentSenderCheck(row.senderCheck) ||
+      authRecheckNeeded(row.senderCheck, row.authResults, trust),
+  );
   if (pending.length === 0) return;
   await db.transaction(async (tx) => {
     for (const row of pending) {

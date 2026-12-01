@@ -1,5 +1,6 @@
 import {
-  authExplanationMissing,
+  type AuthTrust,
+  authRecheckNeeded,
   type BodyFetchPriority,
   isCurrentSenderCheck,
 } from "@orbit/core";
@@ -55,6 +56,7 @@ export async function loadBodyTarget(
   db: Database,
   accountId: string,
   messageId: string,
+  trust: AuthTrust | null = null,
 ): Promise<BodyTarget | null> {
   const [row] = await db
     .select({
@@ -73,10 +75,10 @@ export async function loadBodyTarget(
   const { bodyFetchedAt, senderCheck, authResults, ...target } = row;
   const bodyPending = bodyFetchedAt === null;
   // 古い決まり (信頼する判定サーバーとの照合の前) で作った結果も取り直す。
-  // 判定結果が無い理由を記録する前に判定したメールも、一度だけ取り直す。
+  // 判定結果が無いメールは、理由が未記録か、信頼しなかった判定サーバーをいまは信頼するときに取り直す。
   const senderCheckPending =
     !isCurrentSenderCheck(senderCheck) ||
-    authExplanationMissing(senderCheck, authResults);
+    authRecheckNeeded(senderCheck, authResults, trust);
   if (!bodyPending && !senderCheckPending) return null;
   return {
     ...target,
@@ -117,13 +119,23 @@ export class BodyRequests {
 
   private async fetch(messageId: string) {
     try {
-      const target = await loadBodyTarget(this.db, this.account.id, messageId);
+      const target = await loadBodyTarget(
+        this.db,
+        this.account.id,
+        messageId,
+        authTrustOf(this.account),
+      );
       if (!target) return;
       let changed = false;
       if (target.bodyPending && (await this.fetchBody(target))) {
         changed = true;
         // 本文の取得で認証結果も受け取る取得元 (Graph) もあるので、確かめ直す。
-        const after = await loadBodyTarget(this.db, this.account.id, messageId);
+        const after = await loadBodyTarget(
+          this.db,
+          this.account.id,
+          messageId,
+          authTrustOf(this.account),
+        );
         target.senderCheckPending = after?.senderCheckPending ?? false;
       }
       if (target.senderCheckPending && (await this.fetchHeaders(target))) {

@@ -94,11 +94,12 @@ export const senderCheckPending = or(
 );
 
 /**
- * 判定結果が無いメールのうち、理由 (ignoredAuthservId) を記録する前に判定したもの
- * (@orbit/core の authExplanationMissing)。開いたときや一覧に見えたときだけ取り直す
+ * 判定結果が無いメールのうち、取り直しの候補 (@orbit/core の authRecheckCandidate)。
+ * 理由 (ignoredAuthservId) を記録する前に判定したものと、信頼しない判定サーバーの結果だけが
+ * あったもの。開いたときや一覧に見えたときだけ、authRecheckNeeded で確かめて取り直す
  * (裏の補完の対象にすると、索引を使えず全件を探すことになるため)。
  */
-export const authExplanationMissing = sql`(${messages.authResults} is null and ${messages.senderCheck}->>'version' = ${sql.raw(`'${SENDER_CHECK_VERSION}'`)} and not (${messages.senderCheck} ? 'ignoredAuthservId'))`;
+export const authRecheckCandidate = sql`(${messages.authResults} is null and ${messages.senderCheck}->>'version' = ${sql.raw(`'${SENDER_CHECK_VERSION}'`)} and (not (${messages.senderCheck} ? 'ignoredAuthservId') or jsonb_typeof(${messages.senderCheck}->'ignoredAuthservId') = 'string'))`;
 
 /**
  * 裏でヘッダーを取り直すメール。ヘッダーの補完がまだのものと、送信元の確認結果が無い・古いもの。
