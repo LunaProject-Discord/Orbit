@@ -1170,8 +1170,15 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
   /** そのカレンダーだけを表示し、ほかのカレンダーを隠す。 */
-  const showOnlyCalendar = (calendar: Calendar) => {
-    const keep = new Set(mergedMembers(calendar).map((member) => member.id));
+  const showOnlyCalendar = (calendar: Calendar) =>
+    showOnlyCalendars([calendar]);
+  /** 渡したカレンダー (アカウントのカレンダーなど) だけを表示し、ほかのカレンダーを隠す。 */
+  const showOnlyCalendars = (targets: readonly Calendar[]) => {
+    const keep = new Set(
+      targets.flatMap((target) =>
+        mergedMembers(target).map((member) => member.id),
+      ),
+    );
     try {
       for (const other of calendars ?? []) {
         const visible = keep.has(other.id);
@@ -1685,6 +1692,7 @@ export function CalendarApp({ user }: { user: User }) {
       onCreateEvent={() => openCreate(date, nextHour(now))}
       onToggleCalendar={toggleCalendar}
       onShowOnly={showOnlyCalendar}
+      onShowOnlyGroup={showOnlyCalendars}
       onSetVisible={setCalendarsVisible}
       onAddCalendar={() => {
         setSidebarOpen(false);
