@@ -147,4 +147,73 @@ describe("applyGraphMailboxOperation", () => {
       applyGraphMailboxOperation(graph(throttled).client, create),
     ).rejects.toBe(throttled);
   });
+
+  describe("ごみ箱の中のフォルダの削除を断られたとき", () => {
+    const refused = new GraphError(
+      403,
+      "ErrorCannotDeleteObject",
+      "Object cannot be deleted.",
+    );
+    const target = `/me/mailFolders/${encodeURIComponent(remove.payload.path)}`;
+
+    /** parents は「フォルダ → 親」。DELETE は必ず断り、permanentDelete の結果は指定する。 */
+    function mailbox(parents: Record<string, string>, purge?: GraphError) {
+      const calls: string[] = [];
+      const client = {
+        request: async (method: string, path: string) => {
+          calls.push(`${method} ${path}`);
+          if (method === "DELETE") throw refused;
+          if (purge) throw purge;
+        },
+        get: async (path: string) => {
+          const id = decodeURIComponent(
+            path.slice("/me/mailFolders/".length).split("?")[0] ?? "",
+          );
+          if (id === "deleteditems")
+            return { id: "trash", parentFolderId: "root" };
+          const parent = parents[id];
+          if (!parent) throw new GraphError(404, "ErrorItemNotFound", "");
+          return { id, parentFolderId: parent };
+        },
+      } as unknown as GraphClient;
+      return { client, calls };
+    }
+
+    it("ごみ箱の中 (孫も含む) なら、完全に削除する呼び出しでやり直す", async () => {
+      for (const parents of [
+        { [remove.payload.path]: "trash" },
+        { [remove.payload.path]: "old", old: "trash", trash: "root" },
+      ]) {
+        const { client, calls } = mailbox(parents);
+        expect(await applyGraphMailboxOperation(client, remove)).toEqual({
+          ok: true,
+        });
+        expect(calls).toEqual([
+          `DELETE ${target}`,
+          `POST ${target}/permanentDelete`,
+        ]);
+      }
+    });
+
+    it("ごみ箱の外のフォルダは完全に削除せず、失敗として返す", async () => {
+      const { client, calls } = mailbox({
+        [remove.payload.path]: "inbox",
+        inbox: "root",
+      });
+      expect(await applyGraphMailboxOperation(client, remove)).toEqual({
+        ok: false,
+        reason: "Object cannot be deleted.",
+      });
+      expect(calls).toEqual([`DELETE ${target}`]);
+    });
+
+    it("完全に削除する呼び出しも断られたら、その理由を返す", async () => {
+      const held = new GraphError(403, "ErrorAccessDenied", "held");
+      const { client } = mailbox({ [remove.payload.path]: "trash" }, held);
+      expect(await applyGraphMailboxOperation(client, remove)).toEqual({
+        ok: false,
+        reason: "held",
+      });
+    });
+  });
 });
