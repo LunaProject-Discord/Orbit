@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { forgetAdminSession } from "@/lib/admin-api";
 import { forgetSession } from "@/lib/api";
 import { releasePush } from "@/lib/notifications";
+import { useOrbitPageTitle } from "@/lib/page-title";
 import {
   apiUrl,
   checkServer,
@@ -25,6 +26,7 @@ import {
  * Web では配信元のサーバーに決まっているため、この画面は使わない。
  */
 export default function ServerPage() {
+  useOrbitPageTitle("接続先サーバー");
   const auth = useAuth();
   const router = useRouter();
   const inputId = useId();

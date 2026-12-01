@@ -36,9 +36,26 @@ Orbit (by Luna Project) のブランド素材です。Web (apps/web) のアイ�
 ```sh
 node assets/brand/build.mjs        # SVG と apps/web/src/components/brand/brand-data.ts を作る (依存なし)
 node assets/brand/export-png.mjs   # PNG を書き出す (Playwright の Chromium が必要)
-# favicon.ico (16 / 32 / 48px) は ImageMagick でまとめる
-convert assets/brand/png/favicon-16.png assets/brand/png/favicon-32.png assets/brand/png/favicon-48.png apps/web/src/app/favicon.ico
-cp assets/brand/svg/orbit-mail-icon-small.svg apps/web/src/app/icon.svg
+# favicon.ico (16 / 32 / 48px) は ImageMagick でまとめる (ブラウザーが既定で取りに来る /favicon.ico)
+convert assets/brand/png/favicon-16.png assets/brand/png/favicon-32.png assets/brand/png/favicon-48.png apps/web/public/favicon.ico
+# 画面ごとのファビコン (SVG)
+cp assets/brand/svg/orbit-mail-icon-small.svg apps/web/public/icons/favicon-mail.svg
+cp assets/brand/svg/orbit-calendar-icon-small.svg apps/web/public/icons/favicon-calendar.svg
+cp assets/brand/svg/orbit-icon-small.svg apps/web/public/icons/favicon-orbit.svg
+```
+
+### 画面ごとのファビコン
+
+Web のタブのファビコンは、開いている画面のアプリに合わせて切り替える (メール = Mail、カレンダー = Calendar、
+ログインや管理画面 = 製品名の付かない Orbit)。切り替えは `apps/web/src/lib/page-title.ts`。
+
+- `apps/web/public/icons/favicon-{mail,calendar,orbit}.svg` : `svg/*-icon-small.svg` の写し (32px 以下用の太い線の版)
+- `apps/web/public/icons/favicon-{mail,calendar,orbit}.png` : SVG のファビコンを使えないブラウザー用 (48px、`*-icon.svg` から書き出す)
+
+PNG だけを書き出し直すときは、出力先の絞り込みを渡す:
+
+```sh
+node assets/brand/export-png.mjs favicon-
 ```
 
 画面に直接描くロゴは `apps/web/src/components/brand/orbit-logo.tsx` (`OrbitMark` / `OrbitLogo` / 2 段組みの `OrbitStackedLogo`)。記号の数値を変えたら、この部品の数値もそろえる。

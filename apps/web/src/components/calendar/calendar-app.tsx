@@ -179,6 +179,7 @@ import {
   peekSidebar,
   useOnline,
 } from "@/lib/offline";
+import { usePageTitle } from "@/lib/page-title";
 import { usePreferences } from "@/lib/preferences";
 import { completeQuery } from "@/lib/search-input";
 import { openSettings } from "@/lib/settings-route";
@@ -1703,6 +1704,28 @@ export function CalendarApp({ user }: { user: User }) {
     />
   );
 
+  // ヘッダーに出す期間の見出し。広い画面は「2026年12月」「2026年第49週 (11月〜12月)」など、
+  // 狭い画面は「12月」など。
+  const weekTitle = weekTitleParts(date);
+  const periodTitle = medium
+    ? shownView === "week"
+      ? `${weekTitle.week} (${weekTitle.months})`
+      : shownView === "agenda" && agendaMonth
+        ? viewTitle("month", agendaMonth, today, dateStyle)
+        : viewTitle(shownView, date, today, dateStyle)
+    : shownView === "year"
+      ? viewTitle("year", date)
+      : shortMonthTitle(
+          shownView === "agenda" && agendaMonth
+            ? agendaMonth
+            : shownView === "month"
+              ? date
+              : range.from,
+          today,
+        );
+  // タブの題名も、ヘッダーの期間の見出しにする (予定のダイアログや検索の間も変えない)。
+  usePageTitle(periodTitle);
+
   return (
     // はみ出しは overflow-clip で切る。overflow-hidden だと、拡大して中身が幅に収まらないとき
     // フォーカスなどで横にずれ、サイドバー (ロゴ) の左側が見切れる。
@@ -1809,19 +1832,13 @@ export function CalendarApp({ user }: { user: User }) {
             </ToolbarButton>
             {!results && shownView === "week" ? (
               // 週は「2026年第49週 (11月〜12月)」。収まらなければ 2 行にする。
-              <WeekTitle className="ml-1" {...weekTitleParts(date)} />
+              <WeekTitle className="ml-1" {...weekTitle} />
             ) : (
               <h1 className="ml-1 min-w-0 shrink font-semibold text-lg">
                 {/* 予定一覧は、スクロールして見ている月が変わると、文字を上下にずらして入れ替える。 */}
                 <RollingText
                   key={results ? "search" : shownView}
-                  text={
-                    results
-                      ? "検索結果"
-                      : shownView === "agenda" && agendaMonth
-                        ? viewTitle("month", agendaMonth, today, dateStyle)
-                        : viewTitle(shownView, date, today, dateStyle)
-                  }
+                  text={results ? "検索結果" : periodTitle}
                   order={agendaMonth?.toString() ?? ""}
                   roll={!results && shownView === "agenda"}
                 />
@@ -1911,18 +1928,7 @@ export function CalendarApp({ user }: { user: User }) {
             <h1 className="min-w-0 shrink font-semibold text-lg">
               <RollingText
                 key={shownView}
-                text={
-                  shownView === "year"
-                    ? viewTitle("year", date)
-                    : shortMonthTitle(
-                        shownView === "agenda" && agendaMonth
-                          ? agendaMonth
-                          : shownView === "month"
-                            ? date
-                            : range.from,
-                        today,
-                      )
-                }
+                text={periodTitle}
                 order={agendaMonth?.toString() ?? ""}
                 roll={shownView === "agenda"}
               />

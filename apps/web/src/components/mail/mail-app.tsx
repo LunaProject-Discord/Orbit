@@ -235,6 +235,7 @@ import {
   useQueuedSends,
   warmConversation,
 } from "@/lib/offline";
+import { usePageTitle } from "@/lib/page-title";
 import { adjustUnreadCounts, insertPendingMoves } from "@/lib/pending-moves";
 import { markRowsRead, PendingOverlay } from "@/lib/pending-overlay";
 import { createPendingShare } from "@/lib/pending-share";
@@ -3352,6 +3353,15 @@ const MailView = memo(function MailView({
             message.threadMessageIds.includes(selectedMessageId),
         ))) ||
     null;
+  // タブの題名 (「受信トレイ - Orbit Mail」)。メールを開いている間は、その行の件名にする。
+  // カレンダーの上の設定 (host) では、カレンダーの題名を変えない。
+  usePageTitle(
+    host
+      ? null
+      : selectedMessage
+        ? selectedMessage.subject || "(件名なし)"
+        : heading,
+  );
   /** メールではないものの一覧 (下書き、送信待ち) を表示している。選択は同じ仕組みで行う。 */
   const itemList = draftsSelected
     ? "drafts"

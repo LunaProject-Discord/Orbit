@@ -19,7 +19,6 @@ import {
   showSystemMenu,
 } from "@/lib/desktop/app";
 import { titleBarHeight } from "@/lib/desktop/title-bar-height";
-import { useTitleBarTitle, windowTitle } from "@/lib/desktop/title-bar-menu";
 import {
   type CaptionArea,
   isTopRow,
@@ -28,6 +27,7 @@ import {
   rowInsets,
   TITLE_BAR_ROW_ATTRIBUTE,
 } from "@/lib/desktop/title-bar-rows";
+import { usePageTitleState, windowTitleOf } from "@/lib/page-title";
 
 /**
  * Windows のキャプションボタンの字形 (Segoe Fluent Icons / Segoe MDL2 Assets)。
@@ -348,7 +348,10 @@ export function DesktopTitleBar() {
   /** 上端に上部の行があるか (細いタイトルバーを出さないか)。 */
   const [integrated, setIntegrated] = useState(false);
   const linuxMenuRef = useRef<HTMLDivElement>(null);
-  const title = windowTitle(useTitleBarTitle());
+  // 開いている画面の名前 (「受信トレイ - Orbit Mail」など)。未読数はタスクバーのバッジで出すので付けない。
+  const page = usePageTitleState();
+  const title = windowTitleOf(page);
+  const brand = page.brand ?? "orbit";
 
   useEffect(() => {
     if (!isDesktopApp()) return;
@@ -426,7 +429,7 @@ export function DesktopTitleBar() {
               mac ? "absolute inset-x-0 justify-center" : "ml-3",
             )}
           >
-            <OrbitMark className="size-4 shrink-0" />
+            <OrbitMark product={brand} className="size-4 shrink-0" />
             <span className="truncate text-xs">{title}</span>
           </span>
         </div>

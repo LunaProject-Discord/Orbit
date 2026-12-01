@@ -158,6 +158,7 @@ import {
   useNotificationActions,
 } from "@/lib/notification-actions";
 import type { NotificationStatus } from "@/lib/notifications";
+import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import {
   BODY_FONT_SIZES,
   BODY_LINE_HEIGHTS,
@@ -438,6 +439,8 @@ type Props = {
  */
 export function SettingsView(props: Props) {
   const { page, onPageChange, accounts, onClose } = props;
+  // 開いている間は、タブの題名を「設定 - Orbit Mail」にする (ページごとには変えない)。
+  usePageTitle("設定", PAGE_TITLE_PRIORITY.dialog);
   const calendarSettings = useCalendarNotificationSettings();
   useEffect(() => {
     void refreshCalendarNotificationSettings();

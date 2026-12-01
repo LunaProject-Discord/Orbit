@@ -22,6 +22,7 @@ import {
   startSsoLogin,
 } from "@/lib/api";
 import { usesAppOAuth } from "@/lib/native/oauth";
+import { useOrbitPageTitle } from "@/lib/page-title";
 import { PasskeyCancelled, passkeySupported } from "@/lib/passkey";
 import { apiUrl, isBundledApp } from "@/lib/server-url";
 
@@ -151,6 +152,7 @@ function noticeOf(search: string): { text: string; error: boolean } | null {
 }
 
 export default function LoginPage() {
+  useOrbitPageTitle("ログイン");
   const { signIn, verifyTwoFactor, signInWithPasskey } = useAuth();
   const emailId = useId();
   const passwordId = useId();

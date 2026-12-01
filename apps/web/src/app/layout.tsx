@@ -19,14 +19,16 @@ import { ScrollbarHover } from "@/components/scrollbar-hover";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { FAVICON_SCRIPT } from "@/lib/favicon";
 import { DESKTOP_SCROLLBARS_SCRIPT } from "@/lib/scrollbar-hover";
 import { THEME_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "Orbit",
+  // タブの題名は画面ごとに変える (lib/page-title.ts)。読み込み直後の「Orbit」は下の head に書く。
   applicationName: "Orbit",
   description: "複数の端末でリアルタイムに同期するメールアプリ",
-  // アイコンは app/ の favicon.ico、icon.svg、apple-icon.png を Next.js が自動で入れる。
+  // タブのアイコン (ファビコン) は画面ごとに切り替えるので、下の head の FAVICON_SCRIPT で入れる。
+  // apple-icon.png だけは app/ に置いて Next.js に入れさせる。
   manifest: "/manifest.webmanifest",
   appleWebApp: { title: "Orbit", statusBarStyle: "default" },
 };
@@ -47,6 +49,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head>
+        <title>Orbit</title>
+        {/*
+          タブのアイコン。FAVICON_SCRIPT が URL のパスに合わせた link を入れ、React が動き出したら
+          lib/page-title.ts が開いている画面に合わせて書き換える (link を React で描かない理由は lib/favicon.ts)。
+        */}
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: 自前の固定の文字列だけを入れる。
+          dangerouslySetInnerHTML={{ __html: FAVICON_SCRIPT }}
+        />
         {/* テーマの色は、描画前に決める (後から変えると一瞬ライトで描かれてしまう)。 */}
         <script
           // biome-ignore lint/security/noDangerouslySetInnerHtml: 自前の固定の文字列だけを入れる。

@@ -38,6 +38,7 @@ import {
   isNotificationAction,
   NOTIFICATION_ACTIONS,
 } from "@/lib/notification-actions";
+import { setPageUnread } from "@/lib/page-title";
 import { apiUrl, serviceWorkerScriptUrl } from "@/lib/server-url";
 import { deviceId } from "@/lib/sync-status";
 
@@ -63,7 +64,6 @@ export type NotificationStatus =
 const SETTING_KEY = "mail.notifications";
 /** メッセージの ID (UUID) の形。通知や URL から受け取った値を確かめる。 */
 export const MESSAGE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const APP_NAME = "Orbit";
 
 /** 受信トレイの未読数の合計 (全アカウント分)。 */
 export function inboxUnreadCount(
@@ -74,12 +74,6 @@ export function inboxUnreadCount(
       mailbox.specialUse === "inbox" ? sum + mailbox.unreadCount : sum,
     0,
   );
-}
-
-/** タブに出す題名。未読があれば先頭に数を付ける。 */
-export function unreadTitle(count: number): string {
-  if (count <= 0) return APP_NAME;
-  return `(${count > 999 ? "999+" : count}) ${APP_NAME}`;
 }
 
 /** VAPID の公開鍵 (base64url) を、購読に渡す形にする。 */
@@ -777,9 +771,12 @@ export async function showCalendarNotification(
   }
 }
 
-/** タブの題名とアプリのアイコンに、受信トレイの未読数を出す。 */
+/**
+ * タブの題名とアプリのアイコンに、受信トレイの未読数を出す。
+ * 題名の組み立ては lib/page-title.ts (メールの画面のときだけ先頭に数を付ける)。
+ */
 export function showUnreadCount(count: number) {
-  document.title = unreadTitle(count);
+  setPageUnread(count);
   if (isDesktopApp()) {
     setDesktopUnreadCount(count);
     return;

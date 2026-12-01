@@ -14,6 +14,7 @@ import {
   lookupInvitation,
   NetworkError,
 } from "@/lib/api";
+import { useOrbitPageTitle } from "@/lib/page-title";
 
 function messageOf(error: unknown): string {
   if (error instanceof NetworkError) {
@@ -52,6 +53,7 @@ type Lookup =
 
 /** 招待リンクから開く、利用者を登録する画面。 */
 export default function InvitePage() {
+  useOrbitPageTitle("アカウントの登録");
   const auth = useAuth();
   const router = useRouter();
   const nameId = useId();
