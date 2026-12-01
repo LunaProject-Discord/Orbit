@@ -752,6 +752,21 @@ html[data-transition="sidebar"]::view-transition-new(app-main) {
   overflow: clip;
 }
 /*
+ * デスクトップ版のキャプションボタン (最小化・最大化・閉じる) は、切り替えの動きの間もいちばん手前に
+ * そのまま出す。名前を付けないとページ全体の絵に入り、右側の絵 (地の色を敷いている) の下に隠れて
+ * 一瞬消えて見える。
+ */
+::view-transition-group(desktop-caption) {
+  z-index: 10;
+  animation: none;
+}
+::view-transition-old(desktop-caption) {
+  display: none;
+}
+::view-transition-new(desktop-caption) {
+  animation: none;
+}
+/*
  * Calendar の右側 (data-sidebar-resize) は、サイドバーの開閉の間、絵の枠だけでなく実際の幅を
  * 少しずつ変える (日や時間の列が、広がる・縮むのに合わせて並び直る)。新しい状態の要素の左の余白を
  * サイドバーの幅の分から 0 へ動かし、絵の枠はその要素の今の位置と大きさにそのまま合わせる

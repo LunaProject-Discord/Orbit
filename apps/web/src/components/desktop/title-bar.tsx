@@ -434,7 +434,9 @@ export function DesktopTitleBar() {
       {!mac && (
         <div
           // 上部の行があるときはその高さ (56px)、無いときは細いタイトルバーの高さ。
-          className="fixed top-0 right-0 z-[60] flex h-(--desktop-caption-height) select-none"
+          // 画面の切り替えの動き (サイドバーの開閉など) の間も、右側の絵に隠れないように、
+          // ボタンだけを別の絵としていちばん手前に出す (globals.css の desktop-caption)。
+          className="fixed top-0 right-0 z-[60] flex h-(--desktop-caption-height) select-none [view-transition-name:desktop-caption]"
         >
           <CaptionButton
             kind="minimize"
