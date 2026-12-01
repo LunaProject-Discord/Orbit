@@ -229,7 +229,8 @@ export function CalendarSidebar({
           onSelect={onSelectDate}
         />
         {/* 小さなカレンダーの右下。すべてのカレンダーをまとめて表示する / 隠す。 */}
-        <div className="-mt-2 flex justify-end gap-1 px-3 pb-2">
+        {/* 上 (小さなカレンダーの下の余白 12px - 4px) と下 (4px + 一覧の上の余白 4px) を同じ 8px にする。 */}
+        <div className="-mt-1 flex justify-end gap-1 px-3 pb-1">
           <Button
             variant="ghost"
             size="xs"
