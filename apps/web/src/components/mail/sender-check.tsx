@@ -60,7 +60,11 @@ function claimedParty(
   official: string[] | null;
 } {
   const claimed = check.claimed ?? "";
-  const official = brandOfficialDomains(claimed);
+  // 判定したときの公式のドメインが結果にあればそれを使う (一覧はサーバーが更新するので、
+  // アプリに組み込んだ一覧には無い名前のことがある)。古い結果は組み込みの一覧から探す。
+  const official = check.claimedDomains?.length
+    ? check.claimedDomains
+    : brandOfficialDomains(claimed);
   if (!official) {
     return { shown: `「${claimed}」`, owner: claimed, official: null };
   }

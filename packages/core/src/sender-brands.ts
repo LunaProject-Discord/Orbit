@@ -1,211 +1,76 @@
 /**
  * なりすましの判定 (sender-auth の displayNameMismatch) に使う、有名な会社やサービスの名前と
  * 公式のドメインの一覧。画面 (Web) からも使うので、ほかのライブラリーに頼らない別のファイルにする。
+ *
+ * 一覧の本体は sender-brands.json。アプリに組み込むほか、サーバー (worker) が同じファイルを
+ * リポジトリから 1 日 1 回取得して、アプリを出し直さなくても新しい一覧を使う
+ * (docs/sender-auth.md の「組織の一覧の更新」、取得した内容の確認は sender-brand-list.ts)。
  */
+import builtin from "./sender-brands.json" with { type: "json" };
 
 /**
  * 有名な会社やサービスの名前と、そのメールが実際に使うドメイン (組織のドメイン)。
  * 表示名がこれらの名前なのに、アドレスが別のドメインなら、なりすましを疑う。
  * 英字の名前は単語として一致したときだけ当てはめる。
  */
-export const BRANDS: { names: string[]; domains: string[]; label: string }[] = [
-  {
-    label: "Amazon",
-    names: ["amazon", "アマゾン"],
-    domains: [
-      "amazon.co.jp",
-      "amazon.com",
-      "amazon.jp",
-      "amazon.de",
-      "amazon.co.uk",
-    ],
-  },
-  {
-    label: "Apple",
-    names: ["apple", "icloud", "アップル"],
-    domains: ["apple.com", "icloud.com", "me.com", "mac.com"],
-  },
-  {
-    label: "Google",
-    names: ["google", "gmail", "youtube", "グーグル"],
-    domains: [
-      "google.com",
-      "youtube.com",
-      "gmail.com",
-      "googlemail.com",
-      "google.co.jp",
-    ],
-  },
-  {
-    label: "Microsoft",
-    names: [
-      "microsoft",
-      "outlook",
-      "office 365",
-      "microsoft 365",
-      "マイクロソフト",
-    ],
-    domains: [
-      "microsoft.com",
-      "outlook.com",
-      "office.com",
-      "live.com",
-      "hotmail.com",
-      "microsoftonline.com",
-      "office365.com",
-      "microsoft365.com",
-    ],
-  },
-  {
-    label: "PayPal",
-    names: ["paypal", "ペイパル"],
-    domains: ["paypal.com", "paypal.jp", "paypal.co.jp"],
-  },
-  {
-    label: "楽天",
-    names: ["rakuten", "楽天"],
-    domains: [
-      "rakuten.co.jp",
-      "rakuten.com",
-      "rakuten.ne.jp",
-      "rakuten-card.co.jp",
-      "rakuten-bank.co.jp",
-      "rakuten-sec.co.jp",
-      "rakuten-mobile.co.jp",
-      "rakuten.jp",
-    ],
-  },
-  {
-    label: "三井住友",
-    names: ["三井住友", "smbc", "vpass"],
-    domains: [
-      "smbc.co.jp",
-      "smbc-card.com",
-      "vpass.ne.jp",
-      "smbc-gp.co.jp",
-      "smbcnikko.co.jp",
-      "smbc-olive.jp",
-    ],
-  },
-  {
-    label: "三菱UFJ",
-    names: ["三菱ufj", "mufg"],
-    domains: [
-      "mufg.jp",
-      "bk.mufg.jp",
-      "cr.mufg.jp",
-      "mufgcard.com",
-      "sc.mufg.jp",
-    ],
-  },
-  {
-    label: "みずほ",
-    names: ["みずほ", "mizuho"],
-    domains: ["mizuhobank.co.jp", "mizuho-fg.co.jp", "mizuho-sc.com"],
-  },
-  {
-    label: "日本郵便",
-    names: ["日本郵便", "ゆうちょ", "japan post", "郵便局"],
-    domains: ["japanpost.jp", "jp-bank.japanpost.jp", "post.japanpost.jp"],
-  },
-  {
-    label: "ヤマト運輸",
-    names: ["ヤマト運輸", "クロネコ", "kuroneko"],
-    domains: ["kuronekoyamato.co.jp", "yamato-hd.co.jp"],
-  },
-  {
-    label: "佐川急便",
-    names: ["佐川急便", "sagawa"],
-    domains: ["sagawa-exp.co.jp"],
-  },
-  {
-    label: "NTT ドコモ",
-    names: ["docomo", "ドコモ"],
-    domains: [
-      "docomo.ne.jp",
-      "nttdocomo.co.jp",
-      "docomo.co.jp",
-      "dcard.docomo.ne.jp",
-      "smt.docomo.ne.jp",
-    ],
-  },
-  {
-    label: "KDDI",
-    names: ["kddi"],
-    domains: ["kddi.com", "au.com", "ezweb.ne.jp"],
-  },
-  {
-    label: "ソフトバンク",
-    names: ["softbank", "ソフトバンク"],
-    domains: [
-      "softbank.jp",
-      "softbank.co.jp",
-      "softbank.ne.jp",
-      "mb.softbank.jp",
-      "ymobile.jp",
-    ],
-  },
-  {
-    label: "Netflix",
-    names: ["netflix", "ネットフリックス"],
-    domains: ["netflix.com"],
-  },
-  {
-    label: "メルカリ",
-    names: ["mercari", "メルカリ"],
-    domains: ["mercari.com", "mercari.jp"],
-  },
-  {
-    label: "JCB",
-    names: ["jcb"],
-    domains: ["jcb.co.jp", "jcb.jp", "qa.jcb.co.jp"],
-  },
-  {
-    label: "イオン",
-    names: ["aeon", "イオンカード", "イオン銀行"],
-    domains: ["aeon.co.jp", "aeon.com", "aeonbank.co.jp"],
-  },
-  {
-    label: "Yahoo! JAPAN",
-    names: ["yahoo", "ヤフー"],
-    domains: ["yahoo.co.jp", "yahoo.com", "mail.yahoo.co.jp", "lycorp.co.jp"],
-  },
-  {
-    label: "PayPay",
-    names: ["paypay", "ペイペイ"],
-    domains: ["paypay.ne.jp", "paypay-card.co.jp", "paypay-bank.co.jp"],
-  },
-  {
-    label: "Facebook",
-    names: ["facebook", "instagram", "フェイスブック", "インスタグラム"],
-    domains: [
-      "facebookmail.com",
-      "facebook.com",
-      "meta.com",
-      "instagram.com",
-      "mail.instagram.com",
-    ],
-  },
-  { label: "GitHub", names: ["github"], domains: ["github.com"] },
-  {
-    label: "国税庁",
-    names: ["国税庁", "e-tax"],
-    domains: ["nta.go.jp", "e-tax.nta.go.jp"],
-  },
-  {
-    label: "ETC",
-    names: ["etc利用照会", "etcマイレージ"],
-    domains: ["etc-meisai.jp", "smile-etc.jp"],
-  },
-];
+export type Brand = {
+  /** 画面に出す名前 (「Amazon」「国税庁」)。一覧の中で重ならない。 */
+  label: string;
+  /** 表示名から探す語 (NFKC にそろえた小文字)。 */
+  names: string[];
+  /** 公式のドメイン。組織のドメインが同じなら本物とみなす。 */
+  domains: string[];
+};
+
+/** 一覧と、その版 (中身を変えるたびに 1 ずつ上げる番号)。 */
+export type BrandList = { revision: number; brands: Brand[] };
+
+/** アプリに組み込んだ一覧 (sender-brands.json)。取得した一覧が無いときに使う。 */
+export const BUILTIN_BRAND_LIST: BrandList = {
+  revision: builtin.revision,
+  brands: builtin.brands,
+};
+
+/** 一覧の状態 (GET /v1/sender-brands の応答。設定画面に出す)。 */
+export type SenderBrandListStatus = {
+  /** いま使っている一覧。fetched = サーバーが取得した一覧、builtin = 組み込みの一覧。 */
+  source: "fetched" | "builtin";
+  /** いま使っている一覧の組織の数。 */
+  count: number;
+  /** サーバーが一覧を取得する設定か。 */
+  updates: boolean;
+  /** 最後に新しい内容を受け取った日時。まだ無ければ null。 */
+  fetchedAt: string | null;
+  /** 最後に取得元を確かめた日時 (変わっていなかったときも進む)。まだ無ければ null。 */
+  checkedAt: string | null;
+  /** 取得に失敗し続けているときの理由。 */
+  lastError: string | null;
+};
+
+let active: Brand[] = BUILTIN_BRAND_LIST.brands;
+
+/** いま判定に使う一覧。サーバーが取得した一覧を入れていなければ、組み込みの一覧。 */
+export function activeBrands(): Brand[] {
+  return active;
+}
+
+/**
+ * 判定に使う一覧を入れ替える (worker が、取得した一覧を DB から読んで入れる)。
+ * null なら組み込みの一覧に戻す。
+ */
+export function setActiveBrands(brands: Brand[] | null): void {
+  active = brands ?? BUILTIN_BRAND_LIST.brands;
+}
 
 /**
  * displayNameMismatch が返した有名な会社やサービスの名前 (label) について、その公式のドメインを返す。
  * 会社やサービスの名前でなければ (表示名の中のアドレスやドメインなら) null。画面の説明に使う。
+ * 判定したときのドメインが結果に残っていれば (SenderCheck の claimedDomains)、そちらを使うこと
+ * (サーバーが新しい一覧で判定した名前は、アプリに組み込んだ一覧には無いことがある)。
  */
 export function brandOfficialDomains(
   label: string | null | undefined,
 ): string[] | null {
   if (!label) return null;
-  return BRANDS.find((brand) => brand.label === label)?.domains ?? null;
+  return active.find((brand) => brand.label === label)?.domains ?? null;
 }

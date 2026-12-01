@@ -22,6 +22,7 @@ import type {
   ImageSenderKind,
   RemoteImageSettings,
 } from "@orbit/core/remote-images";
+import type { SenderBrandListStatus } from "@orbit/core/sender-brands";
 import type { AccountIconName } from "@/lib/account-icons";
 import {
   AUTH_STATE_HEADER,
@@ -425,6 +426,11 @@ export type SenderCheck = {
   warnings: SenderWarning[];
   /** name_mismatch のとき、表示名が名乗っている相手。 */
   claimed: string | null;
+  /**
+   * claimed が会社やサービスの名前のとき、サーバーが判定に使った公式のドメイン (先頭のいくつか)。
+   * これを記録する前の結果と、アドレスやドメインを名乗っていたときには無い。
+   */
+  claimedDomains?: string[];
   /** 判定の決まりの版 (@orbit/core の SENDER_CHECK_VERSION)。古い結果には無い。 */
   version?: number;
   /**
@@ -1996,6 +2002,13 @@ export async function getRemoteImageSettings(
   signal?: AbortSignal,
 ): Promise<RemoteImageSettings> {
   return apiJson<RemoteImageSettings>("/v1/remote-images", { signal });
+}
+
+/** なりすましの判定に使う組織の一覧の状態を取得する。 */
+export async function getSenderBrandListStatus(
+  signal?: AbortSignal,
+): Promise<SenderBrandListStatus> {
+  return apiJson<SenderBrandListStatus>("/v1/sender-brands", { signal });
 }
 
 /** 画像を常に表示する差出人を足す。 */

@@ -37,4 +37,6 @@ export * from "./reminders.js";
 export * from "./remote-images.js";
 export * from "./search-fold.js";
 export * from "./sender-auth.js";
+export * from "./sender-brand-list.js";
+export * from "./sender-brands.js";
 export * from "./sso-oauth.js";

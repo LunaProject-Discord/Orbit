@@ -1,5 +1,5 @@
 import { getDomain, parse } from "tldts";
-import { BRANDS } from "./sender-brands.js";
+import { activeBrands } from "./sender-brands.js";
 
 /**
  * 送信元の認証 (SPF・DKIM・DMARC) の結果と、なりすましの疑いの判定。
@@ -51,6 +51,12 @@ export type SenderCheck = {
   warnings: SenderWarning[];
   /** name_mismatch のとき、表示名から読み取った相手 (「Amazon」や「example.com」)。 */
   claimed: string | null;
+  /**
+   * claimed が会社やサービスの名前のとき、判定に使った公式のドメイン (先頭のいくつか)。
+   * 一覧はサーバーが更新するので、画面の説明には、アプリに組み込んだ一覧ではなくこれを使う。
+   * これを記録する前に判定したメールと、アドレスやドメインを名乗っていたときには無い。
+   */
+  claimedDomains?: string[];
   /**
    * 判定の決まりの版 (SENDER_CHECK_VERSION)。信頼する判定サーバーとの照合を入れる前に
    * 保存した結果には無い。版が古い結果は使わず、まだ確認していないもの (null) として扱う。
@@ -321,14 +327,25 @@ function sameOrganization(a: string, b: string): boolean {
   return organizationalDomain(a) === organizationalDomain(b);
 }
 
+/** 結果に残す公式のドメインの数 (画面の説明には先頭だけを使う)。 */
+const CLAIMED_DOMAINS_LIMIT = 5;
+
+/** 表示名が名乗っている相手と、会社やサービスならその公式のドメイン。 */
+export type NameMismatch = {
+  /** 表示名から読み取った相手 (「Amazon」や「example.com」)。 */
+  claimed: string;
+  /** 会社やサービスの名前なら、公式のドメイン (先頭のいくつか)。アドレスやドメインなら null。 */
+  domains: string[] | null;
+};
+
 /**
  * 表示名が名乗っている相手が、実際のアドレスのドメインと食い違っていれば、その相手を返す。
- * 例: 「Amazon <info@amaz0n-security.example>」なら「Amazon」。
+ * 会社やサービスの名前は、いま使っている一覧 (sender-brands の activeBrands) から探す。
  */
-export function displayNameMismatch(
+export function nameMismatch(
   displayName: string | null | undefined,
   address: string | null | undefined,
-): string | null {
+): NameMismatch | null {
   const domain = addressDomain(address);
   const name = displayName?.trim();
   if (!domain || !name) return null;
@@ -345,15 +362,33 @@ export function displayNameMismatch(
     // アドレスの形ならそのまま比べ、ドメインだけのものは、知られた末尾を持つものだけを比べる
     // (「Next.js」「v1.2」などの語を、ドメインと取り違えないように)。
     if (!claimed || (!token.includes("@") && !isKnownDomain(claimed))) continue;
-    if (!sameOrganization(claimed, domain)) return token;
+    if (!sameOrganization(claimed, domain)) {
+      return { claimed: token, domains: null };
+    }
   }
 
-  for (const brand of BRANDS) {
+  for (const brand of activeBrands()) {
     if (!brand.names.some((word) => containsName(normalized, word))) continue;
     const own = brand.domains.some((item) => sameOrganization(item, domain));
-    if (!own) return brand.label;
+    if (!own) {
+      return {
+        claimed: brand.label,
+        domains: brand.domains.slice(0, CLAIMED_DOMAINS_LIMIT),
+      };
+    }
   }
   return null;
+}
+
+/**
+ * 表示名が名乗っている相手が、実際のアドレスのドメインと食い違っていれば、その相手を返す。
+ * 例: 「Amazon <info@amaz0n-security.example>」なら「Amazon」。
+ */
+export function displayNameMismatch(
+  displayName: string | null | undefined,
+  address: string | null | undefined,
+): string | null {
+  return nameMismatch(displayName, address)?.claimed ?? null;
 }
 
 /**
@@ -405,9 +440,44 @@ export function checkSender(
       warnings.push("no_auth");
     }
   }
-  const claimed = displayNameMismatch(from?.name, from?.address);
-  if (claimed) warnings.push("name_mismatch");
-  return { verified, warnings, claimed, version: SENDER_CHECK_VERSION };
+  const mismatch = nameMismatch(from?.name, from?.address);
+  if (mismatch) warnings.push("name_mismatch");
+  return {
+    verified,
+    warnings,
+    claimed: mismatch?.claimed ?? null,
+    // 会社やサービスの名前のときだけ、判定に使った公式のドメインを残す。
+    ...(mismatch?.domains ? { claimedDomains: mismatch.domains } : {}),
+    version: SENDER_CHECK_VERSION,
+  };
+}
+
+/**
+ * 組織の一覧が変わったとき、保存済みの確認結果の「名前の食い違い」だけを、いまの一覧で決め直す
+ * (認証の結果は変えない)。結果が変わらなければ null。
+ */
+export function reapplyNameMismatch(
+  check: SenderCheck,
+  from: { name?: string | null; address: string } | null | undefined,
+): SenderCheck | null {
+  const mismatch = nameMismatch(from?.name, from?.address);
+  const { claimedDomains: before, ...rest } = check;
+  const warnings: SenderWarning[] = rest.warnings.filter(
+    (item) => item !== "name_mismatch",
+  );
+  if (mismatch) warnings.push("name_mismatch");
+  const next: SenderCheck = {
+    ...rest,
+    warnings,
+    claimed: mismatch?.claimed ?? null,
+    ...(mismatch?.domains ? { claimedDomains: mismatch.domains } : {}),
+  };
+  const same =
+    next.claimed === check.claimed &&
+    warnings.length === check.warnings.length &&
+    JSON.stringify(next.claimedDomains ?? null) ===
+      JSON.stringify(before ?? null);
+  return same ? null : next;
 }
 
 /* ------------------------------------------------------------------ */
