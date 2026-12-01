@@ -469,6 +469,54 @@ html[data-motion="off"] *::after {
   animation-duration: 200ms;
   animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
+/* 上の帯の見出しの文字が上下に入れ替わる動き (components/calendar/header-title.tsx の RollingText)。 */
+@keyframes orbit-title-out-up {
+  to {
+    opacity: 0;
+    transform: translateY(-70%);
+  }
+}
+@keyframes orbit-title-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+  }
+}
+@keyframes orbit-title-out-down {
+  to {
+    opacity: 0;
+    transform: translateY(70%);
+  }
+}
+@keyframes orbit-title-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-70%);
+  }
+}
+[data-roll="out"][data-direction="up"] {
+  animation: orbit-title-out-up 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+[data-roll="in"][data-direction="up"] {
+  animation: orbit-title-in-up 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+[data-roll="out"][data-direction="down"] {
+  animation: orbit-title-out-down 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+[data-roll="in"][data-direction="down"] {
+  animation: orbit-title-in-down 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-roll="out"] {
+    display: none;
+  }
+  [data-roll="in"] {
+    animation: none;
+  }
+}
+html[data-motion="off"] [data-roll="out"] {
+  display: none;
+}
 @keyframes orbit-vt-out-left {
   to {
     opacity: 0;

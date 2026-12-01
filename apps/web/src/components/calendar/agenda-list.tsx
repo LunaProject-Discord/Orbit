@@ -98,8 +98,9 @@ export function AgendaList({
   /** 予定が無いときの文言を、枠の中央ではなく上に寄せる (月の下の一覧)。 */
   emptyAtTop?: boolean;
   /**
-   * 月ごとに「2026年12月」の見出しを付け、スクロール中は上に留める (次の月の見出しが来たら
-   * 押し上げられて入れ替わる)。日付もその日の予定の間は見出しの下に留める。
+   * 月ごとに区切り、月の変わり目に「2026年12月」の見出しを付ける。いちばん上の月の見出しは
+   * 出さない (上の帯の見出しが、いま上にある月を出しているので)。見出しは上に留めず、一覧と
+   * 一緒に流れる。日付はその日の予定の間、上に留める。
    */
   monthHeaders?: boolean;
   onSelect: SelectHandler;
@@ -158,8 +159,8 @@ export function AgendaList({
             // 日付は、その日の予定の間は月の見出しの下に留める。
             monthHeaders &&
               (compact
-                ? "sticky top-10 z-[5] bg-background pt-3 pb-1"
-                : "sticky top-14 self-start"),
+                ? "sticky top-0 z-[5] bg-background pt-3 pb-1"
+                : "sticky top-3 self-start"),
           )}
         >
           <p
@@ -274,21 +275,23 @@ export function AgendaList({
       )}
     >
       {monthHeaders
-        ? months.map((month) => (
+        ? months.map((month, index) => (
             <section
               key={month.key}
               aria-label={month.label}
               data-agenda-month={month.key}
             >
-              {/* 月の見出し。上に留め、次の月の見出しが来たら押し上げられる (section の中だけで留まる)。 */}
-              <h2
-                className={cn(
-                  "sticky top-0 z-10 flex items-center border-b bg-background font-display font-semibold",
-                  compact ? "h-10 px-4 text-sm" : "-mx-6 h-11 px-6",
-                )}
-              >
-                {month.label}
-              </h2>
+              {/* 月の変わり目の見出し。いちばん上の月は、上の帯の見出しと同じなので出さない。 */}
+              {index > 0 && (
+                <h2
+                  className={cn(
+                    "flex items-center border-b bg-background font-display font-semibold",
+                    compact ? "h-10 px-4 text-sm" : "-mx-6 h-11 px-6",
+                  )}
+                >
+                  {month.label}
+                </h2>
+              )}
               {month.days.map(renderDay)}
             </section>
           ))

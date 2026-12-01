@@ -56,6 +56,7 @@ export function TimeGrid({
   holidays,
   selectedKey,
   compact = false,
+  dayHeader = true,
   onSelect,
   onCreateAt,
   onSelectDay,
@@ -74,6 +75,11 @@ export function TimeGrid({
   selectedKey: string | null;
   /** 狭い画面 (時刻の列を細くする)。 */
   compact?: boolean;
+  /**
+   * 日付の見出し (「水 2」) の行を出すか。広い画面の 1 日の表示では、上の帯の見出しに同じ日付が
+   * 出ているので出さない。
+   */
+  dayHeader?: boolean;
   onSelect: SelectHandler;
   /** 空いているところを押した (時刻は 30 分単位)。 */
   onCreateAt: (day: Temporal.PlainDate, minutes: number) => void;
@@ -181,7 +187,7 @@ export function TimeGrid({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 日付の見出し */}
       <div
-        className="flex shrink-0 border-b"
+        className={cn("flex shrink-0 border-b", !dayHeader && "hidden")}
         style={{ paddingRight: scrollbarWidth }}
       >
         <div className={cn(gutter, "shrink-0")} />

@@ -33,6 +33,7 @@ import {
 import { useDeleteUndo } from "@/components/calendar/delete-undo";
 import { EventDetail } from "@/components/calendar/event-detail";
 import { EventEditor } from "@/components/calendar/event-editor";
+import { RollingText, WeekTitle } from "@/components/calendar/header-title";
 import { ImipSenderDialog } from "@/components/calendar/imip-sender-dialog";
 import { MobileMonth } from "@/components/calendar/mobile-month";
 import { MonthGrid } from "@/components/calendar/month-grid";
@@ -106,6 +107,7 @@ import {
   toLocal,
   viewRange,
   viewTitle,
+  weekTitleParts,
 } from "@/lib/calendar/dates";
 import {
   attendeeEditableChanges,
@@ -1663,6 +1665,7 @@ export function CalendarApp({ user }: { user: User }) {
         holidays={holidays}
         selectedKey={selectedItem?.key ?? null}
         compact={!medium}
+        dayHeader={!(medium && shownView === "day")}
         onSelect={onSelect}
         onCreateAt={(day, minutes) => openCreate(day, minutes)}
         onSelectDay={(day) => goTo(day, "day")}
@@ -1816,13 +1819,26 @@ export function CalendarApp({ user }: { user: User }) {
             >
               <ChevronRightIcon />
             </ToolbarButton>
-            <h1 className="ml-1 min-w-0 shrink truncate font-semibold text-lg">
-              {results
-                ? "検索結果"
-                : shownView === "agenda" && agendaMonth
-                  ? viewTitle("month", agendaMonth, today, dateStyle)
-                  : viewTitle(shownView, date, today, dateStyle)}
-            </h1>
+            {!results && shownView === "week" ? (
+              // 週は「2026年第49週 (11月〜12月)」。収まらなければ 2 行にする。
+              <WeekTitle className="ml-1" {...weekTitleParts(date)} />
+            ) : (
+              <h1 className="ml-1 min-w-0 shrink font-semibold text-lg">
+                {/* 予定一覧は、スクロールして見ている月が変わると、文字を上下にずらして入れ替える。 */}
+                <RollingText
+                  key={results ? "search" : shownView}
+                  text={
+                    results
+                      ? "検索結果"
+                      : shownView === "agenda" && agendaMonth
+                        ? viewTitle("month", agendaMonth, today, dateStyle)
+                        : viewTitle(shownView, date, today, dateStyle)
+                  }
+                  order={agendaMonth?.toString() ?? ""}
+                  roll={!results && shownView === "agenda"}
+                />
+              </h1>
+            )}
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!showSidebar && (
                 <SyncIndicator status={syncStatus} short className="shrink-0" />
@@ -1904,17 +1920,24 @@ export function CalendarApp({ user }: { user: User }) {
             >
               <MenuIcon />
             </Button>
-            <h1 className="min-w-0 shrink truncate font-semibold text-lg">
-              {shownView === "year"
-                ? viewTitle("year", date)
-                : shortMonthTitle(
-                    shownView === "agenda" && agendaMonth
-                      ? agendaMonth
-                      : shownView === "month"
-                        ? date
-                        : range.from,
-                    today,
-                  )}
+            <h1 className="min-w-0 shrink font-semibold text-lg">
+              <RollingText
+                key={shownView}
+                text={
+                  shownView === "year"
+                    ? viewTitle("year", date)
+                    : shortMonthTitle(
+                        shownView === "agenda" && agendaMonth
+                          ? agendaMonth
+                          : shownView === "month"
+                            ? date
+                            : range.from,
+                        today,
+                      )
+                }
+                order={agendaMonth?.toString() ?? ""}
+                roll={shownView === "agenda"}
+              />
             </h1>
             <div className="min-w-0 flex-1" />
             <SyncIndicator status={syncStatus} short className="shrink-0" />
