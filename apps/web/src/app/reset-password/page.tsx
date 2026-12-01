@@ -14,6 +14,7 @@ import {
   NetworkError,
   resetPassword,
 } from "@/lib/api";
+import { useOrbitPageTitle } from "@/lib/page-title";
 
 function messageOf(error: unknown): string {
   if (error instanceof NetworkError) {
@@ -41,6 +42,7 @@ function messageOf(error: unknown): string {
 
 /** メールのリンクから開く、新しいパスワードを設定する画面。 */
 export default function ResetPasswordPage() {
+  useOrbitPageTitle("パスワードの再設定");
   const auth = useAuth();
   const router = useRouter();
   const passwordId = useId();

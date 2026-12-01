@@ -8,6 +8,7 @@ import { navigateApp, usePathnameStore } from "@/lib/app-navigation";
 import { onOpenAppUpdateSettings } from "@/lib/app-update";
 import { isCalendarPath } from "@/lib/calendar/route";
 import { onNotificationOpen } from "@/lib/notifications";
+import { usePageBrand } from "@/lib/page-title";
 import { buildRoute, canonicalAppUrl, emptyRoute } from "@/lib/route";
 import {
   leaveSettings,
@@ -66,6 +67,8 @@ export default function Home() {
   // カレンダーを出している間に新着メールの通知が押されたら、メールの画面へ移ってそのメールを開く
   // (メールの画面を出している間は、メールの画面が受け取る)。
   const signedIn = auth.status === "signed-in";
+  // タブの題名とファビコンのアプリ (設定のダイアログでは、開いた元のアプリ)。
+  usePageBrand(signedIn ? surface : null);
   useEffect(() => {
     if (!signedIn || surface === "mail") return;
     return onNotificationOpen((messageId) => {

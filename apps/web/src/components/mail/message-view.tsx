@@ -111,7 +111,6 @@ import { type ComposeMode, senderAccount } from "@/lib/compose";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { attachTextMenu } from "@/lib/desktop/text-menu";
-import { setTitleBarTitle } from "@/lib/desktop/title-bar-menu";
 import {
   externalLinkOf,
   handlesExternalLinks,
@@ -137,6 +136,7 @@ import {
   peekThread,
   warmConversation,
 } from "@/lib/offline";
+import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import {
   type ActionHandler,
   type ActionOptions,
@@ -848,15 +848,9 @@ export function MessageView({
           }
         : { left: null, right: null };
 
-  // メールだけを出すウィンドウでは、件名をタイトルバーに出す (「件名 ― Orbit Mail」)。
+  // メールだけを出すウィンドウでは、件名をタブの題名とタイトルバーに出す (「件名 - Orbit Mail」)。
   const windowName = first ? first.subject || "(件名なし)" : null;
-  useEffect(() => {
-    if (standalone && windowName) setTitleBarTitle(windowName);
-  }, [standalone, windowName]);
-  useEffect(() => {
-    if (!standalone) return;
-    return () => setTitleBarTitle(null);
-  }, [standalone]);
+  usePageTitle(standalone ? windowName : null, PAGE_TITLE_PRIORITY.window);
 
   return (
     <OwnAddressesContext.Provider value={own}>

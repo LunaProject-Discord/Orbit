@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, NetworkError, requestPasswordReset } from "@/lib/api";
+import { useOrbitPageTitle } from "@/lib/page-title";
 
 function messageOf(error: unknown): string {
   if (error instanceof NetworkError) {
@@ -28,6 +29,7 @@ function messageOf(error: unknown): string {
 
 /** パスワードを忘れたときに、再設定のリンクをメールで受け取る画面。 */
 export default function ForgotPasswordPage() {
+  useOrbitPageTitle("パスワードの再設定");
   const emailId = useId();
   const errorId = useId();
   const [email, setEmail] = useState("");
