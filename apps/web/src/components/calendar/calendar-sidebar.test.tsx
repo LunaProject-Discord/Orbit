@@ -58,6 +58,7 @@ describe("サイドバーのカレンダーごとの通知", () => {
           onCreateEvent={() => {}}
           onToggleCalendar={() => {}}
           onShowOnly={() => {}}
+          onShowOnlyGroup={() => {}}
           onSetVisible={() => {}}
           onAddCalendar={() => {}}
           onRefreshCalendar={() => {}}
@@ -164,8 +165,10 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     container.remove();
   });
 
-  it("名前とアドレスを 2 行に出し、印のボタンと名前のどちらでも開閉する", () => {
+  it("名前とアドレスを 2 行に出し、印のボタンと名前のダブルクリックで開閉し、名前を押すとそれだけ表示する", () => {
     const today = Temporal.PlainDate.from("2026-11-27");
+    const shownOnly: string[][] = [];
+    const setVisible: [number, boolean][] = [];
     act(() =>
       root.render(
         <CalendarSidebar
@@ -189,7 +192,12 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
           onCreateEvent={() => {}}
           onToggleCalendar={() => {}}
           onShowOnly={() => {}}
-          onSetVisible={() => {}}
+          onShowOnlyGroup={(calendars) => {
+            shownOnly.push(calendars.map((calendar) => calendar.name));
+          }}
+          onSetVisible={(calendars, visible) => {
+            setVisible.push([calendars.length, visible]);
+          }}
           onAddCalendar={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
@@ -212,8 +220,23 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     act(() => mark?.click());
     expect(rows()).toBe(0);
     expect(name.getAttribute("aria-expanded")).toBe("false");
+    // 名前は、押すとそのまとまりのカレンダーだけを表示し (開閉はしない)、ダブルクリックで開閉する。
     act(() => name.click());
+    expect(rows()).toBe(0);
+    expect(shownOnly).toHaveLength(1);
+    expect(shownOnly[0]).toHaveLength(1);
+    act(() => {
+      name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
     expect(rows()).toBe(1);
+    // 小さなカレンダーの下の「すべて表示」「すべて非表示」。
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find(
+        (element) => element.textContent === label,
+      );
+    act(() => button("すべて非表示")?.click());
+    expect(setVisible).toEqual([[1, false]]);
+    expect(button("すべて表示")).toBeDefined();
   });
 
   it("折りたたんだアカウントを端末に覚え、開き直しても維持する", () => {
@@ -240,6 +263,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
         onCreateEvent={() => {}}
         onToggleCalendar={() => {}}
         onShowOnly={() => {}}
+        onShowOnlyGroup={() => {}}
         onSetVisible={() => {}}
         onAddCalendar={() => {}}
         onRefreshCalendar={() => {}}
