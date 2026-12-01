@@ -2351,7 +2351,7 @@ function ImageBanner({
         className="size-4 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
-      <p className="min-w-0 flex-1 text-muted-foreground text-sm">{text}</p>
+      <p className="min-w-48 flex-1 text-muted-foreground text-sm">{text}</p>
       {children}
     </div>
   );
