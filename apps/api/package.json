@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.27",
+    "@ghostery/adblocker": "2.20.3",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
     "@orbit/core": "workspace:*",

@@ -61,6 +61,7 @@ import { messageInviteRoutes } from "./routes/message-invite.js";
 import { messageRoutes } from "./routes/messages.js";
 import { notificationActionRoutes } from "./routes/notification-actions.js";
 import { pushRoutes } from "./routes/push.js";
+import { remoteImageRoutes } from "./routes/remote-images.js";
 import { searchRoutes } from "./routes/search.js";
 import { authFeatureRoutes, securityRoutes } from "./routes/security.js";
 import { securitySsoRoutes } from "./routes/security-sso.js";
@@ -322,6 +323,7 @@ export function createApp({
     }),
   );
   authed.route("/signatures", signatureRoutes(deps));
+  authed.route("/remote-images", remoteImageRoutes(deps));
   authed.route("/contacts", contactRoutes(deps));
   // 反映されなかった変更 (/calendars/conflicts) は、/calendars/:id より先に登録する。
   authed.route("/calendars/conflicts", calendarConflictRoutes(deps));

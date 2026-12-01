@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  imageSenderDomain,
+  imageSenderMatches,
+  isSharedMailDomain,
+} from "@orbit/core/remote-images";
 import { cn } from "cn";
 import {
   ArchiveIcon,
@@ -9,6 +14,7 @@ import {
   ChevronRightIcon,
   FolderInputIcon,
   ForwardIcon,
+  ImageIcon,
   ImageOffIcon,
   InfoIcon,
   MailCheckIcon,
@@ -20,6 +26,7 @@ import {
   PaperclipIcon,
   ReplyAllIcon,
   ReplyIcon,
+  ShieldCheckIcon,
   SignatureIcon,
   StarIcon,
   TextSearchIcon,
@@ -61,6 +68,7 @@ import {
   VerifiedSenderMark,
 } from "@/components/mail/sender-check";
 import { swipeLooks } from "@/components/mail/swipe-row";
+import { showNotice } from "@/components/mail/toasts";
 import {
   ToolbarButton,
   ToolbarSeparator,
@@ -115,6 +123,7 @@ import {
   formatHeaderDate,
   formatListDate,
 } from "@/lib/format";
+import { addImageSender, useImageSenders } from "@/lib/image-senders";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
 import {
@@ -145,10 +154,17 @@ import {
   type PrintableMessage,
   printHtml,
 } from "@/lib/print-message";
+import {
+  higherImageLevel,
+  type ImageLevel,
+  initialImageLevel,
+  shouldAskToRemember,
+} from "@/lib/remote-image-level";
 import { DESKTOP_SCROLLBARS_ATTRIBUTE } from "@/lib/scrollbar-hover";
 import { shortcutLabels } from "@/lib/shortcuts";
 import { findContactRule, findThreadRule } from "@/lib/signatures";
 import { resolveSwipe, useSwipeSettings } from "@/lib/swipe";
+import { filterTrackingImages } from "@/lib/tracking-images";
 import { unsubscribeLinks } from "@/lib/unsubscribe";
 import {
   isWebFontStylesheet,
@@ -166,6 +182,7 @@ export function hasRemoteImages(html: string): boolean {
   return (
     /<img\b[^>]*\ssrc\s*=\s*["']?\s*(https?:)?\/\//i.test(html) ||
     /\bbackground\s*=\s*["']?\s*(https?:)?\/\//i.test(html) ||
+    /\s(?:srcset|poster)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) ||
     /url\(\s*["']?\s*(https?:)?\/\//i.test(html)
   );
 }
@@ -673,6 +690,23 @@ export function MessageView({
       ? summary.mailboxId
       : (last?.mailboxIds[0] ?? null));
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
+  /**
+   * メール自身が迷惑メールのフォルダにあるか (外部の画像を表示しない)。統合フォルダや検索から
+   * 開いたときも、一覧のフォルダではなく、そのメールのあるフォルダの役割で決める。
+   * フォルダが分からない (端末の控えの古い内容など) ときは、迷惑メールでないものとして扱う。
+   */
+  const junkIds = new Set(
+    mailboxes
+      .filter((item) => item.specialUse === "junk")
+      .map((item) => item.id),
+  );
+  const inJunk = (message: ThreadMessage) =>
+    (message.mailboxIds.length > 0
+      ? message.mailboxIds
+      : summary?.threadMessageIds?.includes(message.id)
+        ? [summary.mailboxId]
+        : []
+    ).some((id) => junkIds.has(id));
   const accountMailboxes = mailboxes.filter(
     (item) => item.accountId === first?.accountId,
   );
@@ -925,6 +959,7 @@ export function MessageView({
                   refreshKey={refreshKey}
                   meta={meta}
                   mailbox={mailbox}
+                  junk={inJunk(first)}
                   profile={profile}
                   onDetail={handleDetail}
                 />
@@ -948,6 +983,7 @@ export function MessageView({
                       message={message}
                       expanded={expanded.has(message.id)}
                       refreshKey={refreshKey}
+                      junk={inJunk(message)}
                       profile={profile}
                       onToggle={() =>
                         setExpanded((ids) => {
@@ -1028,6 +1064,7 @@ function LoadedMessage({
   details = false,
   meta,
   mailbox,
+  junk = false,
   profile,
   onDetail,
 }: {
@@ -1037,6 +1074,8 @@ function LoadedMessage({
   meta?: React.ReactNode;
   /** メールのあるフォルダ。折りたたんだ見出しのアイコンに使う。 */
   mailbox?: MailboxSummary;
+  /** メールが迷惑メールのフォルダにある (外部の画像の扱いを決めるのに使う)。 */
+  junk?: boolean;
   profile?: ProfileActions;
   /** 会話の中の 1 通として表示する (件名と宛先の見出しは会話側で出す)。 */
   inThread?: boolean;
@@ -1106,6 +1145,7 @@ function LoadedMessage({
         details={details}
         meta={meta}
         mailbox={mailbox}
+        junk={junk}
         profile={profile}
       />
     );
@@ -1125,6 +1165,7 @@ function ThreadItem({
   message,
   expanded,
   refreshKey,
+  junk,
   profile,
   onToggle,
   onDetail,
@@ -1132,6 +1173,8 @@ function ThreadItem({
   message: ThreadMessage;
   expanded: boolean;
   refreshKey: number;
+  /** メールが迷惑メールのフォルダにある。 */
+  junk: boolean;
   profile: ProfileActions;
   onToggle: () => void;
   onDetail: (message: MessageDetail) => void;
@@ -1254,6 +1297,7 @@ function ThreadItem({
           refreshKey={refreshKey}
           inThread
           details={details}
+          junk={junk}
           profile={profile}
           onDetail={onDetail}
         />
@@ -1823,6 +1867,7 @@ function MessageContent({
   details = false,
   meta,
   mailbox,
+  junk = false,
   profile,
 }: {
   message: MessageDetail;
@@ -1830,18 +1875,49 @@ function MessageContent({
   details?: boolean;
   meta?: React.ReactNode;
   mailbox?: MailboxSummary;
+  /** メールが迷惑メールのフォルダにある。 */
+  junk?: boolean;
   /** 差出人や宛先のプロフィールカードから始める操作。 */
   profile?: ProfileActions;
   /** 会話の中の 1 通として表示する (件名と差出人は会話側の見出しに出ている)。 */
   inThread?: boolean;
 }) {
-  /** 外部の画像を表示すると決めたメールの ID。別のメールを開くと元 (非表示) に戻る。 */
-  const [imagesShownFor, setImagesShownFor] = useState<string | null>(null);
+  /** 利用者が外部の画像の段階を上げたメールと、その段階。別のメールを開くと元に戻る。 */
+  const [raised, setRaised] = useState<{
+    id: string;
+    level: ImageLevel;
+  } | null>(null);
+  /** 「今後も画像を表示しますか?」を聞いているメールの ID。 */
+  const [askingFor, setAskingFor] = useState<string | null>(null);
   const preferences = usePreferences();
   const dateStyle = useDateStyle();
   const ownAddresses = useContext(OwnAddressesContext);
-  const showImages =
-    preferences.remoteImages === "always" || imagesShownFor === message.id;
+  const imageSenders = useImageSenders();
+  const senderAddress = message.from[0]?.address ?? null;
+  const imageInput = {
+    mode: preferences.remoteImages,
+    junk,
+    senderAllowed: imageSenderMatches(imageSenders, senderAddress),
+    senderWarned: (message.senderCheck?.warnings.length ?? 0) > 0,
+  };
+  const startLevel = initialImageLevel(imageInput);
+  const imageLevel =
+    raised?.id === message.id
+      ? higherImageLevel(startLevel, raised.level)
+      : startLevel;
+  const showImages = imageLevel !== "none";
+  const blockedImages = message.imageCheck?.blocked;
+  // 追跡用の画像を外す。埋め込み画像 (cid:) の差し替えより前に、元の本文に対して行う
+  // (結果が埋め込み画像の届き具合に左右されず、届くたびに読み直さずに済む)。
+  // cid: の参照は残すので、この後の replaceCidReferences と BodyFrame の差し込みはそのまま働く。
+  const tracking = useMemo(
+    () =>
+      message.bodyHtml && imageLevel === "filtered"
+        ? filterTrackingImages(message.bodyHtml, blockedImages ?? [])
+        : null,
+    [message.bodyHtml, imageLevel, blockedImages],
+  );
+  const shownHtml = tracking?.html ?? message.bodyHtml;
   const frameStyle = bodyStyle(preferences);
   // Android アプリでは、本文に使う端末のフォントのファイルを、本文の枠の中でも読み込む。
   const faceCss = useFontFaceCss(
@@ -1876,9 +1952,9 @@ function MessageContent({
   embeddedUrlsRef.current = embeddedUrls;
   const srcDoc = useMemo(
     () =>
-      message.bodyHtml
+      shownHtml
         ? buildSrcDoc(
-            replaceCidReferences(message.bodyHtml, embeddedUrlsRef.current),
+            replaceCidReferences(shownHtml, embeddedUrlsRef.current),
             showImages,
             frameStyle,
             frameCss,
@@ -1886,12 +1962,17 @@ function MessageContent({
             webFonts,
           )
         : null,
-    [message.bodyHtml, showImages, frameStyle, frameCss, fontSrc, webFonts],
+    [shownHtml, showImages, frameStyle, frameCss, fontSrc, webFonts],
   );
-  const imagesBlocked =
-    !showImages &&
-    message.bodyHtml !== null &&
-    hasRemoteImages(message.bodyHtml);
+  const remoteImages =
+    message.bodyHtml !== null && hasRemoteImages(message.bodyHtml);
+  const removedImages = tracking?.removed ?? 0;
+  const showMessageImages = () => {
+    setRaised({ id: message.id, level: "filtered" });
+    if (shouldAskToRemember({ ...imageInput, address: senderAddress })) {
+      setAskingFor(message.id);
+    }
+  };
 
   const collapsed = preferences.messageHeader === "collapsed";
   // 返信先は、差出人と違うときだけ出す (同じアドレスを指定しているメールが多い)。
@@ -2187,24 +2268,38 @@ function MessageContent({
         </output>
       ) : srcDoc ? (
         <>
-          {imagesBlocked && (
-            <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/50 px-4 py-2 sm:px-6">
-              <ImageOffIcon
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <p className="min-w-0 flex-1 text-muted-foreground text-sm">
-                外部の画像は表示していません。表示すると、開封したことが差出人に伝わる場合があります。
-              </p>
+          {askingFor === message.id && senderAddress ? (
+            <RememberImagesBanner
+              address={senderAddress}
+              onDone={() => setAskingFor(null)}
+            />
+          ) : imageLevel === "none" && remoteImages ? (
+            <ImageBanner
+              icon={ImageOffIcon}
+              text={
+                junk
+                  ? "迷惑メールのフォルダにあるため、外部の画像は表示していません。"
+                  : "外部の画像は表示していません。表示すると、開封したことが差出人に伝わる場合があります。"
+              }
+            >
+              <Button variant="outline" size="sm" onClick={showMessageImages}>
+                このメールの画像を表示
+              </Button>
+            </ImageBanner>
+          ) : imageLevel === "filtered" && removedImages > 0 ? (
+            <ImageBanner
+              icon={ShieldCheckIcon}
+              text={`追跡用と判定した画像を ${removedImages} 個表示していません。`}
+            >
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setImagesShownFor(message.id)}
+                onClick={() => setRaised({ id: message.id, level: "all" })}
               >
-                このメールの画像を表示
+                外した画像も表示
               </Button>
-            </div>
-          )}
+            </ImageBanner>
+          ) : null}
           {/* スクリプトの実行もこのアプリのデータへのアクセスも禁止する。
               許可するのは、本文内のリンクを新しいタブで開くことだけ。 */}
           <BodyFrame
@@ -2237,5 +2332,79 @@ function MessageContent({
         inThread={inThread}
       />
     </article>
+  );
+}
+
+/** 本文の上に出す、外部の画像についての帯。 */
+function ImageBanner({
+  icon: Icon,
+  text,
+  children,
+}: {
+  icon: typeof ImageOffIcon;
+  text: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/50 px-4 py-2 sm:px-6">
+      <Icon
+        className="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <p className="min-w-48 flex-1 text-muted-foreground text-sm">{text}</p>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * 「このメールの画像を表示」を押した直後に、この差出人の画像を今後も表示するかを聞く帯
+ * (外部の画像の設定が「常に確認」のとき)。選んだら保存して帯を消す。
+ */
+function RememberImagesBanner({
+  address,
+  onDone,
+}: {
+  address: string;
+  onDone: () => void;
+}) {
+  const lower = address.trim().toLowerCase();
+  const domain = imageSenderDomain(lower);
+  const remember = (kind: "address" | "domain", value: string) => {
+    onDone();
+    void addImageSender(kind, value).then((saved) => {
+      if (!saved) {
+        showNotice(
+          "画像を常に表示する差出人を保存できませんでした。通信の状態を確認して、もう一度お試しください。",
+        );
+      }
+    });
+  };
+  return (
+    <ImageBanner icon={ImageIcon} text="今後も画像を表示しますか?">
+      <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-w-0 max-w-full"
+          onClick={() => remember("address", lower)}
+        >
+          <span className="truncate">{lower} を常に表示</span>
+        </Button>
+        {domain && !isSharedMailDomain(domain) && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-w-0 max-w-full"
+            onClick={() => remember("domain", domain)}
+          >
+            <span className="truncate">{domain} を常に表示</span>
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={onDone}>
+          今回だけ
+        </Button>
+      </div>
+    </ImageBanner>
   );
 }

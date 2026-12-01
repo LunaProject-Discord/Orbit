@@ -525,6 +525,7 @@ scp <利用者名>@<サーバーの IP アドレス>:orbit-latest.dump.gpg .
 | `SYSTEM_MAIL_FROM` | | 差出人 (`Orbit <no-reply@example.com>` の形でもよい)。`SYSTEM_MAIL_HOST` を書いたら必須 |
 | `SYSTEM_MAIL_SECURE` | | `true` なら、ポートに関係なく最初から TLS で繋ぐ。ふつうは不要 |
 | `PASSKEY_RP_ID` | | パスキーを結び付けるドメイン。既定は `DOMAIN`。変えると登録済みのパスキーは使えなくなる |
+| `IMAGE_FILTER_LISTS` | | メール本文の外部の画像の判定に使うフィルタリングリストの URL (カンマ区切り)。書かなければ EasyPrivacy を使い、ワーカーが 1 日 1 回 easylist.to から取得する (サーバーから外へ HTTPS で出られる必要がある)。空の値を書くと取得しない。[remote-images.md](remote-images.md) |
 | `EXTRA_ALLOWED_ORIGINS` | | Web 以外から API を使うときに許可するオリジン (カンマ区切り)。スマホアプリとデスクトップ版のオリジンは最初から許可しているので、足す必要はない |
 | `BACKUP_HOUR` | | バックアップを取る時刻 (0〜23)。既定は 4 |
 | `BACKUP_KEEP_DAYS` | | バックアップを残す日数。既定は 14 |

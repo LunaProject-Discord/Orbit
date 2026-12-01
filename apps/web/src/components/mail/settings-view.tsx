@@ -7,6 +7,7 @@ import {
   MAX_HOLIDAY_REGIONS,
 } from "@orbit/core/holiday-regions";
 import { ALL_DAY_DEFAULT_CHOICES } from "@orbit/core/reminders";
+import type { ImageSender, RemoteImageMode } from "@orbit/core/remote-images";
 import { cn } from "cn";
 import {
   ArrowLeftIcon,
@@ -18,6 +19,7 @@ import {
   CircleAlertIcon,
   Clock3Icon,
   FlagIcon,
+  GlobeIcon,
   InfoIcon,
   ListIcon,
   LogOutIcon,
@@ -40,6 +42,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
+import { Hint } from "@/components/hint";
 import { AboutSettings } from "@/components/mail/about-settings";
 import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
 import {
@@ -137,7 +140,13 @@ import {
   type DateFormats,
   type DateStyle,
   formatDateWith,
+  formatFullDate,
 } from "@/lib/format";
+import {
+  refreshImageSenders,
+  removeImageSender,
+  useRemoteImageSettings,
+} from "@/lib/image-senders";
 import { preloadLocalFonts, useFontListSupport } from "@/lib/local-fonts";
 import { isNativeApp } from "@/lib/native/app";
 import {
@@ -1075,15 +1084,17 @@ function ReadingPage() {
         <SettingGroup>
           <SelectRow
             label="外部の画像"
-            description="常に表示すると、メールを開いたことが差出人に伝わる場合があります。"
+            description={REMOTE_IMAGE_DESCRIPTIONS[preferences.remoteImages]}
             value={preferences.remoteImages}
             onChange={(remoteImages) => set({ remoteImages })}
             options={[
-              ["ask", "メールごとに確認 (標準)"],
-              ["always", "常に表示"],
+              ["auto", "自動 (推奨)"],
+              ["all", "すべて表示"],
+              ["confirm", "常に確認"],
             ]}
           />
         </SettingGroup>
+        <ImageSendersList />
       </Section>
       <Section
         title="差出人のアイコン"
@@ -1147,6 +1158,93 @@ function ReadingPage() {
           />
         </SettingGroup>
       </Section>
+    </>
+  );
+}
+
+/** 外部の画像の設定の説明 (選んでいる値に合わせる)。 */
+const REMOTE_IMAGE_DESCRIPTIONS: Record<RemoteImageMode, string> = {
+  auto: "迷惑メールでは表示しません。それ以外のメールでは、開封を知らせる追跡用と判定した画像を外して表示します。",
+  all: "すべての画像を表示します。メールを開いたことが差出人に伝わる場合があります。",
+  confirm:
+    "メールごとに表示するかを確認します。下の差出人のメールは確認せずに表示します (追跡用と判定した画像は外します)。",
+};
+
+/**
+ * 画像を常に表示する差出人の一覧と、追跡の判定に使うリストの状態。
+ * 差出人は、外部の画像を表示したときに出る「今後も画像を表示しますか?」から足す。
+ */
+function ImageSendersList() {
+  const { senders, lists } = useRemoteImageSettings();
+  const dateStyle = useDateStyle();
+  // ほかの端末で変えた内容を、ページを開いたときに取り込む。
+  useEffect(() => {
+    void refreshImageSenders();
+  }, []);
+  const remove = (sender: ImageSender) => {
+    void removeImageSender(sender.id).then((removed) => {
+      if (!removed) {
+        showNotice(
+          `${sender.value} を一覧から外せませんでした。通信の状態を確認して、もう一度お試しください。`,
+        );
+      }
+    });
+  };
+  const listNames = [
+    ...new Set(lists.map((list) => list.title || "フィルタリングリスト")),
+  ].join("、");
+  const fetched = lists
+    .map((list) => list.fetchedAt)
+    .filter((value): value is string => value !== null)
+    .sort();
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <h4 className="font-medium text-sm">画像を常に表示する差出人</h4>
+        {senders.length === 0 ? (
+          <p className="rounded-lg border border-dashed p-3 text-muted-foreground text-sm">
+            まだありません。「常に確認」の設定でメールの画像を表示したときに、差出人のアドレスかドメインを追加できます。
+          </p>
+        ) : (
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {senders.map((sender) => (
+              <li key={sender.id} className="flex items-center gap-3 p-3">
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground [&>svg]:size-4"
+                >
+                  {sender.kind === "address" ? <AtSignIcon /> : <GlobeIcon />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-sm">{sender.value}</p>
+                  <p className="truncate text-muted-foreground text-xs">
+                    {sender.kind === "address"
+                      ? "アドレス"
+                      : "ドメイン (このドメインのすべてのアドレス)"}
+                  </p>
+                </div>
+                <Hint label="一覧から外す">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${sender.value} を一覧から外す`}
+                    onClick={() => remove(sender)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </Hint>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {lists.length > 0 && (
+        <p className="text-muted-foreground text-xs">
+          {fetched[0]
+            ? `追跡の判定には ${listNames} を使っています (最終更新: ${formatFullDate(fetched[0], dateStyle)})。`
+            : `追跡の判定に使う ${listNames} は、まだ取得できていません。`}
+        </p>
+      )}
     </>
   );
 }

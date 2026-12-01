@@ -371,22 +371,68 @@ export function FlyoutAccount({
 
 /** ポップアップ全体の枠。中が長いときは、ポップアップの中だけをスクロールする。 */
 /**
- * ポップアップの中身を包み、開いている間は高さを縮めない。
- * フォルダを折りたたんで中身が縮むと、ポップアップの位置 (画面からはみ出すときの補正) が
- * 変わり、カーソルが外に取り残されて、操作できないまま閉じてしまうため。
+ * ポップアップの中身を包む。
+ * フォルダを折りたたんで中身が縮むと、ポップアップの位置 (画面からはみ出すときの補正) も
+ * 変わり、カーソルがポップアップの外に取り残されて、操作できないまま閉じてしまうことがある。
+ * そこで、縮めた後もカーソルがポップアップの上に残るなら、位置と大きさをそのまま縮める。
+ * 外れてしまうなら、縮める前の高さに戻して、位置を動かさない (下に空きが残る)。
  * 開くたびに作り直されるので、高さの記録は開くたびに最初からになる。
  */
 export function FlyoutBody({ children }: { children: React.ReactNode }) {
   const inner = useRef<HTMLDivElement>(null);
   const [minHeight, setMinHeight] = useState(0);
+  const minHeightRef = useRef(0);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const element = inner.current;
     if (!element) return;
+    const onMove = (event: PointerEvent) => {
+      pointer.current = { x: event.clientX, y: event.clientY };
+    };
+    document.addEventListener("pointermove", onMove, true);
+    const popup = () =>
+      element.closest<HTMLElement>('[data-slot="popover-content"]');
+    const over = (rect: DOMRect | undefined) => {
+      const point = pointer.current;
+      return (
+        !!rect &&
+        !!point &&
+        point.x >= rect.left &&
+        point.x <= rect.right &&
+        point.y >= rect.top &&
+        point.y <= rect.bottom
+      );
+    };
+    let frame = 0;
+    const apply = (next: number) => {
+      minHeightRef.current = next;
+      setMinHeight(next);
+    };
     const observer = new ResizeObserver(() => {
-      setMinHeight((current) => Math.max(current, element.offsetHeight));
+      const height = element.offsetHeight;
+      const previous = minHeightRef.current;
+      if (height >= previous) {
+        apply(height);
+        return;
+      }
+      // 縮んだ。カーソルがいまポップアップの上にあるときだけ、縮めた後も上に残るかを確かめる。
+      const wasOver = over(popup()?.getBoundingClientRect());
+      apply(height);
+      if (!wasOver) return;
+      cancelAnimationFrame(frame);
+      // 縮めた後の位置は、次の描画までに決まる。
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          if (!over(popup()?.getBoundingClientRect())) apply(previous);
+        });
+      });
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointermove", onMove, true);
+    };
   }, []);
   return (
     <div style={{ minHeight }}>

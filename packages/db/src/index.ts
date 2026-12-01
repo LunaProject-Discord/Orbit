@@ -5,6 +5,7 @@ import * as schema from "./schema.js";
 export * from "./calendar-imip.js";
 export * from "./calendar-store.js";
 export * from "./holiday-calendars.js";
+export * from "./image-filter-lists.js";
 export * from "./schema.js";
 export { schema };
 
