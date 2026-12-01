@@ -2,7 +2,7 @@
 
 import { cn } from "cn";
 import { ChevronRightIcon, CircleAlertIcon } from "lucide-react";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { MailboxMark } from "@/components/mail/mailbox-icon";
 import {
   ContextMenu,
@@ -370,5 +370,32 @@ export function FlyoutAccount({
 }
 
 /** ポップアップ全体の枠。中が長いときは、ポップアップの中だけをスクロールする。 */
+/**
+ * ポップアップの中身を包み、開いている間は高さを縮めない。
+ * フォルダを折りたたんで中身が縮むと、ポップアップの位置 (画面からはみ出すときの補正) が
+ * 変わり、カーソルが外に取り残されて、操作できないまま閉じてしまうため。
+ * 開くたびに作り直されるので、高さの記録は開くたびに最初からになる。
+ */
+export function FlyoutBody({ children }: { children: React.ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [minHeight, setMinHeight] = useState(0);
+  useEffect(() => {
+    const element = inner.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setMinHeight((current) => Math.max(current, element.offsetHeight));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div style={{ minHeight }}>
+      <div ref={inner} className="flex flex-col gap-0.5">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export const FLYOUT_CLASS =
   "w-72 max-h-(--available-height) gap-0.5 overflow-y-auto p-1.5";

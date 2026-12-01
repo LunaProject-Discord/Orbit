@@ -20,6 +20,7 @@ import {
 import {
   FLYOUT_CLASS,
   FlyoutAccount,
+  FlyoutBody,
   type FlyoutFolderMenuInfo,
   FlyoutMenu,
   FlyoutMenuOpenContext,
@@ -969,7 +970,7 @@ function RailItem({
           data-rail-flyout=""
           className={FLYOUT_CLASS}
         >
-          {flyout.content}
+          {flyout.content && <FlyoutBody>{flyout.content}</FlyoutBody>}
         </PopoverContent>
       </Popover>,
     );
