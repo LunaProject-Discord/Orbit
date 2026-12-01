@@ -179,6 +179,27 @@ export function viewTitle(
   return monthTitle(first);
 }
 
+/**
+ * 週の表示の見出し。week は「2026年第49週」、months はその週にかかる月 (「12月」「11月〜12月」)。
+ * 週の番号は ISO 8601 の数え方 (その週の木曜日がある年の、何番目の週か)。日曜始まりの週でも、
+ * 真ん中の水曜日は同じ ISO の週に入るので、水曜日で数える。
+ */
+export function weekTitleParts(date: Temporal.PlainDate): {
+  week: string;
+  months: string;
+} {
+  const first = startOfWeek(date);
+  const last = first.add({ days: 6 });
+  const middle = first.add({ days: 3 });
+  return {
+    week: `${middle.yearOfWeek ?? middle.year}年第${middle.weekOfYear ?? 1}週`,
+    months:
+      first.month === last.month
+        ? `${first.month}月`
+        : `${first.month}月〜${last.month}月`,
+  };
+}
+
 /** 狭い画面の見出し (「11月」など)。今年以外なら年も付ける (「2027年1月」)。 */
 export function shortMonthTitle(
   date: Temporal.PlainDate,

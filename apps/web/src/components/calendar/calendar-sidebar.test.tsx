@@ -58,6 +58,7 @@ describe("サイドバーのカレンダーごとの通知", () => {
           onCreateEvent={() => {}}
           onToggleCalendar={() => {}}
           onShowOnly={() => {}}
+          onShowOnlyGroup={() => {}}
           onSetVisible={() => {}}
           onAddCalendar={() => {}}
           onRefreshCalendar={() => {}}
@@ -164,8 +165,10 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     container.remove();
   });
 
-  it("名前とアドレスを 2 行に出し、印のボタンと名前のどちらでも開閉する", () => {
+  it("名前とアドレスを 2 行に出し、印のボタンと名前のダブルクリックで開閉し、名前を押すとそれだけ表示する", () => {
     const today = Temporal.PlainDate.from("2026-11-27");
+    const shownOnly: string[][] = [];
+    const setVisible: [number, boolean][] = [];
     act(() =>
       root.render(
         <CalendarSidebar
@@ -189,7 +192,12 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
           onCreateEvent={() => {}}
           onToggleCalendar={() => {}}
           onShowOnly={() => {}}
-          onSetVisible={() => {}}
+          onShowOnlyGroup={(calendars) => {
+            shownOnly.push(calendars.map((calendar) => calendar.name));
+          }}
+          onSetVisible={(calendars, visible) => {
+            setVisible.push([calendars.length, visible]);
+          }}
           onAddCalendar={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
@@ -212,8 +220,51 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     act(() => mark?.click());
     expect(rows()).toBe(0);
     expect(name.getAttribute("aria-expanded")).toBe("false");
+    // 名前は、押すとそのまとまりのカレンダーだけを表示し (開閉はしない)、ダブルクリックで開閉する。
     act(() => name.click());
+    expect(rows()).toBe(0);
+    expect(shownOnly).toHaveLength(1);
+    expect(shownOnly[0]).toHaveLength(1);
+    act(() => {
+      name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
     expect(rows()).toBe(1);
+    // マウスでのダブルクリックは開閉だけ (1 回目のクリックで「だけ表示」にしない)。
+    vi.useFakeTimers();
+    try {
+      const before = shownOnly.length;
+      const mouse = (type: string, detail: number) =>
+        act(() => {
+          name.dispatchEvent(new MouseEvent(type, { bubbles: true, detail }));
+        });
+      mouse("click", 1);
+      mouse("click", 2);
+      mouse("dblclick", 2);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(rows()).toBe(0);
+      expect(shownOnly).toHaveLength(before);
+      // 1 回だけ押したときは、少し待ってから「だけ表示」にする。
+      mouse("click", 1);
+      expect(shownOnly).toHaveLength(before);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(shownOnly).toHaveLength(before + 1);
+      mouse("dblclick", 2);
+      expect(rows()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    // 小さなカレンダーの下の「すべて表示」「すべて非表示」。
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find(
+        (element) => element.textContent === label,
+      );
+    act(() => button("すべて非表示")?.click());
+    expect(setVisible).toEqual([[1, false]]);
+    expect(button("すべて表示")).toBeDefined();
   });
 
   it("折りたたんだアカウントを端末に覚え、開き直しても維持する", () => {
@@ -240,6 +291,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
         onCreateEvent={() => {}}
         onToggleCalendar={() => {}}
         onShowOnly={() => {}}
+        onShowOnlyGroup={() => {}}
         onSetVisible={() => {}}
         onAddCalendar={() => {}}
         onRefreshCalendar={() => {}}

@@ -24,7 +24,7 @@ import {
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Temporal } from "temporal-polyfill";
 import { AppSwitcher } from "@/components/brand/app-switcher";
 import { DefaultRemindersDialog } from "@/components/calendar/default-reminders-dialog";
@@ -70,6 +70,12 @@ import {
 import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
 import type { SyncStatus } from "@/lib/sync-status";
 
+/**
+ * 名前を 1 回押してから「だけ表示」にするまで待つ時間 (ms)。この間に 2 回目が来たら
+ * ダブルクリックとして開閉だけを行う。
+ */
+const DOUBLE_CLICK_MS = 250;
+
 /** オフライン中に押せないボタンに添える説明。 */
 const NEEDS_CONNECTION = "接続していないときは使えません";
 
@@ -108,6 +114,7 @@ export function CalendarSidebar({
   onCreateEvent,
   onToggleCalendar,
   onShowOnly,
+  onShowOnlyGroup,
   onSetVisible,
   onAddCalendar,
   onRefreshCalendar,
@@ -144,6 +151,8 @@ export function CalendarSidebar({
   onToggleCalendar: (calendar: Calendar) => void;
   /** そのカレンダーだけを表示し、ほかを隠す。 */
   onShowOnly: (calendar: Calendar) => void;
+  /** まとまり (アカウント) のカレンダーだけを表示し、ほかを隠す (名前を押したとき)。 */
+  onShowOnlyGroup: (calendars: readonly Calendar[]) => void;
   /** まとまり (アカウント) のカレンダーをまとめて表示する / 隠す。 */
   onSetVisible: (calendars: readonly Calendar[], visible: boolean) => void;
   onAddCalendar: () => void;
@@ -173,6 +182,21 @@ export function CalendarSidebar({
     toggle: toggleGroup,
     opened: openedGroup,
   } = useCollapsedIds("calendar.sidebar-collapsed");
+  /** 名前を 1 回押したあと、ダブルクリックかどうかを待っている間のタイマー。 */
+  const nameClick = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelNameClick = () => {
+    if (nameClick.current) clearTimeout(nameClick.current);
+    nameClick.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (nameClick.current) clearTimeout(nameClick.current);
+    },
+    [],
+  );
+  const allCalendars = loading
+    ? []
+    : groups.flatMap((group) => group.calendars);
   return (
     <div className="relative flex h-full flex-col bg-sidebar text-sidebar-foreground">
       {/* 余白と並びはメールのサイドバー (account-sidebar.tsx) と同じにする。 */}
@@ -222,6 +246,28 @@ export function CalendarSidebar({
           busyDays={busyDays}
           onSelect={onSelectDate}
         />
+        {/* 小さなカレンダーの右下。すべてのカレンダーをまとめて表示する / 隠す。 */}
+        {/* 上 (小さなカレンダーの下の余白 12px - 4px) と下 (4px + 一覧の上の余白 4px) を同じ 8px にする。 */}
+        <div className="-mt-1 flex justify-end gap-1 px-3 pb-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground"
+            disabled={allCalendars.every((calendar) => calendar.visible)}
+            onClick={() => onSetVisible(allCalendars, true)}
+          >
+            すべて表示
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground"
+            disabled={allCalendars.every((calendar) => !calendar.visible)}
+            onClick={() => onSetVisible(allCalendars, false)}
+          >
+            すべて非表示
+          </Button>
+        </div>
         <nav
           aria-label="カレンダー"
           className="flex flex-col gap-0.5 px-2 py-1"
@@ -277,11 +323,35 @@ export function CalendarSidebar({
                       {mark}
                     </GroupToggle>
                     {foldable ? (
+                      // 名前は、押すとそのまとまりのカレンダーだけを表示し、ダブルクリックで開閉する
+                      // (開閉は左の印でもできる)。ダブルクリックでは開閉だけにするので、1 回押した
+                      // あと少し待ち、2 回目が来なければ「だけ表示」にする。
                       <button
                         type="button"
                         aria-expanded={!isFolded}
-                        onClick={toggle}
-                        className={cn(GROUP_LABEL, GROUP_LABEL_ACTIVE)}
+                        title="クリックでこのカレンダーだけ表示、ダブルクリックで開閉"
+                        onClick={(event) => {
+                          // キーボード (detail が 0) は待たずにすぐ反映する。
+                          if (event.detail === 0) {
+                            onShowOnlyGroup(group.calendars);
+                            return;
+                          }
+                          cancelNameClick();
+                          if (event.detail !== 1) return;
+                          nameClick.current = setTimeout(() => {
+                            nameClick.current = null;
+                            onShowOnlyGroup(group.calendars);
+                          }, DOUBLE_CLICK_MS);
+                        }}
+                        onDoubleClick={() => {
+                          cancelNameClick();
+                          toggle();
+                        }}
+                        className={cn(
+                          GROUP_LABEL,
+                          GROUP_LABEL_ACTIVE,
+                          "select-none",
+                        )}
                       >
                         {label}
                       </button>
@@ -291,6 +361,12 @@ export function CalendarSidebar({
                   </ContextMenuTrigger>
                   {foldable && (
                     <ContextMenuContent className="w-56">
+                      <ContextMenuItem
+                        onClick={() => onShowOnlyGroup(group.calendars)}
+                      >
+                        <EyeIcon />
+                        これだけ表示
+                      </ContextMenuItem>
                       <ContextMenuItem
                         onClick={() => onSetVisible(group.calendars, true)}
                       >

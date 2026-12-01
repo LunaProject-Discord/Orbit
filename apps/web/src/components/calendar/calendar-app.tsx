@@ -33,10 +33,11 @@ import {
 import { useDeleteUndo } from "@/components/calendar/delete-undo";
 import { EventDetail } from "@/components/calendar/event-detail";
 import { EventEditor } from "@/components/calendar/event-editor";
+import { RollingText, WeekTitle } from "@/components/calendar/header-title";
 import { ImipSenderDialog } from "@/components/calendar/imip-sender-dialog";
 import { MobileMonth } from "@/components/calendar/mobile-month";
 import { MonthGrid } from "@/components/calendar/month-grid";
-import { PeriodStep, PeriodSwipe } from "@/components/calendar/period-swipe";
+import { PeriodSwipe } from "@/components/calendar/period-swipe";
 import type { RsvpChoice } from "@/components/calendar/rsvp-buttons";
 import {
   type ChangeScope,
@@ -106,6 +107,7 @@ import {
   toLocal,
   viewRange,
   viewTitle,
+  weekTitleParts,
 } from "@/lib/calendar/dates";
 import {
   attendeeEditableChanges,
@@ -556,8 +558,8 @@ export function CalendarApp({ user }: { user: User }) {
         to: range.to.add({ years: 1 }),
       };
     }
-    if (shownView === "month" && !medium) {
-      // スマホの月は、前後の月も描いておく (縦に払う途中に見せる)。
+    if (shownView === "month") {
+      // 月は、前後の月も描いておく (縦にずらす途中に見せる)。
       const first = date.with({ day: 1 });
       return {
         from: viewRange("month", first.subtract({ months: 1 })).from,
@@ -568,7 +570,7 @@ export function CalendarApp({ user }: { user: User }) {
       from: range.from.subtract({ days: pad }),
       to: range.to.add({ days: pad }),
     };
-  }, [shownView, range, extra.before, extra.after, medium, date, pad]);
+  }, [shownView, range, extra.before, extra.after, date, pad]);
 
   // 読み書きは端末の控え (CalendarClient) を通す。サーバーとの同期、SSE、
   // 送信待ちは client が受け持つ (ここで SSE を張ると接続が 2 本になる)。
@@ -831,13 +833,12 @@ export function CalendarApp({ user }: { user: User }) {
 
   /**
    * その日 (と表示) へ移る。animate が true なら、前後の向きに合わせて中身をずらしながら入れ替える
-   * (指で払ったときは PeriodSwipe が動かしているので false)。"vertical" なら、縦にずらして入れ替える
-   * (月を縦のホイールや縦に払う動きで移ったとき)。
+   * (指で払ったときは PeriodSwipe が動かしているので false)。
    */
   const goTo = (
     next: Temporal.PlainDate,
     nextView?: CalendarView,
-    animate: boolean | "vertical" = true,
+    animate = true,
   ) => {
     const update = () => {
       setSelected(null);
@@ -849,9 +850,8 @@ export function CalendarApp({ user }: { user: User }) {
       update();
       return;
     }
-    // スマホの月は縦にずらして移るので、ボタンで移るときも縦に動かす。
-    const vertical =
-      animate === "vertical" || (!medium && shownView === "month");
+    // 月は縦にずらして移るので、ボタンで移るときも縦に動かす。
+    const vertical = shownView === "month";
     const kind =
       nextView && nextView !== view
         ? "swap"
@@ -1170,8 +1170,15 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
   /** そのカレンダーだけを表示し、ほかのカレンダーを隠す。 */
-  const showOnlyCalendar = (calendar: Calendar) => {
-    const keep = new Set(mergedMembers(calendar).map((member) => member.id));
+  const showOnlyCalendar = (calendar: Calendar) =>
+    showOnlyCalendars([calendar]);
+  /** 渡したカレンダー (アカウントのカレンダーなど) だけを表示し、ほかのカレンダーを隠す。 */
+  const showOnlyCalendars = (targets: readonly Calendar[]) => {
+    const keep = new Set(
+      targets.flatMap((target) =>
+        mergedMembers(target).map((member) => member.id),
+      ),
+    );
     try {
       for (const other of calendars ?? []) {
         const visible = keep.has(other.id);
@@ -1524,7 +1531,6 @@ export function CalendarApp({ user }: { user: User }) {
     ? accounts.find((account) => account.id === selectedCalendar.accountId)
     : undefined;
 
-  const days = daysBetween(range.from, range.to);
   const views = medium ? DESKTOP_VIEWS : MOBILE_VIEWS;
   const showSidebar = medium && sidebarShown;
 
@@ -1549,29 +1555,20 @@ export function CalendarApp({ user }: { user: User }) {
     />
   ) : shownView === "month" ? (
     medium ? (
-      // 月は、ホイール・タッチパッド・指で払う動きで前後の月へ移る (縦でも横でも)。
-      <PeriodStep
-        className="flex-1"
-        onShift={(direction, axis) =>
-          goTo(
-            shiftDate("month", date, direction),
-            undefined,
-            axis === "y" ? "vertical" : true,
-          )
+      // 月は、スマホと同じく縦にずらして前後の月へ移る (指で払う、ホイール、タッチパッド)。
+      <MonthGrid
+        month={date.with({ day: 1 })}
+        items={shownItems}
+        movingKey={movingKey}
+        today={today}
+        holidays={holidays}
+        selectedKey={selectedItem?.key ?? null}
+        onSelect={onSelect}
+        onSelectDay={(day) => goTo(day, "day")}
+        onShiftMonth={(direction) =>
+          goTo(shiftDate("month", date, direction), undefined, false)
         }
-      >
-        <MonthGrid
-          month={date.with({ day: 1 })}
-          days={days}
-          items={shownItems}
-          movingKey={movingKey}
-          today={today}
-          holidays={holidays}
-          selectedKey={selectedItem?.key ?? null}
-          onSelect={onSelect}
-          onSelectDay={(day) => goTo(day, "day")}
-        />
-      </PeriodStep>
+      />
     ) : (
       <MobileMonth
         month={date.with({ day: 1 })}
@@ -1656,6 +1653,7 @@ export function CalendarApp({ user }: { user: User }) {
         holidays={holidays}
         selectedKey={selectedItem?.key ?? null}
         compact={!medium}
+        dayHeader={!(medium && shownView === "day")}
         onSelect={onSelect}
         onCreateAt={(day, minutes) => openCreate(day, minutes)}
         onSelectDay={(day) => goTo(day, "day")}
@@ -1685,6 +1683,7 @@ export function CalendarApp({ user }: { user: User }) {
       onCreateEvent={() => openCreate(date, nextHour(now))}
       onToggleCalendar={toggleCalendar}
       onShowOnly={showOnlyCalendar}
+      onShowOnlyGroup={showOnlyCalendars}
       onSetVisible={setCalendarsVisible}
       onAddCalendar={() => {
         setSidebarOpen(false);
@@ -1808,13 +1807,26 @@ export function CalendarApp({ user }: { user: User }) {
             >
               <ChevronRightIcon />
             </ToolbarButton>
-            <h1 className="ml-1 min-w-0 shrink truncate font-semibold text-lg">
-              {results
-                ? "検索結果"
-                : shownView === "agenda" && agendaMonth
-                  ? viewTitle("month", agendaMonth, today, dateStyle)
-                  : viewTitle(shownView, date, today, dateStyle)}
-            </h1>
+            {!results && shownView === "week" ? (
+              // 週は「2026年第49週 (11月〜12月)」。収まらなければ 2 行にする。
+              <WeekTitle className="ml-1" {...weekTitleParts(date)} />
+            ) : (
+              <h1 className="ml-1 min-w-0 shrink font-semibold text-lg">
+                {/* 予定一覧は、スクロールして見ている月が変わると、文字を上下にずらして入れ替える。 */}
+                <RollingText
+                  key={results ? "search" : shownView}
+                  text={
+                    results
+                      ? "検索結果"
+                      : shownView === "agenda" && agendaMonth
+                        ? viewTitle("month", agendaMonth, today, dateStyle)
+                        : viewTitle(shownView, date, today, dateStyle)
+                  }
+                  order={agendaMonth?.toString() ?? ""}
+                  roll={!results && shownView === "agenda"}
+                />
+              </h1>
+            )}
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!showSidebar && (
                 <SyncIndicator status={syncStatus} short className="shrink-0" />
@@ -1896,17 +1908,24 @@ export function CalendarApp({ user }: { user: User }) {
             >
               <MenuIcon />
             </Button>
-            <h1 className="min-w-0 shrink truncate font-semibold text-lg">
-              {shownView === "year"
-                ? viewTitle("year", date)
-                : shortMonthTitle(
-                    shownView === "agenda" && agendaMonth
-                      ? agendaMonth
-                      : shownView === "month"
-                        ? date
-                        : range.from,
-                    today,
-                  )}
+            <h1 className="min-w-0 shrink font-semibold text-lg">
+              <RollingText
+                key={shownView}
+                text={
+                  shownView === "year"
+                    ? viewTitle("year", date)
+                    : shortMonthTitle(
+                        shownView === "agenda" && agendaMonth
+                          ? agendaMonth
+                          : shownView === "month"
+                            ? date
+                            : range.from,
+                        today,
+                      )
+                }
+                order={agendaMonth?.toString() ?? ""}
+                roll={shownView === "agenda"}
+              />
             </h1>
             <div className="min-w-0 flex-1" />
             <SyncIndicator status={syncStatus} short className="shrink-0" />

@@ -18,6 +18,7 @@ import {
   toLocal,
   viewRange,
   viewTitle,
+  weekTitleParts,
 } from "@/lib/calendar/dates";
 
 const d = (value: string) => Temporal.PlainDate.from(value);
@@ -97,6 +98,26 @@ describe("viewTitle", () => {
     expect(viewTitle("month", d("2026-11-27"), today, formats)).toBe(
       "2026年11月",
     );
+  });
+
+  it("週の見出しは、年と週の番号、かかる月に分ける", () => {
+    expect(weekTitleParts(d("2026-12-01"))).toEqual({
+      week: "2026年第49週",
+      months: "11月〜12月",
+    });
+    expect(weekTitleParts(d("2026-12-09"))).toEqual({
+      week: "2026年第50週",
+      months: "12月",
+    });
+    // 年をまたぐ週は、週の番号を数える年 (木曜日のある年) を出す。
+    expect(weekTitleParts(d("2026-12-29"))).toEqual({
+      week: "2026年第53週",
+      months: "12月〜1月",
+    });
+    expect(weekTitleParts(d("2027-01-05"))).toEqual({
+      week: "2027年第1週",
+      months: "1月",
+    });
   });
 
   it("週は、月や年をまたぐときに両方の月を出す", () => {
