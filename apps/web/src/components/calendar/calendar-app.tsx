@@ -36,7 +36,7 @@ import { EventEditor } from "@/components/calendar/event-editor";
 import { ImipSenderDialog } from "@/components/calendar/imip-sender-dialog";
 import { MobileMonth } from "@/components/calendar/mobile-month";
 import { MonthGrid } from "@/components/calendar/month-grid";
-import { PeriodSwipe } from "@/components/calendar/period-swipe";
+import { PeriodStep, PeriodSwipe } from "@/components/calendar/period-swipe";
 import type { RsvpChoice } from "@/components/calendar/rsvp-buttons";
 import {
   type ChangeScope,
@@ -831,12 +831,13 @@ export function CalendarApp({ user }: { user: User }) {
 
   /**
    * その日 (と表示) へ移る。animate が true なら、前後の向きに合わせて中身をずらしながら入れ替える
-   * (指で払ったときは PeriodSwipe が動かしているので false)。
+   * (指で払ったときは PeriodSwipe が動かしているので false)。"vertical" なら、縦にずらして入れ替える
+   * (月を縦のホイールや縦に払う動きで移ったとき)。
    */
   const goTo = (
     next: Temporal.PlainDate,
     nextView?: CalendarView,
-    animate = true,
+    animate: boolean | "vertical" = true,
   ) => {
     const update = () => {
       setSelected(null);
@@ -849,7 +850,8 @@ export function CalendarApp({ user }: { user: User }) {
       return;
     }
     // スマホの月は縦にずらして移るので、ボタンで移るときも縦に動かす。
-    const vertical = !medium && shownView === "month";
+    const vertical =
+      animate === "vertical" || (!medium && shownView === "month");
     const kind =
       nextView && nextView !== view
         ? "swap"
@@ -1547,17 +1549,29 @@ export function CalendarApp({ user }: { user: User }) {
     />
   ) : shownView === "month" ? (
     medium ? (
-      <MonthGrid
-        month={date.with({ day: 1 })}
-        days={days}
-        items={shownItems}
-        movingKey={movingKey}
-        today={today}
-        holidays={holidays}
-        selectedKey={selectedItem?.key ?? null}
-        onSelect={onSelect}
-        onSelectDay={(day) => goTo(day, "day")}
-      />
+      // 月は、ホイール・タッチパッド・指で払う動きで前後の月へ移る (縦でも横でも)。
+      <PeriodStep
+        className="flex-1"
+        onShift={(direction, axis) =>
+          goTo(
+            shiftDate("month", date, direction),
+            undefined,
+            axis === "y" ? "vertical" : true,
+          )
+        }
+      >
+        <MonthGrid
+          month={date.with({ day: 1 })}
+          days={days}
+          items={shownItems}
+          movingKey={movingKey}
+          today={today}
+          holidays={holidays}
+          selectedKey={selectedItem?.key ?? null}
+          onSelect={onSelect}
+          onSelectDay={(day) => goTo(day, "day")}
+        />
+      </PeriodStep>
     ) : (
       <MobileMonth
         month={date.with({ day: 1 })}
@@ -1599,9 +1613,10 @@ export function CalendarApp({ user }: { user: User }) {
       />
     </AgendaScroller>
   ) : shownView === "year" ? (
-    // 年も、横に払って前後の年へ移る。
+    // 年も、横に払って前後の年へ移る (縦にスクロールしない高さなら、縦のホイールでも移る)。
     <PeriodSwipe
       axis="x"
+      crossWheel
       className="flex-1"
       resetKey={`year:${date.year}`}
       onShift={(direction) =>
@@ -1749,7 +1764,11 @@ export function CalendarApp({ user }: { user: User }) {
         </aside>
       )}
       {/* @container/pane: 検索欄の幅を、Mail と同じく置き場所の幅で決める (狭いと虫めがねだけ)。 */}
-      <main className="@container/pane relative flex min-w-0 flex-1 flex-col [view-transition-name:app-main]">
+      {/* data-sidebar-resize: サイドバーの開閉の間、幅を少しずつ変える (globals.css)。 */}
+      <main
+        data-sidebar-resize=""
+        className="@container/pane relative flex min-w-0 flex-1 flex-col [view-transition-name:app-main]"
+      >
         <span
           ref={openAnchorRef}
           aria-hidden="true"
