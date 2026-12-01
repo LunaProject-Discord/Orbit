@@ -24,7 +24,7 @@ import {
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Temporal } from "temporal-polyfill";
 import { AppSwitcher } from "@/components/brand/app-switcher";
 import { DefaultRemindersDialog } from "@/components/calendar/default-reminders-dialog";
@@ -69,6 +69,12 @@ import {
 } from "@/lib/calendar/notification-settings";
 import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
 import type { SyncStatus } from "@/lib/sync-status";
+
+/**
+ * 名前を 1 回押してから「だけ表示」にするまで待つ時間 (ms)。この間に 2 回目が来たら
+ * ダブルクリックとして開閉だけを行う。
+ */
+const DOUBLE_CLICK_MS = 250;
 
 /** オフライン中に押せないボタンに添える説明。 */
 const NEEDS_CONNECTION = "接続していないときは使えません";
@@ -176,6 +182,18 @@ export function CalendarSidebar({
     toggle: toggleGroup,
     opened: openedGroup,
   } = useCollapsedIds("calendar.sidebar-collapsed");
+  /** 名前を 1 回押したあと、ダブルクリックかどうかを待っている間のタイマー。 */
+  const nameClick = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelNameClick = () => {
+    if (nameClick.current) clearTimeout(nameClick.current);
+    nameClick.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (nameClick.current) clearTimeout(nameClick.current);
+    },
+    [],
+  );
   const allCalendars = loading
     ? []
     : groups.flatMap((group) => group.calendars);
@@ -306,14 +324,29 @@ export function CalendarSidebar({
                     </GroupToggle>
                     {foldable ? (
                       // 名前は、押すとそのまとまりのカレンダーだけを表示し、ダブルクリックで開閉する
-                      // (開閉は左の印でもできる)。ダブルクリックの 1 回目でも「だけ表示」になるが、
-                      // 2 回押しても結果は同じなので、待たずにすぐ反映する。
+                      // (開閉は左の印でもできる)。ダブルクリックでは開閉だけにするので、1 回押した
+                      // あと少し待ち、2 回目が来なければ「だけ表示」にする。
                       <button
                         type="button"
                         aria-expanded={!isFolded}
                         title="クリックでこのカレンダーだけ表示、ダブルクリックで開閉"
-                        onClick={() => onShowOnlyGroup(group.calendars)}
-                        onDoubleClick={toggle}
+                        onClick={(event) => {
+                          // キーボード (detail が 0) は待たずにすぐ反映する。
+                          if (event.detail === 0) {
+                            onShowOnlyGroup(group.calendars);
+                            return;
+                          }
+                          cancelNameClick();
+                          if (event.detail !== 1) return;
+                          nameClick.current = setTimeout(() => {
+                            nameClick.current = null;
+                            onShowOnlyGroup(group.calendars);
+                          }, DOUBLE_CLICK_MS);
+                        }}
+                        onDoubleClick={() => {
+                          cancelNameClick();
+                          toggle();
+                        }}
                         className={cn(
                           GROUP_LABEL,
                           GROUP_LABEL_ACTIVE,

@@ -229,6 +229,34 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
       name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
     expect(rows()).toBe(1);
+    // マウスでのダブルクリックは開閉だけ (1 回目のクリックで「だけ表示」にしない)。
+    vi.useFakeTimers();
+    try {
+      const before = shownOnly.length;
+      const mouse = (type: string, detail: number) =>
+        act(() => {
+          name.dispatchEvent(new MouseEvent(type, { bubbles: true, detail }));
+        });
+      mouse("click", 1);
+      mouse("click", 2);
+      mouse("dblclick", 2);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(rows()).toBe(0);
+      expect(shownOnly).toHaveLength(before);
+      // 1 回だけ押したときは、少し待ってから「だけ表示」にする。
+      mouse("click", 1);
+      expect(shownOnly).toHaveLength(before);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(shownOnly).toHaveLength(before + 1);
+      mouse("dblclick", 2);
+      expect(rows()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
     // 小さなカレンダーの下の「すべて表示」「すべて非表示」。
     const button = (label: string) =>
       [...container.querySelectorAll("button")].find(

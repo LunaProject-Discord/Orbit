@@ -37,7 +37,7 @@ import { RollingText, WeekTitle } from "@/components/calendar/header-title";
 import { ImipSenderDialog } from "@/components/calendar/imip-sender-dialog";
 import { MobileMonth } from "@/components/calendar/mobile-month";
 import { MonthGrid } from "@/components/calendar/month-grid";
-import { PeriodStep, PeriodSwipe } from "@/components/calendar/period-swipe";
+import { PeriodSwipe } from "@/components/calendar/period-swipe";
 import type { RsvpChoice } from "@/components/calendar/rsvp-buttons";
 import {
   type ChangeScope,
@@ -558,8 +558,8 @@ export function CalendarApp({ user }: { user: User }) {
         to: range.to.add({ years: 1 }),
       };
     }
-    if (shownView === "month" && !medium) {
-      // スマホの月は、前後の月も描いておく (縦に払う途中に見せる)。
+    if (shownView === "month") {
+      // 月は、前後の月も描いておく (縦にずらす途中に見せる)。
       const first = date.with({ day: 1 });
       return {
         from: viewRange("month", first.subtract({ months: 1 })).from,
@@ -570,7 +570,7 @@ export function CalendarApp({ user }: { user: User }) {
       from: range.from.subtract({ days: pad }),
       to: range.to.add({ days: pad }),
     };
-  }, [shownView, range, extra.before, extra.after, medium, date, pad]);
+  }, [shownView, range, extra.before, extra.after, date, pad]);
 
   // 読み書きは端末の控え (CalendarClient) を通す。サーバーとの同期、SSE、
   // 送信待ちは client が受け持つ (ここで SSE を張ると接続が 2 本になる)。
@@ -833,13 +833,12 @@ export function CalendarApp({ user }: { user: User }) {
 
   /**
    * その日 (と表示) へ移る。animate が true なら、前後の向きに合わせて中身をずらしながら入れ替える
-   * (指で払ったときは PeriodSwipe が動かしているので false)。"vertical" なら、縦にずらして入れ替える
-   * (月を縦のホイールや縦に払う動きで移ったとき)。
+   * (指で払ったときは PeriodSwipe が動かしているので false)。
    */
   const goTo = (
     next: Temporal.PlainDate,
     nextView?: CalendarView,
-    animate: boolean | "vertical" = true,
+    animate = true,
   ) => {
     const update = () => {
       setSelected(null);
@@ -851,9 +850,8 @@ export function CalendarApp({ user }: { user: User }) {
       update();
       return;
     }
-    // スマホの月は縦にずらして移るので、ボタンで移るときも縦に動かす。
-    const vertical =
-      animate === "vertical" || (!medium && shownView === "month");
+    // 月は縦にずらして移るので、ボタンで移るときも縦に動かす。
+    const vertical = shownView === "month";
     const kind =
       nextView && nextView !== view
         ? "swap"
@@ -1533,7 +1531,6 @@ export function CalendarApp({ user }: { user: User }) {
     ? accounts.find((account) => account.id === selectedCalendar.accountId)
     : undefined;
 
-  const days = daysBetween(range.from, range.to);
   const views = medium ? DESKTOP_VIEWS : MOBILE_VIEWS;
   const showSidebar = medium && sidebarShown;
 
@@ -1558,29 +1555,20 @@ export function CalendarApp({ user }: { user: User }) {
     />
   ) : shownView === "month" ? (
     medium ? (
-      // 月は、ホイール・タッチパッド・指で払う動きで前後の月へ移る (縦でも横でも)。
-      <PeriodStep
-        className="flex-1"
-        onShift={(direction, axis) =>
-          goTo(
-            shiftDate("month", date, direction),
-            undefined,
-            axis === "y" ? "vertical" : true,
-          )
+      // 月は、スマホと同じく縦にずらして前後の月へ移る (指で払う、ホイール、タッチパッド)。
+      <MonthGrid
+        month={date.with({ day: 1 })}
+        items={shownItems}
+        movingKey={movingKey}
+        today={today}
+        holidays={holidays}
+        selectedKey={selectedItem?.key ?? null}
+        onSelect={onSelect}
+        onSelectDay={(day) => goTo(day, "day")}
+        onShiftMonth={(direction) =>
+          goTo(shiftDate("month", date, direction), undefined, false)
         }
-      >
-        <MonthGrid
-          month={date.with({ day: 1 })}
-          days={days}
-          items={shownItems}
-          movingKey={movingKey}
-          today={today}
-          holidays={holidays}
-          selectedKey={selectedItem?.key ?? null}
-          onSelect={onSelect}
-          onSelectDay={(day) => goTo(day, "day")}
-        />
-      </PeriodStep>
+      />
     ) : (
       <MobileMonth
         month={date.with({ day: 1 })}

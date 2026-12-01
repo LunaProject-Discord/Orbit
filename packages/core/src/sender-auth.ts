@@ -551,10 +551,17 @@ export function displayNameMismatch(
   return null;
 }
 
-/** DMARC の合格が、差出人のアドレスのドメインについてのものか。ドメインが書かれていなければ一致とみなさない。 */
+/**
+ * DMARC の合格が、差出人のアドレスのドメインについてのものか。ドメインが書かれていなければ一致とみなさない。
+ * Gmail はサブドメインの差出人 (updates@e.stripe.com) でも、組織のドメインの方針で判定したときは
+ * header.from に組織のドメイン (stripe.com) を書くので、差出人の組織のドメインと同じなら一致とみなす。
+ */
 function dmarcAligned(dmarc: AuthMethodResult, fromDomain: string): boolean {
   if (!dmarc.domain) return false;
-  return dmarc.domain === fromDomain;
+  return (
+    dmarc.domain === fromDomain ||
+    dmarc.domain === organizationalDomain(fromDomain)
+  );
 }
 
 /** いずれかの認証に合格しているか (どのドメインについてかは問わない)。 */

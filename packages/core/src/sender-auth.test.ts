@@ -141,6 +141,37 @@ describe("checkSender", () => {
     expect(checkSender(from, auth).verified).toBe(false);
   });
 
+  it("サブドメインの差出人で、header.from が組織のドメインなら確認済み (Gmail)", () => {
+    const auth = parseAuthenticationResults(
+      "mx.google.com; dkim=pass header.i=@e.stripe.com; spf=pass smtp.mailfrom=bounce@potomac1050.mktomail.com; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=stripe.com",
+    );
+    const check = checkSender(
+      { name: "Stripe", address: "updates@e.stripe.com" },
+      auth,
+    );
+    expect(check.verified).toBe(true);
+    expect(check.warnings).toEqual([]);
+  });
+
+  it("header.from が差出人の組織のドメインより上 (公開の末尾) なら確認済みにしない", () => {
+    const auth = parseAuthenticationResults(
+      "mx.example; dmarc=pass header.from=co.jp",
+    );
+    expect(checkSender({ address: "news@example.co.jp" }, auth).verified).toBe(
+      false,
+    );
+  });
+
+  it("header.from が差出人の親でない別の組織なら確認済みにしない", () => {
+    const auth = parseAuthenticationResults(
+      "mx.example; dmarc=pass header.from=stripe.com",
+    );
+    expect(
+      checkSender({ address: "updates@e.stripe.com.evil.example" }, auth)
+        .verified,
+    ).toBe(false);
+  });
+
   it("DMARC に不合格なら警告", () => {
     const auth = parseAuthenticationResults(
       "mx.example; dmarc=fail header.from=example.com",
