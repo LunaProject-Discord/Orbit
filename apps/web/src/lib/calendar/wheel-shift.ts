@@ -86,12 +86,24 @@ export function wheelAxis(
   return Math.abs(event.deltaX) > Math.abs(event.deltaY) ? "x" : "y";
 }
 
+/**
+ * 画面が固まっていた (描き直しなどで、この間 (ms) 以上コマが進まなかった) と見る長さ。
+ * 固まっている間の入力は、あとから 1 つにまとまって届く (間が空き、量も大きく見える)。
+ */
+export const WHEEL_STALL_MS = 50;
+/** 向きが変わったと見るのに要る、逆向きの入力の続く数 (指を離すときの小さな逆向きを除く)。 */
+export const WHEEL_REVERSE_COUNT = 2;
+
 /** 期間を移した直後の、慣性の続きを捨てる門。 */
 export function createWheelGate() {
   let closed = false;
   let lastSign = 0;
   let lastTime = Number.NEGATIVE_INFINITY;
   let closedAt = Number.NEGATIVE_INFINITY;
+  /** 閉じたときの向き。 */
+  let closedSign = 0;
+  /** 閉じたあと、逆向きの入力が続いた数。 */
+  let reversed = 0;
   /** 最後の入力が、間を空けて届いた大きな入力 (マウスのホイールの 1 目盛り) だったか。 */
   let lastIsolated = false;
   /** 閉じたきっかけが、マウスのホイールの 1 目盛りだったか。 */
@@ -99,14 +111,28 @@ export function createWheelGate() {
   /** 直近 (WHEEL_RISE_WINDOW_MS) の入力の大きさ。 */
   let recent: { time: number; abs: number }[] = [];
   return {
-    /** 期間を移したときに呼ぶ。次の動きが始まるまで、入力を受け付けない。 */
+    /**
+     * 期間を移したときに呼ぶ。次の動きが始まるまで、入力を受け付けない。
+     * 移る動きが終わって中身を描き直すときにも呼び、待つ時間をそこから数え直す。
+     */
     close() {
+      if (!closed) {
+        closedByNotch = lastIsolated;
+        closedSign = lastSign;
+      }
       closed = true;
       closedAt = lastTime;
-      closedByNotch = lastIsolated;
+      reversed = 0;
     },
-    /** この入力を使ってよいか。慣性の続きなら false。 */
-    accepts(sample: WheelSample): boolean {
+    /** 閉じているか。 */
+    isClosed() {
+      return closed;
+    },
+    /**
+     * この入力を使ってよいか。慣性の続きなら false。
+     * stalled: この入力の前に画面が固まっていたか (まとまって届いた入力は、新しい動きと見ない)。
+     */
+    accepts(sample: WheelSample, stalled = false): boolean {
       const abs = Math.abs(sample.delta);
       const sign = Math.sign(sample.delta);
       const gap = sample.time - lastTime > WHEEL_GAP_MS;
@@ -119,20 +145,23 @@ export function createWheelGate() {
         Number.POSITIVE_INFINITY,
       );
       const rose =
+        !stalled &&
         sinceClose > WHEEL_RISE_HOLD_MS &&
         abs >= low * WHEEL_RISE_RATIO &&
         abs >= low + WHEEL_RISE_PX;
+      reversed = closedSign !== 0 && sign !== closedSign ? reversed + 1 : 0;
       const fresh =
         sample.notch ||
         (gap &&
-          (sinceClose > WHEEL_HOLD_MS ||
+          ((!stalled && sinceClose > WHEEL_HOLD_MS) ||
             (closedByNotch && abs >= WHEEL_NOTCH_PX))) ||
         rose ||
-        (lastSign !== 0 && sign !== lastSign);
+        reversed >= WHEEL_REVERSE_COUNT;
       lastIsolated = sample.notch || (gap && abs >= WHEEL_NOTCH_PX);
       lastSign = sign;
       lastTime = sample.time;
-      recent.push({ time: sample.time, abs });
+      // まとまって届いた入力は量が大きいので、大きくなったかの比べる相手にしない。
+      if (!stalled) recent.push({ time: sample.time, abs });
       if (!closed) return true;
       if (!fresh) return false;
       closed = false;
@@ -150,8 +179,15 @@ export function createWheelStepper(threshold = WHEEL_STEP_PX) {
   let total = 0;
   let totalTime = Number.NEGATIVE_INFINITY;
   return {
-    push(sample: WheelSample): 1 | -1 | null {
-      if (!gate.accepts(sample)) return null;
+    /** これ以上は移らないよう、門を閉じ直す (移る動きが終わって中身を描き直すとき)。 */
+    hold() {
+      if (gate.isClosed()) gate.close();
+    },
+    isClosed() {
+      return gate.isClosed();
+    },
+    push(sample: WheelSample, stalled = false): 1 | -1 | null {
+      if (!gate.accepts(sample, stalled)) return null;
       if (sample.time - totalTime > WHEEL_STALE_MS) total = 0;
       totalTime = sample.time;
       total += sample.delta;

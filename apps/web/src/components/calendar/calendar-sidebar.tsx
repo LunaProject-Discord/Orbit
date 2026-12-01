@@ -71,6 +71,9 @@ import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
 import { doubleClickMs, loadDoubleClickMs } from "@/lib/desktop/double-click";
 import type { SyncStatus } from "@/lib/sync-status";
 
+/** ダブルクリックを待つ時間に足す余裕 (ms)。OS の判定とタイマーのずれの分。 */
+const DOUBLE_CLICK_MARGIN_MS = 40;
+
 /** オフライン中に押せないボタンに添える説明。 */
 const NEEDS_CONNECTION = "接続していないときは使えません";
 
@@ -179,6 +182,8 @@ export function CalendarSidebar({
   } = useCollapsedIds("calendar.sidebar-collapsed");
   /** 名前を 1 回押したあと、ダブルクリックかどうかを待っている間のタイマー。 */
   const nameClick = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 名前を押し始めた時刻 (イベントの timeStamp)。 */
+  const nameDownAt = useRef(Number.POSITIVE_INFINITY);
   const cancelNameClick = () => {
     if (nameClick.current) clearTimeout(nameClick.current);
     nameClick.current = null;
@@ -333,6 +338,14 @@ export function CalendarSidebar({
                         type="button"
                         aria-expanded={!isFolded}
                         title="クリックでこのカレンダーだけ表示、ダブルクリックで開閉"
+                        onPointerDown={(event) => {
+                          if (event.button !== 0) return;
+                          // 2 回目を押し始めた時点で、待っていた「だけ表示」を取り消す。OS は
+                          // 押し始めの間隔でダブルクリックかを決めるので、離すまで待つと、
+                          // 間隔ぎりぎりの 2 回目で「だけ表示」と開閉の両方が動いてしまう。
+                          cancelNameClick();
+                          nameDownAt.current = event.timeStamp;
+                        }}
                         onClick={(event) => {
                           // キーボード (detail が 0) は待たずにすぐ反映する。
                           if (event.detail === 0) {
@@ -341,10 +354,20 @@ export function CalendarSidebar({
                           }
                           cancelNameClick();
                           if (event.detail !== 1) return;
-                          nameClick.current = setTimeout(() => {
-                            nameClick.current = null;
-                            onShowOnlyGroup(group.calendars);
-                          }, doubleClickMs());
+                          // 待つのは、押し始めてから OS のダブルクリックの間隔が過ぎるまで
+                          // (少し余裕を足す)。
+                          const held = Math.max(
+                            0,
+                            event.timeStamp - nameDownAt.current,
+                          );
+                          nameClick.current = setTimeout(
+                            () => {
+                              nameClick.current = null;
+                              onShowOnlyGroup(group.calendars);
+                            },
+                            Math.max(0, doubleClickMs() - held) +
+                              DOUBLE_CLICK_MARGIN_MS,
+                          );
                         }}
                         onDoubleClick={() => {
                           cancelNameClick();

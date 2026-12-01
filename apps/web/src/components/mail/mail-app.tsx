@@ -4184,8 +4184,11 @@ const MailView = memo(function MailView({
         </div>
       </aside>
 
+      {/* data-sidebar-resize: サイドバーと帯を入れ替える間、幅を少しずつ変える (globals.css)。 */}
+      {/* 変わる幅は、サイドバーの幅から帯の幅 (md:w-12) を引いた分。 */}
       <main
-        className="flex min-h-0 min-w-0 flex-1 [view-transition-name:app-main]"
+        data-sidebar-resize=""
+        className="flex min-h-0 min-w-0 flex-1 [--sidebar-resize-delta:calc(var(--sidebar-width)-3rem)] [view-transition-name:app-main]"
         // 作成専用のウィンドウでは、作成画面がこの上を覆うので、ここの上部の行はタイトルバーにしない
         // (細いタイトルバーを出す)。
         data-titlebar-off={standaloneCompose ? "" : undefined}

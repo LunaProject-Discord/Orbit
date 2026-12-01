@@ -135,11 +135,46 @@ describe("createWheelGate", () => {
     expect(gate.accepts(px(240, 140))).toBe(false);
     expect(gate.accepts(px(70, 156))).toBe(false);
   });
-  it("向きが変わったら、新しい動きとして受け付ける", () => {
+  it("向きが変わったら、新しい動きとして受け付ける (1 つだけの小さな逆向きは除く)", () => {
     const gate = createWheelGate();
     gate.accepts(px(80, 0));
     gate.close();
-    expect(gate.accepts(px(-2, 16))).toBe(true);
+    // 指を離すときに 1 つだけ混ざる逆向きでは開かず、続く慣性も捨てる。
+    expect(gate.accepts(px(-1, 16))).toBe(false);
+    expect(gate.accepts(px(60, 32))).toBe(false);
+    // 逆向きが続いたら、新しい動き。
+    expect(gate.accepts(px(-2, 48))).toBe(false);
+    expect(gate.accepts(px(-6, 64))).toBe(true);
+  });
+  it("画面が固まってまとまって届いた入力では、間が空いていても大きくても開かない", () => {
+    const gate = createWheelGate();
+    gate.accepts(px(20, 0));
+    gate.accepts(px(60, 16));
+    gate.close();
+    let time = 16;
+    for (let delta = 55; delta > 20; delta *= 0.95) {
+      time += 16;
+      expect(gate.accepts(px(delta, time))).toBe(false);
+    }
+    // 待つ時間を過ぎたあと、描き直しで 200ms 固まり、その間の入力がまとまって届く。
+    expect(time).toBeGreaterThan(300);
+    time += 200;
+    expect(gate.accepts(px(180, time), true)).toBe(false);
+    // そのあとの慣性の続きも捨てる (まとまった入力とは比べない)。
+    expect(gate.accepts(px(14, time + 16))).toBe(false);
+    expect(gate.accepts(px(13, time + 32))).toBe(false);
+    // 固まっていないときに間が空いたら、新しい動き。
+    expect(gate.accepts(px(3, time + 600))).toBe(true);
+  });
+  it("閉じ直すと、待つ時間をそこから数え直す", () => {
+    const gate = createWheelGate();
+    gate.accepts(px(80, 0));
+    gate.close();
+    expect(gate.accepts(px(40, 400))).toBe(false);
+    gate.close();
+    // 最初に閉じてからは 450ms を過ぎているが、閉じ直してからは過ぎていない。
+    expect(gate.accepts(px(30, 500))).toBe(false);
+    expect(gate.isClosed()).toBe(true);
   });
   it("目盛りのあるホイールは、いつでも受け付ける", () => {
     const gate = createWheelGate();
