@@ -94,13 +94,46 @@ describe("createWheelGate", () => {
     mouse.close();
     expect(mouse.accepts(px(100, 160))).toBe(true);
   });
-  it("動きが大きくなったら、新しい動きとして受け付ける", () => {
+  it("慣性が小さくなったあとで大きく動いたら、新しい動きとして受け付ける", () => {
     const gate = createWheelGate();
     gate.accepts(px(80, 0));
     gate.close();
-    expect(gate.accepts(px(20, 16))).toBe(false);
-    expect(gate.accepts(px(3, 32))).toBe(false);
-    expect(gate.accepts(px(15, 48))).toBe(true);
+    // 慣性 (だんだん小さくなる)。
+    let time = 0;
+    for (let delta = 70; delta > 6; delta *= 0.9) {
+      time += 16;
+      expect(gate.accepts(px(delta, time))).toBe(false);
+    }
+    // 慣性が続いているうちに、もう一度払う。
+    expect(gate.accepts(px(12, time + 16))).toBe(false);
+    expect(gate.accepts(px(45, time + 32))).toBe(true);
+  });
+  it("指を動かしている途中で閉じても、その動きの続き (速くなっていく) では開かない", () => {
+    const gate = createWheelGate();
+    let time = 0;
+    for (const delta of [2, 6, 15, 30, 55]) {
+      time += 16;
+      gate.accepts(px(delta, time));
+    }
+    gate.close();
+    // まだ速くなっていく指の動き、そのあとの慣性 (揺れと、2 回分がまとまった入力を含む)。
+    const rest = [90, 120, 140, 130];
+    for (let delta = 120; delta > 1; delta *= 0.94) rest.push(delta);
+    let opened = 0;
+    rest.forEach((delta, index) => {
+      time += 16;
+      const jitter = index % 7 === 3 ? 2 : index % 5 === 0 ? 0.8 : 1;
+      if (gate.accepts(px(delta * jitter, time))) opened += 1;
+    });
+    expect(opened).toBe(0);
+  });
+  it("描き直しで間が空き、何回分かがまとまって届いた慣性では開かない", () => {
+    const gate = createWheelGate();
+    gate.accepts(px(20, 0));
+    gate.accepts(px(60, 16));
+    gate.close();
+    expect(gate.accepts(px(240, 140))).toBe(false);
+    expect(gate.accepts(px(70, 156))).toBe(false);
   });
   it("向きが変わったら、新しい動きとして受け付ける", () => {
     const gate = createWheelGate();

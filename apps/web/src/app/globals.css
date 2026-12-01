@@ -768,19 +768,39 @@ html[data-transition="sidebar"]::view-transition-new(app-main) {
 }
 /*
  * Calendar の右側 (data-sidebar-resize) は、サイドバーの開閉の間、絵の枠だけでなく実際の幅を
- * 少しずつ変える (日や時間の列が、広がる・縮むのに合わせて並び直る)。新しい状態の要素の左の余白を
- * サイドバーの幅の分から 0 へ動かし、絵の枠はその要素の今の位置と大きさにそのまま合わせる
- * (枠を別に動かすと二重に動く)。時間と緩急はサイドバーの開閉と同じ。
+ * 少しずつ変える (日や時間の列が、広がる・縮むのに合わせて並び直る)。時間と緩急はサイドバーの
+ * 開閉と同じ。
+ *
+ * 要素の枠 (絵の枠) は、開閉の間ずっと「広いほう」の位置と大きさのまま動かさず、左の透明な線の
+ * 太さをサイドバーの幅の分から 0 へ (開くときは 0 から) 変えて、中身の幅を変える。枠ごと余白で
+ * 動かすと、絵の枠が画面の点の途中の位置に置かれ、右端の検索欄などが 1 点ずつ揺れて文字もにじむ。
+ * 線の太さは画面の点の単位に丸められるので、中身はいつも点にそろう。
+ * 地の色は線の内側だけに敷き、線の所 (サイドバーが見える所) は透かす。
  */
 @keyframes orbit-main-widen {
   from {
-    margin-left: var(--sidebar-width);
+    border-left-width: var(--sidebar-width);
+  }
+  to {
+    border-left-width: 0;
   }
 }
 @keyframes orbit-main-narrow {
   from {
     margin-left: calc(var(--sidebar-width) * -1);
+    border-left-width: 0;
   }
+  to {
+    margin-left: calc(var(--sidebar-width) * -1);
+    border-left-width: var(--sidebar-width);
+  }
+}
+html[data-transition="sidebar"][data-transition-phase="new"]
+  [data-sidebar-resize] {
+  border-left-style: solid;
+  border-left-color: transparent;
+  background-color: var(--background);
+  background-clip: padding-box;
 }
 html[data-transition="sidebar"][data-transition-phase="new"][data-transition-detail="close"]
   [data-sidebar-resize] {
@@ -794,6 +814,11 @@ html[data-transition="sidebar"]:has(
     [data-sidebar-resize]
   )::view-transition-group(app-main) {
   animation: none;
+}
+html[data-transition="sidebar"]:has([data-sidebar-resize])::view-transition-new(
+    app-main
+  ) {
+  background: none;
 }
 
 /*

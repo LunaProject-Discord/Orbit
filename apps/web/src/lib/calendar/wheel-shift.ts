@@ -8,15 +8,29 @@
 
 /** これより間が空いた入力は、新しい動きとして受け付ける (ms)。慣性の入力は 1 コマごとに届く。 */
 export const WHEEL_GAP_MS = 70;
-/** 前の入力よりこれ以上大きくなったら、新しい動きとして受け付ける (px)。慣性は小さくなっていく。 */
-export const WHEEL_RISE = 4;
 /**
- * 期間を移した直後のこの間 (ms) は、間が空いただけの小さな入力を新しい動きとして受け付けない。
- * 移した直後は画面の描き直しで入力の処理が遅れ、慣性の続きでも間が空いて見えることがあるため。
- * マウスのホイールの 1 目盛りのような大きな入力 (WHEEL_NOTCH_PX 以上) は受け付ける。
+ * 期間を移した直後のこの間 (ms) は、間が空いただけの入力を新しい動きとして受け付けない。
+ * 移した直後は画面の描き直しで入力の処理が遅れ、慣性の続きでも間が空いて (何回分かがまとまって
+ * 大きく) 見えることがあるため。間を空けて届いた大きな入力 (マウスのホイールの 1 目盛り、
+ * WHEEL_NOTCH_PX 以上) で移した直後だけは、次の 1 目盛りを受け付ける。
  */
 export const WHEEL_HOLD_MS = 450;
 export const WHEEL_NOTCH_PX = 50;
+/**
+ * 期間を移した直後のこの間 (ms) は、動きが大きくなっても新しい動きとして受け付けない。
+ * タッチパッドは指を動かしている途中 (まだ速くなっていく途中) で移ることが多く、その続きを
+ * 新しい動きと見ると、1 回の動きで何回も移ってしまう。
+ */
+export const WHEEL_RISE_HOLD_MS = 300;
+/** 動きが大きくなったかを、この間 (ms) のいちばん小さい入力と比べる。 */
+export const WHEEL_RISE_WINDOW_MS = 100;
+/**
+ * 直前のいちばん小さい入力の何倍になり、かつ何 px 増えたら、新しい動きとして受け付けるか。
+ * 慣性はだんだん小さくなるが、揺れたり 2〜3 回分がまとまって届いたりするので、少し増えた
+ * だけでは新しい動きにしない。
+ */
+export const WHEEL_RISE_RATIO = 3;
+export const WHEEL_RISE_PX = 30;
 /** 行単位の入力 (マウスのホイールの 1 目盛り) を px に直すときの 1 行の高さ。 */
 export const WHEEL_LINE_PX = 40;
 /** 段階的に移る表示で、これだけ動かしたら 1 つ移る (px)。 */
@@ -75,29 +89,50 @@ export function wheelAxis(
 /** 期間を移した直後の、慣性の続きを捨てる門。 */
 export function createWheelGate() {
   let closed = false;
-  let lastAbs = 0;
   let lastSign = 0;
   let lastTime = Number.NEGATIVE_INFINITY;
   let closedAt = Number.NEGATIVE_INFINITY;
+  /** 最後の入力が、間を空けて届いた大きな入力 (マウスのホイールの 1 目盛り) だったか。 */
+  let lastIsolated = false;
+  /** 閉じたきっかけが、マウスのホイールの 1 目盛りだったか。 */
+  let closedByNotch = false;
+  /** 直近 (WHEEL_RISE_WINDOW_MS) の入力の大きさ。 */
+  let recent: { time: number; abs: number }[] = [];
   return {
     /** 期間を移したときに呼ぶ。次の動きが始まるまで、入力を受け付けない。 */
     close() {
       closed = true;
       closedAt = lastTime;
+      closedByNotch = lastIsolated;
     },
     /** この入力を使ってよいか。慣性の続きなら false。 */
     accepts(sample: WheelSample): boolean {
       const abs = Math.abs(sample.delta);
       const sign = Math.sign(sample.delta);
+      const gap = sample.time - lastTime > WHEEL_GAP_MS;
+      const sinceClose = sample.time - closedAt;
+      recent = recent.filter(
+        (entry) => sample.time - entry.time <= WHEEL_RISE_WINDOW_MS,
+      );
+      const low = recent.reduce(
+        (min, entry) => Math.min(min, entry.abs),
+        Number.POSITIVE_INFINITY,
+      );
+      const rose =
+        sinceClose > WHEEL_RISE_HOLD_MS &&
+        abs >= low * WHEEL_RISE_RATIO &&
+        abs >= low + WHEEL_RISE_PX;
       const fresh =
         sample.notch ||
-        (sample.time - lastTime > WHEEL_GAP_MS &&
-          (sample.time - closedAt > WHEEL_HOLD_MS || abs >= WHEEL_NOTCH_PX)) ||
-        abs > lastAbs + WHEEL_RISE ||
+        (gap &&
+          (sinceClose > WHEEL_HOLD_MS ||
+            (closedByNotch && abs >= WHEEL_NOTCH_PX))) ||
+        rose ||
         (lastSign !== 0 && sign !== lastSign);
-      lastAbs = abs;
+      lastIsolated = sample.notch || (gap && abs >= WHEEL_NOTCH_PX);
       lastSign = sign;
       lastTime = sample.time;
+      recent.push({ time: sample.time, abs });
       if (!closed) return true;
       if (!fresh) return false;
       closed = false;
