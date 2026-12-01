@@ -37,6 +37,7 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   collisionPadding,
+  collisionAvoidance,
   anchor,
   initialFocus,
   ...props
@@ -48,6 +49,7 @@ function PopoverContent({
     | "side"
     | "sideOffset"
     | "collisionPadding"
+    | "collisionAvoidance"
     | "anchor"
   >) {
   // スマホ幅では画面の下から出るシートにする (見た目は globals.css の [data-menu-sheet])。
@@ -63,6 +65,7 @@ function PopoverContent({
         side={side}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding ?? popupCollisionPadding()}
+        {...(collisionAvoidance ? { collisionAvoidance } : {})}
         anchor={anchor}
         // 画面に固定して置く。absolute だと、開いたままスクロールして基準の要素が画面の外へ出たとき
         // 吹き出しもページの外にはみ出し、ページ全体のスクロールバーが余分に出る。
