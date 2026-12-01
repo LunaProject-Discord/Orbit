@@ -20,6 +20,7 @@ import {
 import {
   FLYOUT_CLASS,
   FlyoutAccount,
+  FlyoutBody,
   type FlyoutFolderMenuInfo,
   FlyoutMenu,
   FlyoutMenuOpenContext,
@@ -504,7 +505,6 @@ export function SidebarRail({
         }
         className="flex items-center"
       >
-        <span className="size-5 shrink-0" aria-hidden="true" />
         <FlyoutRow
           icon={info.icon}
           label={info.label}
@@ -673,10 +673,6 @@ export function SidebarRail({
                       content: flyout === category.id && (
                         <CategoryFlyout
                           name={category.name}
-                          folded={isFolded}
-                          onToggleFolded={() =>
-                            toggleCategoryFolded(category.id)
-                          }
                           menu={
                             <CategoryMenuItems
                               category={category}
@@ -782,13 +778,11 @@ function AccountFlyout(
 }
 
 /**
- * カテゴリのポップアップ。見出し (カテゴリの開閉) の下に、中の項目とアカウントを並べる。
+ * カテゴリのポップアップ。見出しの下に、中の項目とアカウントを並べる。
  * アカウントのフォルダは、矢印で開いたときだけ出す (アカウントが多いと長くなるため)。
  */
 function CategoryFlyout({
   name,
-  folded,
-  onToggleFolded,
   views,
   members,
   accounts,
@@ -801,8 +795,6 @@ function CategoryFlyout({
   folderMenu,
 }: {
   name: string;
-  folded: boolean;
-  onToggleFolded: () => void;
   /** 見出しを右クリックしたときのメニューの中身。 */
   menu: React.ReactNode;
   accountMenu: (account: Account) => React.ReactNode;
@@ -822,21 +814,10 @@ function CategoryFlyout({
   );
   return (
     <>
-      <FlyoutMenu
-        menu={menu}
-        className="flex items-center gap-2 px-1.5 pt-0.5 pb-1"
-      >
-        <PopoverTitle className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+      <FlyoutMenu menu={menu} className="px-1.5 pt-0.5 pb-1">
+        <PopoverTitle className="truncate text-muted-foreground text-xs">
           {name}
         </PopoverTitle>
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={onToggleFolded}
-          className="h-6 shrink-0 text-muted-foreground text-xs"
-        >
-          {folded ? "帯で開く" : "帯で折りたたむ"}
-        </Button>
       </FlyoutMenu>
       {views}
       {members.map((account) => (
@@ -989,7 +970,7 @@ function RailItem({
           data-rail-flyout=""
           className={FLYOUT_CLASS}
         >
-          {flyout.content}
+          {flyout.content && <FlyoutBody>{flyout.content}</FlyoutBody>}
         </PopoverContent>
       </Popover>,
     );
