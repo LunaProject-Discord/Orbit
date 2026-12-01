@@ -10,6 +10,8 @@ import { flushSync } from "react-dom";
  * - "sidebar": サイドバーを開く・閉じる (サイドバーは横から出入りし、右側は広がる・縮む)
  *
  * detail を渡すと html の data-transition-detail に入れる (サイドバーを開くか閉じるか: "open" / "close")。
+ * 画面を新しい状態に変えたあとは、html に data-transition-phase="new" を付ける (新しい状態の
+ * 要素を、切り替えの間だけ CSS で動かすときの目印。Calendar の右側の幅の動きが使う)。
  *
  * API の無いブラウザー (古い WebView など)、動きを減らす設定 (OS の設定、設定画面の「動き」)
  * のときは、そのまま切り替える。
@@ -54,18 +56,22 @@ export function withTransition(
   if (detail) root.dataset.transitionDetail = detail;
   else delete root.dataset.transitionDetail;
   try {
+    delete root.dataset.transitionPhase;
     const transition = doc.startViewTransition(() => {
       flushSync(update);
+      root.dataset.transitionPhase = "new";
     });
     transition.finished.finally(() => {
       if (root.dataset.transition === kind) {
         delete root.dataset.transition;
         delete root.dataset.transitionDetail;
+        delete root.dataset.transitionPhase;
       }
     });
   } catch {
     delete root.dataset.transition;
     delete root.dataset.transitionDetail;
+    delete root.dataset.transitionPhase;
     update();
   }
 }

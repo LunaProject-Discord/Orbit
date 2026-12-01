@@ -703,6 +703,35 @@ html[data-transition="sidebar"]::view-transition-new(app-main) {
 ::view-transition-group(app-main) {
   overflow: clip;
 }
+/*
+ * Calendar の右側 (data-sidebar-resize) は、サイドバーの開閉の間、絵の枠だけでなく実際の幅を
+ * 少しずつ変える (日や時間の列が、広がる・縮むのに合わせて並び直る)。新しい状態の要素の左の余白を
+ * サイドバーの幅の分から 0 へ動かし、絵の枠はその要素の今の位置と大きさにそのまま合わせる
+ * (枠を別に動かすと二重に動く)。時間と緩急はサイドバーの開閉と同じ。
+ */
+@keyframes orbit-main-widen {
+  from {
+    margin-left: var(--sidebar-width);
+  }
+}
+@keyframes orbit-main-narrow {
+  from {
+    margin-left: calc(var(--sidebar-width) * -1);
+  }
+}
+html[data-transition="sidebar"][data-transition-phase="new"][data-transition-detail="close"]
+  [data-sidebar-resize] {
+  animation: orbit-main-widen 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+html[data-transition="sidebar"][data-transition-phase="new"][data-transition-detail="open"]
+  [data-sidebar-resize] {
+  animation: orbit-main-narrow 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+html[data-transition="sidebar"]:has(
+    [data-sidebar-resize]
+  )::view-transition-group(app-main) {
+  animation: none;
+}
 
 /*
  * スマホ幅では、メニュー・ピッカー・選択肢・一部のダイアログを、画面の下から出るシートにする。
