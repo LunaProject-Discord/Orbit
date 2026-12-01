@@ -170,6 +170,8 @@ function LinuxSystemMenu({
 }
 
 const INTEGRATED_ATTRIBUTE = "data-titlebar-integrated";
+/** 余白の幅をこの差 (px) までは変えない。 */
+const INSET_TOLERANCE = 1;
 
 function setInset(
   row: HTMLElement,
@@ -185,7 +187,16 @@ function setInset(
     return;
   }
   const next = `${value}px`;
-  if (row.getAttribute(attribute) === next) return;
+  const current = row.getAttribute(attribute);
+  if (current === next) return;
+  // サイドバーの開閉などで行の幅が少しずつ変わる間、測った位置が 1px に満たない分だけ揺れて、
+  // 切り上げた値が 1px ずつ行き来することがある (中身が小刻みに揺れる)。わずかな差では変えない。
+  if (
+    current !== null &&
+    Math.abs(Number.parseFloat(current) - value) <= INSET_TOLERANCE
+  ) {
+    return;
+  }
   row.setAttribute(attribute, next);
   row.style.setProperty(property, next);
 }

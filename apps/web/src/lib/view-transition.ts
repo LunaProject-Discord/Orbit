@@ -53,6 +53,11 @@ export function withTransition(
   }
   const root = document.documentElement;
   root.dataset.transition = kind;
+  // 画面の 1 点の長さ。動きの途中の大きさを点の倍数に丸めるのに使う (globals.css)。
+  root.style.setProperty(
+    "--device-px",
+    `${1 / (window.devicePixelRatio || 1)}px`,
+  );
   if (detail) root.dataset.transitionDetail = detail;
   else delete root.dataset.transitionDetail;
   try {

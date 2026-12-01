@@ -12,6 +12,7 @@ import {
   createWheelGate,
   createWheelStepper,
   insideVerticalScroller,
+  WHEEL_STALL_MS,
   wheelAxis,
   wheelSample,
 } from "@/lib/calendar/wheel-shift";
@@ -37,6 +38,8 @@ const WHEEL_LIGHT_PX = 48;
 const WHEEL_IDLE_MS = 120;
 /** 別の向きにスクロールした直後は、この向きの動きを期間の移動にしない (ms)。 */
 const WHEEL_AXIS_HOLD_MS = 150;
+/** 期間を移したあと、画面が固まっていないかを見ておく時間 (ms)。慣性の続く長さより長く。 */
+const FRAME_WATCH_MS = 4000;
 
 /**
  * 中身の動く部分に付ける class。PeriodSwipe が離したあとに動かしている間だけ、transform を
@@ -217,7 +220,13 @@ export function PeriodSwipe({
         return;
       }
       place(direction === 1 ? -distance(1) : distance(-1), true);
-      settleLater(() => latest.current.onShift(direction));
+      settleLater(() => {
+        // ここから中身を描き直す。その間に届く慣性の続きで移らないよう、待つ時間を数え直す。
+        if (gate.isClosed()) gate.close();
+        stepper.hold();
+        watchFrames();
+        latest.current.onShift(direction);
+      });
     };
 
     /** 途中で取り消された (OS がジェスチャーを取ったなど) ときは、元の位置へ戻すだけ。 */
@@ -247,6 +256,27 @@ export function PeriodSwipe({
     let wheelOffset = 0;
     let wheelIdle: ReturnType<typeof setTimeout> | null = null;
     let otherAxisTime = Number.NEGATIVE_INFINITY;
+    /**
+     * 期間を移したあとしばらく、コマが進んだ時刻を控える。描き直しなどで画面が固まると、その間の
+     * 入力が 1 つにまとまって届き、間を空けた大きな動きに見える。固まっていたかを見分けるため。
+     */
+    let lastFrame = 0;
+    let watchUntil = 0;
+    let frameHandle: number | null = null;
+    const onFrame = (now: number) => {
+      lastFrame = now;
+      frameHandle = now < watchUntil ? requestAnimationFrame(onFrame) : null;
+    };
+    const watchFrames = () => {
+      const now = performance.now();
+      watchUntil = now + FRAME_WATCH_MS;
+      if (frameHandle !== null) return;
+      lastFrame = now;
+      frameHandle = requestAnimationFrame(onFrame);
+    };
+    /** 直前に画面が固まっていたか (入力はコマより先に届く)。 */
+    const stalled = () =>
+      frameHandle !== null && performance.now() - lastFrame > WHEEL_STALL_MS;
 
     const onWheel = (event: WheelEvent) => {
       // Ctrl (タッチパッドのつまむ動きも Ctrl 付きで届く) はページの拡大縮小に任せる。
@@ -263,8 +293,11 @@ export function PeriodSwipe({
         if (insideVerticalScroller(event.target, root)) return;
         event.preventDefault();
         // 動かしている間の入力も数える (慣性の続きかどうかを見分けるため)。
-        const direction = stepper.push(sample);
-        if (direction && !timer.current) shiftBy(direction);
+        const direction = stepper.push(sample, stalled());
+        if (direction && !timer.current) {
+          watchFrames();
+          shiftBy(direction);
+        }
         return;
       }
       if (wheelOffset === 0) {
@@ -284,7 +317,7 @@ export function PeriodSwipe({
       }
       // ブラウザーの「戻る・進む」(横に払う) にもしない。
       event.preventDefault();
-      const accepted = gate.accepts(sample);
+      const accepted = gate.accepts(sample, stalled());
       if (timer.current || gesture?.locked || !accepted) return;
       const next = distance(1);
       const prev = distance(-1);
@@ -316,6 +349,7 @@ export function PeriodSwipe({
       wheelOffset = 0;
       if (commit && offset !== 0) {
         gate.close();
+        watchFrames();
         shiftBy(offset < 0 ? 1 : -1);
         return;
       }
@@ -330,6 +364,7 @@ export function PeriodSwipe({
     root.addEventListener("touchcancel", onCancel);
     return () => {
       if (wheelIdle) clearTimeout(wheelIdle);
+      if (frameHandle !== null) cancelAnimationFrame(frameHandle);
       root.removeEventListener("wheel", onWheel);
       root.removeEventListener("touchstart", onStart);
       root.removeEventListener("touchmove", onMove);

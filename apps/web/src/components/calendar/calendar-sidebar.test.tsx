@@ -254,6 +254,31 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
       expect(shownOnly).toHaveLength(before + 1);
       mouse("dblclick", 2);
       expect(rows()).toBe(1);
+      // 間隔ぎりぎりで 2 回目を押し始め、離すのが待ち時間のあとになっても、開閉だけにする
+      // (2 回目を押し始めた時点で「だけ表示」を取り消す)。
+      const after = shownOnly.length;
+      const down = () =>
+        act(() => {
+          name.dispatchEvent(
+            new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+          );
+        });
+      down();
+      mouse("click", 1);
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      down();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      mouse("click", 2);
+      mouse("dblclick", 2);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(shownOnly).toHaveLength(after);
+      expect(rows()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
