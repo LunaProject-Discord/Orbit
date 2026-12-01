@@ -1192,6 +1192,12 @@ function AccountItem({
               selectedMailboxId === null
             }
             onClick={() => onSelect(account.id, null)}
+            // 名前の行をダブルクリックしてもフォルダを開閉する (フォルダが無いアカウントは除く)。
+            onDoubleClick={
+              tree.length > 0 || foldersLoading
+                ? () => onToggle(account.id)
+                : undefined
+            }
             className="min-w-0 flex-1 pl-1"
             handle={item.handle}
           />
