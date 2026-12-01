@@ -1912,12 +1912,14 @@ function MessageContent({
   // cid: の参照は残すので、この後の replaceCidReferences と BodyFrame の差し込みはそのまま働く。
   const tracking = useMemo(
     () =>
-      message.bodyHtml && imageLevel === "filtered"
+      // 表示していない間 (none) も数えて、帯で「追跡用の画像が N 個ある」と知らせる。
+      message.bodyHtml && imageLevel !== "all"
         ? filterTrackingImages(message.bodyHtml, blockedImages ?? [])
         : null,
     [message.bodyHtml, imageLevel, blockedImages],
   );
-  const shownHtml = tracking?.html ?? message.bodyHtml;
+  const shownHtml =
+    imageLevel === "filtered" && tracking ? tracking.html : message.bodyHtml;
   const frameStyle = bodyStyle(preferences);
   // Android アプリでは、本文に使う端末のフォントのファイルを、本文の枠の中でも読み込む。
   const faceCss = useFontFaceCss(
@@ -2276,14 +2278,22 @@ function MessageContent({
           ) : imageLevel === "none" && remoteImages ? (
             <ImageBanner
               icon={ImageOffIcon}
-              text={
+              text={`${
                 junk
                   ? "迷惑メールのフォルダにあるため、外部の画像は表示していません。"
                   : "外部の画像は表示していません。表示すると、開封したことが差出人に伝わる場合があります。"
-              }
+              }${
+                removedImages > 0
+                  ? `追跡用と判定した画像が ${removedImages} 個あります。`
+                  : ""
+              }`}
             >
+              {/* 追跡用の画像があるときは二段構え: まず追跡用以外を表示し、
+                  追跡用は次の帯の「外した画像も表示」で表示する。 */}
               <Button variant="outline" size="sm" onClick={showMessageImages}>
-                このメールの画像を表示
+                {removedImages > 0
+                  ? "追跡用以外の画像を表示"
+                  : "このメールの画像を表示"}
               </Button>
             </ImageBanner>
           ) : imageLevel === "filtered" && removedImages > 0 ? (

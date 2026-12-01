@@ -196,13 +196,19 @@ describe("本文の外部の画像", () => {
     render();
     expect(srcDoc()).toContain('img-src data:"');
     expect(container.textContent).toContain(
-      "迷惑メールのフォルダにあるため、外部の画像は表示していません。",
+      "迷惑メールのフォルダにあるため、外部の画像は表示していません。追跡用と判定した画像が 1 個あります。",
     );
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(srcDoc()).toContain("img-src data: https:");
     expect(srcDoc()).not.toContain("https://example.com/pixel.gif");
     // 自動の設定では、今後も表示するかは聞かない。
     expect(container.textContent).not.toContain("今後も画像を表示しますか?");
+    // 二段構え: 追跡用の画像は、次の帯から表示する。
+    expect(container.textContent).toContain(
+      "追跡用と判定した画像を 1 個表示していません。",
+    );
+    click("外した画像も表示");
+    expect(srcDoc()).toContain("https://example.com/pixel.gif");
   });
 
   it("すべて表示: 迷惑メールでもすべて表示し、帯を出さない", () => {
@@ -221,7 +227,7 @@ describe("本文の外部の画像", () => {
     setMessage();
     render();
     expect(srcDoc()).toContain('img-src data:"');
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(container.textContent).toContain("今後も画像を表示しますか?");
     expect(button("news@shop.example を常に表示")).toBeDefined();
     expect(button("shop.example を常に表示")).toBeDefined();
@@ -236,7 +242,7 @@ describe("本文の外部の画像", () => {
     updatePreferences({ remoteImages: "confirm" });
     setMessage({ from: "friend@gmail.com" });
     render();
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(button("friend@gmail.com を常に表示")).toBeDefined();
     expect(button("gmail.com を常に表示")).toBeUndefined();
     click("今回だけ");
@@ -263,7 +269,7 @@ describe("本文の外部の画像", () => {
     setMessage({ warnings: ["dmarc_fail"] });
     render();
     expect(srcDoc()).toContain('img-src data:"');
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(container.textContent).not.toContain("今後も画像を表示しますか?");
   });
 
