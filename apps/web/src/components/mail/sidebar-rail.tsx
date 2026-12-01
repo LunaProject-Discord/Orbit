@@ -967,6 +967,14 @@ function RailItem({
           align="start"
           sideOffset={12}
           alignOffset={-6}
+          // 縦の位置合わせは、はみ出したときも「端を入れ替える (start ⇄ end)」のではなく、
+          // 最小限だけずらす。入れ替えると、フォルダを開閉して中身の高さが変わっただけで、
+          // ポップアップが大きく飛んでしまう。
+          collisionAvoidance={{
+            side: "flip",
+            align: "shift",
+            fallbackAxisSide: "none",
+          }}
           data-rail-flyout=""
           className={FLYOUT_CLASS}
         >
