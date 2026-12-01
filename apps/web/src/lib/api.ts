@@ -421,6 +421,11 @@ export type SenderCheck = {
   claimed: string | null;
   /** 判定の決まりの版 (@orbit/core の SENDER_CHECK_VERSION)。古い結果には無い。 */
   version?: number;
+  /**
+   * 判定結果が無いときの理由。信頼しない判定サーバーの結果だけがあれば、その名前
+   * (名前の無いヘッダーなら空文字)。ヘッダー自体が無ければ null。理由を記録する前の結果には無い。
+   */
+  ignoredAuthservId?: string | null;
 };
 
 /**

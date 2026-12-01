@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   type AuthTrust,
+  authExplanationMissing,
   checkSender,
   displayNameMismatch,
+  ignoredAuthservId,
   isCurrentSenderCheck,
   isTrustedAuthservId,
   organizationalDomain,
@@ -274,6 +276,34 @@ describe("信頼する判定サーバー", () => {
   it("いちばん上が信頼しない名前なら、下の信頼する名前も使わない", () => {
     const values = [`mx.small.example; ${pass}`, `mx.google.com; ${pass}`];
     expect(selectAuthResults(values, gmail)).toBeNull();
+  });
+
+  it("信頼する結果が無いときだけ、いちばん上の信頼しない判定サーバーの名前を返す", () => {
+    expect(
+      ignoredAuthservId(
+        [`mx.small.example; ${pass}`, `mx.google.com; ${pass}`],
+        gmail,
+      ),
+    ).toBe("mx.small.example");
+    expect(ignoredAuthservId([`mx.google.com; ${pass}`], gmail)).toBeNull();
+    expect(ignoredAuthservId([], gmail)).toBeNull();
+    // 名前の無いヘッダー (Microsoft 以外では信頼しない) は空文字。
+    expect(ignoredAuthservId([pass], gmail)).toBe("");
+  });
+
+  it("判定結果が無く、理由を記録する前に判定したメールを見分ける", () => {
+    const base = { verified: false, warnings: [], claimed: null, version: 2 };
+    expect(authExplanationMissing(base, null)).toBe(true);
+    expect(
+      authExplanationMissing({ ...base, ignoredAuthservId: null }, null),
+    ).toBe(false);
+    expect(authExplanationMissing({ ...base, version: 1 }, null)).toBe(false);
+    expect(
+      authExplanationMissing(
+        base,
+        selectAuthResults([`mx.google.com; ${pass}`], gmail),
+      ),
+    ).toBe(false);
   });
 
   it("同じ名前の 2 本目 (偽物の可能性) は使わず、上の本物を使う", () => {

@@ -39,6 +39,33 @@ describe("parseListHeaders", () => {
     });
   });
 
+  it("判定結果が無いときは、理由 (信頼しない判定サーバーの名前、ヘッダーが無ければ null) を残す", () => {
+    const gmail = { provider: "gmail" as const, host: null };
+    const forged = parseListHeaders(
+      Buffer.from(
+        "Authentication-Results: mx.other.example; dmarc=pass header.from=example.com\r\n",
+      ),
+      [{ address: "a@example.com" }],
+      gmail,
+    );
+    expect(forged.authResults).toBeNull();
+    expect(forged.senderCheck.ignoredAuthservId).toBe("mx.other.example");
+    const none = parseListHeaders(
+      Buffer.from("References: <a@b>\r\n"),
+      [{ address: "a@example.com" }],
+      gmail,
+    );
+    expect(none.senderCheck.ignoredAuthservId).toBeNull();
+    const trusted = parseListHeaders(
+      Buffer.from(
+        "Authentication-Results: mx.google.com; dmarc=pass header.from=example.com\r\n",
+      ),
+      [{ address: "a@example.com" }],
+      gmail,
+    );
+    expect(trusted.senderCheck).not.toHaveProperty("ignoredAuthservId");
+  });
+
   it("山かっこの無い List-Id は、空白が無いときだけ使う", () => {
     expect(
       parseListHeaders(Buffer.from("List-ID: list.example.com\r\n"), [], null)

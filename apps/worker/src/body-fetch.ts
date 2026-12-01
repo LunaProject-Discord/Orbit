@@ -1,4 +1,8 @@
-import { type BodyFetchPriority, isCurrentSenderCheck } from "@orbit/core";
+import {
+  authExplanationMissing,
+  type BodyFetchPriority,
+  isCurrentSenderCheck,
+} from "@orbit/core";
 import { type Database, messages } from "@orbit/db";
 import { and, eq } from "drizzle-orm";
 import type { ImapFlow } from "imapflow";
@@ -61,14 +65,18 @@ export async function loadBodyTarget(
       hasAttachments: messages.hasAttachments,
       bodyFetchedAt: messages.bodyFetchedAt,
       senderCheck: messages.senderCheck,
+      authResults: messages.authResults,
     })
     .from(messages)
     .where(and(eq(messages.id, messageId), eq(messages.accountId, accountId)));
   if (!row) return null;
-  const { bodyFetchedAt, senderCheck, ...target } = row;
+  const { bodyFetchedAt, senderCheck, authResults, ...target } = row;
   const bodyPending = bodyFetchedAt === null;
   // 古い決まり (信頼する判定サーバーとの照合の前) で作った結果も取り直す。
-  const senderCheckPending = !isCurrentSenderCheck(senderCheck);
+  // 判定結果が無い理由を記録する前に判定したメールも、一度だけ取り直す。
+  const senderCheckPending =
+    !isCurrentSenderCheck(senderCheck) ||
+    authExplanationMissing(senderCheck, authResults);
   if (!bodyPending && !senderCheckPending) return null;
   return {
     ...target,

@@ -199,21 +199,26 @@ export function VerifiedSenderMark({
 
 /**
  * メールの詳細の表に出す「送信元の確認」の行。
- * つなぎ先のサーバーが付けた結果 (SPF・DKIM・DMARC) を並べる。結果が無ければ出さない。
+ * つなぎ先のサーバーが付けた結果 (SPF・DKIM・DMARC) を並べる。結果が無ければ、その理由を出す
+ * (自分が送ったメールは受信サーバーを通っていないので、結果が無ければ行ごと出さない)。
  */
 export function AuthResultsRows({
   auth,
   check,
   from,
   iconShown,
+  own = false,
 }: {
   auth: AuthResults | null | undefined;
   check: SenderCheck | null | undefined;
   from: Address | undefined;
   /** 同じ差出人のアイコンを出しているか (VerifiedSenderMark を参照)。 */
   iconShown: boolean;
+  /** 差出人が利用者自身のアカウント (自分が送ったメール)。 */
+  own?: boolean;
 }) {
   const bimi = useBimiVerified(from?.address, check, iconShown);
+  if (own && !auth) return null;
   // DMARC・SPF・DKIM は、結果が無くても「結果なし」として必ず並べる (合格のときも含めて見られるように)。
   const items: { name: string; result: AuthMethodResult | null }[] = [];
   if (auth) {
@@ -307,6 +312,16 @@ export function AuthResultsRows({
                 </span>
               </Fragment>
             ))}
+          </span>
+        )}
+        {!auth && check && typeof check.ignoredAuthservId === "string" && (
+          <span
+            className="min-w-0 break-words text-muted-foreground text-xs"
+            data-slot="auth-ignored"
+          >
+            {check.ignoredAuthservId
+              ? `信頼していない判定サーバー (${check.ignoredAuthservId}) の結果は使っていません`
+              : "名前の無い判定サーバーの結果は、信頼していないため使っていません"}
           </span>
         )}
         {auth?.authservId && (

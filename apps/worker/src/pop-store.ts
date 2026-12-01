@@ -13,12 +13,13 @@ import {
   messages,
   popMessages,
 } from "@orbit/db";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { recordChanges, type Tx } from "./changes.js";
 import type { SpecialUse } from "./mailbox-list.js";
 import { renameMailboxPaths } from "./mailbox-operations.js";
 import { removePlacements, type SyncAccount } from "./mailbox-store.js";
 import {
+  authExplanationMissing,
   authTrustOf,
   headerBackfillPending,
   parseListHeaders,
@@ -510,7 +511,7 @@ export async function fillPopSenderChecks(
       and(
         eq(messages.accountId, account.id),
         inArray(messages.id, messageIds),
-        senderCheckPending,
+        or(senderCheckPending, authExplanationMissing),
       ),
     );
   if (pending.length === 0) return;
