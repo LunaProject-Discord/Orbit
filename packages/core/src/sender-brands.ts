@@ -28,7 +28,12 @@ export type BrandList = { revision: number; brands: Brand[] };
 /** アプリに組み込んだ一覧 (sender-brands.json)。取得した一覧が無いときに使う。 */
 export const BUILTIN_BRAND_LIST: BrandList = {
   revision: builtin.revision,
-  brands: builtin.brands,
+  // JSON には根拠の URL (sources) もあるが、判定には使わない。
+  brands: builtin.brands.map(({ label, names, domains }) => ({
+    label,
+    names,
+    domains,
+  })),
 };
 
 /** 一覧の状態 (GET /v1/sender-brands の応答。設定画面に出す)。 */

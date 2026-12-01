@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 1,
+  "revision": 2,
   "brands": [
     {
       "label": "Amazon",
@@ -198,6 +198,46 @@
       "label": "ETC",
       "names": ["etc利用照会", "etcマイレージ"],
       "domains": ["etc-meisai.jp", "smile-etc.jp"]
+    },
+    {
+      "label": "セゾンカード",
+      "names": [
+        "セゾンカード",
+        "クレディセゾン",
+        "saison card",
+        "saisoncard",
+        "credit saison"
+      ],
+      "domains": ["saisoncard.co.jp", "saisonid.com"],
+      "sources": [
+        "https://faq.saisoncard.co.jp/saison/detail?site=OA5LHO14&id=2316"
+      ]
+    },
+    {
+      "label": "アメリカン・エキスプレス",
+      "names": [
+        "american express",
+        "amex",
+        "アメリカン・エキスプレス",
+        "アメックス"
+      ],
+      "domains": ["aexp.com", "americanexpress.com"],
+      "sources": ["https://www.americanexpress.com/ja-jp/security/phishing/"]
+    },
+    {
+      "label": "東京電力",
+      "names": ["東京電力", "tepco"],
+      "domains": ["tepco.co.jp", "d-request.jp"],
+      "sources": [
+        "https://support.tepco.co.jp/hc/ja/articles/360054585034",
+        "https://www.tepco.co.jp/ep/archive/20240315.html"
+      ]
+    },
+    {
+      "label": "SBI証券",
+      "names": ["sbi証券"],
+      "domains": ["sbisec.co.jp"],
+      "sources": ["https://faq.sbisec.co.jp/answer/5ef997254a6766001122d105/"]
     }
   ]
 }
