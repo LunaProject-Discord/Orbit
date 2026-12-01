@@ -57,7 +57,10 @@ function cleanDomain(value: string): string | null {
 function cleanBrand(value: unknown, at: number): Brand | string {
   const where = `${at + 1} 番目の組織`;
   if (!isRecord(value)) return `${where}の形が違います。`;
-  const { label, names, domains } = value;
+  const { label, names, domains, match } = value;
+  if (match !== undefined && match !== "exact") {
+    return `${where}の当て方 (match) が違います。`;
+  }
   if (typeof label !== "string" || !label.trim() || label.length > MAX_TEXT) {
     return `${where}の名前 (label) がありません。`;
   }
@@ -89,7 +92,12 @@ function cleanBrand(value: unknown, at: number): Brand | string {
     }
     if (!hosts.includes(host)) hosts.push(host);
   }
-  return { label: name, names: words, domains: hosts };
+  return {
+    label: name,
+    names: words,
+    domains: hosts,
+    ...(match === "exact" ? { match } : {}),
+  };
 }
 
 /**
@@ -167,7 +175,11 @@ export type BrandChanges = {
  */
 export function brandChanges(before: Brand[], after: Brand[]): BrandChanges {
   const key = (brand: Brand) =>
-    JSON.stringify([[...brand.names].sort(), [...brand.domains].sort()]);
+    JSON.stringify([
+      [...brand.names].sort(),
+      [...brand.domains].sort(),
+      brand.match ?? "word",
+    ]);
   const old = new Map(before.map((brand) => [brand.label, brand]));
   const next = new Map(after.map((brand) => [brand.label, brand]));
   const labels = new Set<string>();

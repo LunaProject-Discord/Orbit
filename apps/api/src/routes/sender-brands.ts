@@ -16,6 +16,7 @@ export function senderBrandRoutes({ db }: Pick<RouteDeps, "db">) {
         .select({
           source: senderBrandState.source,
           brandCount: senderBrandState.brandCount,
+          learnedCount: senderBrandState.learnedCount,
         })
         .from(senderBrandState),
       // 行は、いま設定されている取得元の 1 つだけ (取得しない設定なら無い)。
@@ -32,6 +33,7 @@ export function senderBrandRoutes({ db }: Pick<RouteDeps, "db">) {
       // worker がまだ記録していなければ、組み込みの一覧を使っている。
       source: state?.source ?? "builtin",
       count: state?.brandCount ?? BUILTIN_BRAND_LIST.brands.length,
+      learned: state?.learnedCount ?? 0,
       updates: list !== undefined,
       fetchedAt: list?.fetchedAt?.toISOString() ?? null,
       checkedAt: list?.checkedAt?.toISOString() ?? null,

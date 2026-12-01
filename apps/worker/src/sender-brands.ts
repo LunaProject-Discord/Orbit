@@ -1,16 +1,22 @@
 import {
   type BrandChanges,
   brandChanges,
+  learnBrands,
   reapplyNameMismatch,
   SENDER_CHECK_VERSION,
   setActiveBrands,
+  storedBrands,
+  withLearnedBrands,
 } from "@orbit/core";
 import {
   type ActiveBrandList,
   accounts,
   type Database,
+  LEARN_INTERVAL_MS,
+  learnSenderBrands,
   loadActiveBrandList,
   loadAppliedBrands,
+  loadLearnedBrands,
   messages,
   refreshDueSenderBrandList,
   saveAppliedBrands,
@@ -134,19 +140,64 @@ export async function recheckSenderBrands(
 export type SenderBrandSyncOptions = BrandRecheckOptions & {
   /** 取得元 (loadSenderBrandListUrl)。null なら取得しない。 */
   url: string | null;
+  /** 届いたメールから組織を自動で足すか (loadSenderBrandLearning)。 */
+  learning?: boolean;
+  /** 学ぶ時期かどうかを決める (省略時は 1 時間に 1 回。テストで差し替える)。 */
+  learnDue?: () => boolean;
   now?: Date;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
 };
 
+let lastLearnedAt = Number.NEGATIVE_INFINITY;
+/** 前に学んでから 1 時間たったか (たっていれば、いま学んだことにする)。 */
+function hourlyLearnDue(): boolean {
+  if (Date.now() - lastLearnedAt < LEARN_INTERVAL_MS) return false;
+  lastLearnedAt = Date.now();
+  return true;
+}
+
 /**
- * 一覧を確かめ (時期が来ていれば取得し)、このプロセスの判定に使う一覧を入れ替え、変わっていれば
- * 保存済みのメールに当てはめる。worker が 1 分ごとに呼ぶ。返すのは、いま使っている一覧。
+ * いま判定に使う一覧。手で管理する一覧 (取得した一覧、無ければ組み込みの一覧) に、届いた
+ * メールから自動で足した組織を続ける。learn が true なら、足す組織を決め直してから読む。
+ */
+export async function loadEffectiveBrands(
+  db: Database,
+  {
+    url,
+    learning = true,
+    learn = false,
+    now,
+  }: { url: string | null; learning?: boolean; learn?: boolean; now?: Date },
+): Promise<ActiveBrandList> {
+  const curated = await loadActiveBrandList(db, url);
+  if (!learning) return curated;
+  const learned = (
+    learn
+      ? await learnSenderBrands(db, curated.brands, now)
+      : // 手で管理する一覧が変わっているかもしれないので、重なる組織を外してから使う。
+        learnBrands([], [], curated.brands, await loadLearnedBrands(db))
+  )
+    // 一覧として読めない組織 (ドメインの形が違うなど) は使わない。
+    .filter((brand) => storedBrands(withLearnedBrands([], [brand])) !== null);
+  return {
+    ...curated,
+    brands: withLearnedBrands(curated.brands, learned),
+    learned: learned.length,
+  };
+}
+
+/**
+ * 一覧を確かめ (時期が来ていれば取得し、届いたメールから学び)、このプロセスの判定に使う一覧を
+ * 入れ替え、変わっていれば保存済みのメールに当てはめる。worker が 1 分ごとに呼ぶ。
+ * 返すのは、いま使っている一覧。
  */
 export async function syncSenderBrands(
   db: Database,
   {
     url,
+    learning = true,
+    learnDue = hourlyLearnDue,
     now,
     fetchImpl,
     log = console.log,
@@ -159,7 +210,19 @@ export async function syncSenderBrands(
     // 取得の記録に失敗しても、いまある一覧で続ける。
     console.warn("組織の一覧を取得し直せませんでした。", error);
   }
-  const active = await loadActiveBrandList(db, url);
+  let active: ActiveBrandList;
+  try {
+    active = await loadEffectiveBrands(db, {
+      url,
+      learning,
+      learn: learning && learnDue(),
+      now,
+    });
+  } catch (error) {
+    // 学べなくても、手で管理する一覧だけで続ける。
+    console.warn("届いたメールから組織を学べませんでした。", error);
+    active = await loadActiveBrandList(db, url);
+  }
   setActiveBrands(active.brands);
   const changes = brandChanges(await loadAppliedBrands(db), active.brands);
   const updated = await recheckSenderBrands(db, changes, recheck);
@@ -168,7 +231,7 @@ export async function syncSenderBrands(
   await saveAppliedBrands(db, active, now);
   if (changes.labels.length > 0) {
     log(
-      `なりすましの判定に使う組織の一覧が変わりました (${changes.labels.length} 組織、版 ${active.revision})。保存済みのメール ${updated} 通の判定を直しました。`,
+      `なりすましの判定に使う組織の一覧が変わりました (${changes.labels.length} 組織、版 ${active.revision}、自動で足した組織 ${active.learned ?? 0})。保存済みのメール ${updated} 通の判定を直しました。`,
     );
   }
   return active;

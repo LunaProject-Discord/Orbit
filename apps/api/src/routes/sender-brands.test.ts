@@ -73,6 +73,7 @@ describe.skipIf(!adminUrl)("組織の一覧の状態", () => {
     expect(await status()).toEqual({
       source: "builtin",
       count: BUILTIN_BRAND_LIST.brands.length,
+      learned: 0,
       updates: false,
       fetchedAt: null,
       checkedAt: null,
@@ -97,12 +98,15 @@ describe.skipIf(!adminUrl)("組織の一覧の状態", () => {
     await db.insert(senderBrandState).values({
       source: "fetched",
       revision: 2,
-      brandCount: 1,
+      brandCount: 3,
+      learnedCount: 2,
       appliedBrands: brands,
     });
     expect(await status()).toEqual({
       source: "fetched",
-      count: 1,
+      // count は自動で足した組織 (learned) を含む。
+      count: 3,
+      learned: 2,
       updates: true,
       fetchedAt: fetchedAt.toISOString(),
       checkedAt: checkedAt.toISOString(),
