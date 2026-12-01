@@ -8,6 +8,7 @@ import {
 } from "@orbit/core/holiday-regions";
 import { ALL_DAY_DEFAULT_CHOICES } from "@orbit/core/reminders";
 import type { ImageSender, RemoteImageMode } from "@orbit/core/remote-images";
+import type { SenderBrandListStatus } from "@orbit/core/sender-brands";
 import { cn } from "cn";
 import {
   ArrowLeftIcon,
@@ -90,6 +91,7 @@ import type { CalendarStartView } from "@/lib/api";
 import {
   type Account,
   type ComposeFormat,
+  getSenderBrandListStatus,
   isReceiveOnly,
   type NotificationAction,
   oauthProviderOf,
@@ -169,6 +171,7 @@ import {
   updatePreferences,
   usePreferences,
 } from "@/lib/preferences";
+import { senderBrandListText } from "@/lib/sender-brand-status";
 import {
   changeSenderIconGravatar,
   useSenderIconGravatar,
@@ -1143,6 +1146,12 @@ function ReadingPage() {
           </p>
         )}
       </Section>
+      <Section
+        title="なりすましの警告"
+        description="表示名が有名な会社やサービスの名前なのに、アドレスがその公式のドメインでないメールに警告を出します。判定に使う会社やサービスの一覧は、サーバーが 1 日 1 回更新します。"
+      >
+        <SenderBrandListNote />
+      </Section>
       <Section title="見出しと返信">
         <SettingGroup>
           <SwitchRow
@@ -1249,6 +1258,25 @@ function ImageSendersList() {
         </p>
       )}
     </>
+  );
+}
+
+/** なりすましの判定に使う組織の一覧の状態。取得できなければ何も出さない。 */
+function SenderBrandListNote() {
+  const dateStyle = useDateStyle();
+  const [status, setStatus] = useState<SenderBrandListStatus | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    getSenderBrandListStatus(controller.signal)
+      .then(setStatus)
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  if (!status) return null;
+  return (
+    <p className="text-muted-foreground text-xs">
+      {senderBrandListText(status, dateStyle)}
+    </p>
   );
 }
 

@@ -247,6 +247,27 @@ describe("送信元の印", () => {
     act(() => root.unmount());
   });
 
+  it("サーバーが新しい一覧で判定した名前は、結果に残した公式のドメインで説明する", async () => {
+    // アプリに組み込んだ一覧には無い名前。
+    const check = {
+      verified: false,
+      warnings: ["name_mismatch" as const],
+      claimed: "Example Shop",
+      claimedDomains: ["shop.example.com", "example.co.jp"],
+      version: 2,
+    };
+    const { container, root } = await render(
+      <SenderWarningBanner
+        check={check}
+        from={{ name: "Example Shop", address: "info@evil.example.net" }}
+      />,
+    );
+    expect(container.textContent).toContain(
+      "名前は「Example Shop」ですが、アドレスのドメイン (evil.example.net) はExample Shopのもの (shop.example.com など) ではありません。",
+    );
+    act(() => root.unmount());
+  });
+
   it("表示名の中のドメインと食い違うときは、そのドメインを出す", async () => {
     const check = {
       verified: false,

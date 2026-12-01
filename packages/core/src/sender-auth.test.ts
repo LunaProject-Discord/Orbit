@@ -228,6 +228,7 @@ describe("checkSender", () => {
       verified: false,
       warnings: ["name_mismatch"],
       claimed: "PayPal",
+      claimedDomains: ["paypal.com", "paypal.jp", "paypal.co.jp"],
       version: SENDER_CHECK_VERSION,
     });
   });

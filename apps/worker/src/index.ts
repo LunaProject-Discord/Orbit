@@ -11,13 +11,16 @@ import {
   notificationActionUrl,
   notificationEventActionUrl,
   type SendPayload,
+  setActiveBrands,
   sweepAttachments,
 } from "@orbit/core";
 import {
   createDb,
   drafts,
   HOLIDAY_BATCH,
+  loadActiveBrandList,
   loadImageFilterListUrls,
+  loadSenderBrandListUrl,
   outbox,
   refreshDueHolidayCalendars,
   refreshDueImageFilterLists,
@@ -47,6 +50,7 @@ import {
 } from "./new-mail.js";
 import { buildSearchIndex } from "./search-index.js";
 import { failStaleImipSends } from "./send.js";
+import { syncSenderBrands } from "./sender-brands.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -57,6 +61,8 @@ const encryptionKey = loadEncryptionKey(process.env.CREDENTIALS_ENCRYPTION_KEY);
 const webPush = loadWebPushConfig(process.env);
 // メール本文の外部の画像の判定に使うフィルタリングリスト (docs/remote-images.md)。
 const imageFilterListUrls = loadImageFilterListUrls(process.env);
+// なりすましの判定に使う組織の一覧の取得元 (docs/sender-auth.md)。
+const senderBrandListUrl = loadSenderBrandListUrl(process.env);
 const fcm = loadFcmConfig(process.env);
 
 // 通知のボタンを押したときの送り先 (API)。URL が分からなければ、ボタンを付けない。
@@ -85,6 +91,12 @@ const manager = new AccountManager(
       new DevicePushSender(db, new FcmClient(fcm), console.warn, pushActions),
   ]),
 );
+// 取り込みを始める前に、取得済みの組織の一覧を判定に入れる (無ければ組み込みの一覧のまま)。
+try {
+  setActiveBrands((await loadActiveBrandList(db, senderBrandListUrl)).brands);
+} catch (error) {
+  console.error("組織の一覧を読み込めませんでした。", error);
+}
 await manager.start();
 // カレンダーの同期は、メールの同期とは別に、カレンダーを使うアカウントごとに動かす。
 const calendarManager = new CalendarSyncManager(db, databaseUrl, {
@@ -260,6 +272,27 @@ const refreshImageFilters = async () => {
 void refreshImageFilters();
 const imageFilterTimer = setInterval(refreshImageFilters, 60_000);
 
+// なりすましの判定に使う組織の一覧を 1 日 1 回取得し、変わっていれば保存済みのメールの判定を直す
+// (取得できなければ前回の一覧、一度も取得できていなければ組み込みの一覧を使う)。1 分ごとに時期を
+// 確かめる。取得しない設定でも、サーバーの更新で組み込みの一覧が変わったときのために呼ぶ。
+let syncingSenderBrands = false;
+const refreshSenderBrands = async () => {
+  if (syncingSenderBrands || stopping) return;
+  syncingSenderBrands = true;
+  try {
+    await syncSenderBrands(db, {
+      url: senderBrandListUrl,
+      stopped: () => stopping,
+    });
+  } catch (error) {
+    console.error("組織の一覧を確かめられませんでした。", error);
+  } finally {
+    syncingSenderBrands = false;
+  }
+};
+void refreshSenderBrands();
+const senderBrandTimer = setInterval(refreshSenderBrands, 60_000);
+
 async function shutdown() {
   stopping = true;
   clearInterval(sweepTimer);
@@ -267,6 +300,7 @@ async function shutdown() {
   clearInterval(subscriptionTimer);
   clearInterval(holidayTimer);
   clearInterval(imageFilterTimer);
+  clearInterval(senderBrandTimer);
   await notificationDispatcher.stop();
   await reminderIndexer.stop();
   await calendarManager.stop();
