@@ -12,9 +12,12 @@ vi.mock("@/lib/api", async (original) => ({
   })),
 }));
 
-const { AuthResultsRows, SenderWarningMark, VerifiedSenderMark } = await import(
-  "./sender-check"
-);
+const {
+  AuthResultsRows,
+  SenderWarningBanner,
+  SenderWarningMark,
+  VerifiedSenderMark,
+} = await import("./sender-check");
 const { SenderAvatar } = await import("./sender-avatar");
 
 (
@@ -200,6 +203,66 @@ describe("送信元の印", () => {
       </dl>,
     );
     expect(container.textContent).not.toContain("送信元の確認");
+    act(() => root.unmount());
+  });
+
+  it("名前を装ったメールは、認証に合格していても、名乗っている相手のものではないと出す", async () => {
+    iconSource = "favicon";
+    const check = {
+      verified: true,
+      warnings: ["name_mismatch" as const],
+      claimed: "国税庁",
+      version: 2,
+    };
+    const from = { name: "e－Tax", address: "noreply@hnvppr.tw-apacs.com" };
+    const { container, root } = await render(
+      <>
+        <dl>
+          <AuthResultsRows
+            auth={{
+              authservId: "docomo.ne.jp",
+              spf: { result: "pass", domain: "hnvppr.tw-apacs.com" },
+              dkim: [{ result: "pass", domain: "hnvppr.tw-apacs.com" }],
+              dmarc: { result: "pass", domain: "hnvppr.tw-apacs.com" },
+              compauth: null,
+            }}
+            check={check}
+            from={from}
+            iconShown
+          />
+        </dl>
+        <SenderWarningBanner check={check} from={from} />
+      </>,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain(
+      "送信元のドメイン (hnvppr.tw-apacs.com) は確認できましたが、国税庁のものではありません",
+    );
+    expect(text).not.toContain("確認の結果が足りません");
+    expect(
+      container.querySelector("[data-slot=sender-warning]")?.textContent,
+    ).toContain(
+      "名前は「e－Tax」(国税庁) ですが、アドレスのドメイン (hnvppr.tw-apacs.com) は国税庁のもの (nta.go.jp など) ではありません。",
+    );
+    act(() => root.unmount());
+  });
+
+  it("表示名の中のドメインと食い違うときは、そのドメインを出す", async () => {
+    const check = {
+      verified: false,
+      warnings: ["name_mismatch" as const],
+      claimed: "example.com",
+      version: 2,
+    };
+    const { container, root } = await render(
+      <SenderWarningBanner
+        check={check}
+        from={{ name: "example.com", address: "a@other.example" }}
+      />,
+    );
+    expect(container.textContent).toContain(
+      "名前に「example.com」とありますが、実際のアドレスは別のドメイン (other.example) です。",
+    );
     act(() => root.unmount());
   });
 });
