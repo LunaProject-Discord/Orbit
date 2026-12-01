@@ -54,6 +54,8 @@ export type StoredSenderCheck = {
   verified: boolean;
   warnings: ("dmarc_fail" | "auth_fail" | "no_auth" | "name_mismatch")[];
   claimed: string | null;
+  /** 信頼しない判定サーバーの結果だけがあったときの、その名前 (@orbit/core の SenderCheck)。 */
+  ignoredAuthservId?: string | null;
 };
 
 // ---------------------------------------------------------------------------

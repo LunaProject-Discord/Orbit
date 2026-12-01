@@ -2,6 +2,7 @@ import {
   type AuthResults,
   type AuthTrust,
   checkSender,
+  ignoredAuthservId,
   SENDER_CHECK_VERSION,
   type SenderCheck,
   selectAuthResults,
@@ -93,6 +94,13 @@ export const senderCheckPending = or(
 );
 
 /**
+ * 判定結果が無いメールのうち、理由 (ignoredAuthservId) を記録する前に判定したもの
+ * (@orbit/core の authExplanationMissing)。開いたときや一覧に見えたときだけ取り直す
+ * (裏の補完の対象にすると、索引を使えず全件を探すことになるため)。
+ */
+export const authExplanationMissing = sql`(${messages.authResults} is null and ${messages.senderCheck}->>'version' = ${sql.raw(`'${SENDER_CHECK_VERSION}'`)} and not (${messages.senderCheck} ? 'ignoredAuthservId'))`;
+
+/**
  * 裏でヘッダーを取り直すメール。ヘッダーの補完がまだのものと、送信元の確認結果が無い・古いもの。
  * 取り直すとそのたびに検索用の列と索引も作り直されて DB が重くなるため、
  * 呼び出し側は少しずつ (1 回分ごとに headerBackfillPause を挟んで) 進める。
@@ -146,15 +154,19 @@ export function headerInfoOf(
   from: Address[],
   trust: AuthTrust | null,
 ): HeaderInfo {
-  const authResults = selectAuthResults(
-    headers("authentication-results"),
-    trust,
-  );
+  const values = headers("authentication-results");
+  const authResults = selectAuthResults(values, trust);
+  const senderCheck = checkSender(from[0], authResults);
+  // 判定結果が無いときは、画面で理由を示せるように、信頼しない判定サーバーの名前
+  // (ヘッダー自体が無ければ null) を残す。
+  if (!authResults) {
+    senderCheck.ignoredAuthservId = ignoredAuthservId(values, trust);
+  }
   return {
     listId: parseListId(headers("list-id")[0]),
     listUnsubscribe: parseListUnsubscribe(headers("list-unsubscribe")[0]),
     authResults,
-    senderCheck: checkSender(from[0], authResults),
+    senderCheck,
   };
 }
 

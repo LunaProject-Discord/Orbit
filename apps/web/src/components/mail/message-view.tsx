@@ -27,6 +27,7 @@ import {
   UserRoundIcon,
 } from "lucide-react";
 import {
+  createContext,
   type ReactNode,
   useContext,
   useEffect,
@@ -317,6 +318,9 @@ type State =
   /** thread は会話のメッセージ (古い順)。1 通だけのメールでは 1 件。 */
   /** size は会話全体の通数 (1 通だけを表示しているときも、会話全体を数える)。 */
   | { status: "ready"; thread: ThreadMessage[]; size: number };
+
+/** 利用者のアカウントのアドレス (小文字)。自分が送ったメールかを見分けるのに使う。 */
+const OwnAddressesContext = createContext<ReadonlySet<string>>(new Set());
 
 export function MessageView({
   messageId,
@@ -821,144 +825,148 @@ export function MessageView({
   }, [standalone]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* 一覧の見出しと高さを揃えた、操作用のツールバー。 */}
-      <div
-        data-titlebar=""
-        className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-4"
-      >
-        {!standalone && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="一覧に戻る"
-            onClick={onBack}
-            className="lg:hidden"
-          >
-            <ArrowLeftIcon />
-          </Button>
-        )}
-        {/* 読み込み中も一覧の行の値で出しておく (別のメールへ移るたびに作り直さない)。 */}
-        {((thread && first) || row) && (
-          <MessageToolbar
-            accountId={first?.accountId ?? row?.accountId ?? ""}
-            // 会話のうち、表示中のフォルダにある分をまとめて操作する。
-            targetIds={targetIds}
-            starId={row?.id ?? messageId}
-            mailboxId={toolbarMailboxId}
-            seen={row?.seen ?? thread?.every((message) => message.seen) ?? true}
-            flagged={
-              row?.flagged ??
-              thread?.some((message) => message.flagged) ??
-              false
-            }
-            moveRequest={moveRequest + swipeMove}
-            onAction={act}
-            onCompose={compose}
-            onFind={openFind}
-            signatureSet={
-              threadKey !== null &&
-              conversation !== null &&
-              findThreadRule(
-                signatureRules,
-                conversation.accountId,
-                threadKey,
-              ) !== null
-            }
-            onSignature={
-              threadKey === null || conversation === null
-                ? null
-                : () =>
-                    onThreadSignature({
-                      accountId: conversation.accountId,
-                      threadKey,
-                      subject: conversation.subject,
-                    })
-            }
+    <OwnAddressesContext.Provider value={own}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* 一覧の見出しと高さを揃えた、操作用のツールバー。 */}
+        <div
+          data-titlebar=""
+          className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-4"
+        >
+          {!standalone && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="一覧に戻る"
+              onClick={onBack}
+              className="lg:hidden"
+            >
+              <ArrowLeftIcon />
+            </Button>
+          )}
+          {/* 読み込み中も一覧の行の値で出しておく (別のメールへ移るたびに作り直さない)。 */}
+          {((thread && first) || row) && (
+            <MessageToolbar
+              accountId={first?.accountId ?? row?.accountId ?? ""}
+              // 会話のうち、表示中のフォルダにある分をまとめて操作する。
+              targetIds={targetIds}
+              starId={row?.id ?? messageId}
+              mailboxId={toolbarMailboxId}
+              seen={
+                row?.seen ?? thread?.every((message) => message.seen) ?? true
+              }
+              flagged={
+                row?.flagged ??
+                thread?.some((message) => message.flagged) ??
+                false
+              }
+              moveRequest={moveRequest + swipeMove}
+              onAction={act}
+              onCompose={compose}
+              onFind={openFind}
+              signatureSet={
+                threadKey !== null &&
+                conversation !== null &&
+                findThreadRule(
+                  signatureRules,
+                  conversation.accountId,
+                  threadKey,
+                ) !== null
+              }
+              onSignature={
+                threadKey === null || conversation === null
+                  ? null
+                  : () =>
+                      onThreadSignature({
+                        accountId: conversation.accountId,
+                        threadKey,
+                        subject: conversation.subject,
+                      })
+              }
+            />
+          )}
+          {toolbarEnd}
+        </div>
+        {find && (
+          <MessageFindBar
+            rootRef={contentRef}
+            initialText={find.text}
+            request={find.request}
+            onClose={() => setFind(null)}
           />
         )}
-        {toolbarEnd}
-      </div>
-      {find && (
-        <MessageFindBar
-          rootRef={contentRef}
-          initialText={find.text}
-          request={find.request}
-          onClose={() => setFind(null)}
-        />
-      )}
-      {/* デスクトップ版で文字を選べる範囲 (それ以外の画面の文字は選べない。globals.css)。 */}
-      <div
-        ref={contentRef}
-        className="flex min-h-0 flex-1 flex-col"
-        data-selectable
-      >
-        <MessageSwipe
-          left={swipeSides.left}
-          right={swipeSides.right}
-          wheel={preferences.trackpadSwipe}
-          resetKey={viewKey}
+        {/* デスクトップ版で文字を選べる範囲 (それ以外の画面の文字は選べない。globals.css)。 */}
+        <div
+          ref={contentRef}
+          className="flex min-h-0 flex-1 flex-col"
+          data-selectable
         >
-          {state.status === "loading" ? (
-            <MessageSkeleton />
-          ) : state.status === "error" || !first ? (
-            <p
-              role="alert"
-              className="p-4 text-muted-foreground text-sm sm:p-6"
-            >
-              メールを読み込めませんでした。
-            </p>
-          ) : state.thread.length === 1 ? (
-            <>
-              {threadLink}
-              <LoadedMessage
-                // 別のメールを開いたら、スクロール位置を先頭に戻す。
-                key={first.id}
-                id={first.id}
-                refreshKey={refreshKey}
-                meta={meta}
-                mailbox={mailbox}
-                profile={profile}
-                onDetail={handleDetail}
-              />
-              {quickReplyBox}
-            </>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <header
-                data-find-scope=""
-                className="flex flex-col gap-2 border-b p-4 sm:p-6"
+          <MessageSwipe
+            left={swipeSides.left}
+            right={swipeSides.right}
+            wheel={preferences.trackpadSwipe}
+            resetKey={viewKey}
+          >
+            {state.status === "loading" ? (
+              <MessageSkeleton />
+            ) : state.status === "error" || !first ? (
+              <p
+                role="alert"
+                className="p-4 text-muted-foreground text-sm sm:p-6"
               >
-                <h2 className="font-semibold text-xl leading-snug">
-                  {first.subject || "(件名なし)"}
-                </h2>
-                {meta}
-              </header>
-              <ol>
-                {state.thread.map((message) => (
-                  <ThreadItem
-                    key={message.id}
-                    message={message}
-                    expanded={expanded.has(message.id)}
-                    refreshKey={refreshKey}
-                    profile={profile}
-                    onToggle={() =>
-                      setExpanded((ids) => {
-                        const next = new Set(ids);
-                        if (!next.delete(message.id)) next.add(message.id);
-                        return next;
-                      })
-                    }
-                    onDetail={handleDetail}
-                  />
-                ))}
-              </ol>
-              {quickReplyBox}
-            </div>
-          )}
-        </MessageSwipe>
+                メールを読み込めませんでした。
+              </p>
+            ) : state.thread.length === 1 ? (
+              <>
+                {threadLink}
+                <LoadedMessage
+                  // 別のメールを開いたら、スクロール位置を先頭に戻す。
+                  key={first.id}
+                  id={first.id}
+                  refreshKey={refreshKey}
+                  meta={meta}
+                  mailbox={mailbox}
+                  profile={profile}
+                  onDetail={handleDetail}
+                />
+                {quickReplyBox}
+              </>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <header
+                  data-find-scope=""
+                  className="flex flex-col gap-2 border-b p-4 sm:p-6"
+                >
+                  <h2 className="font-semibold text-xl leading-snug">
+                    {first.subject || "(件名なし)"}
+                  </h2>
+                  {meta}
+                </header>
+                <ol>
+                  {state.thread.map((message) => (
+                    <ThreadItem
+                      key={message.id}
+                      message={message}
+                      expanded={expanded.has(message.id)}
+                      refreshKey={refreshKey}
+                      profile={profile}
+                      onToggle={() =>
+                        setExpanded((ids) => {
+                          const next = new Set(ids);
+                          if (!next.delete(message.id)) next.add(message.id);
+                          return next;
+                        })
+                      }
+                      onDetail={handleDetail}
+                    />
+                  ))}
+                </ol>
+                {quickReplyBox}
+              </div>
+            )}
+          </MessageSwipe>
+        </div>
       </div>
-    </div>
+    </OwnAddressesContext.Provider>
   );
 }
 
@@ -1831,6 +1839,7 @@ function MessageContent({
   const [imagesShownFor, setImagesShownFor] = useState<string | null>(null);
   const preferences = usePreferences();
   const dateStyle = useDateStyle();
+  const ownAddresses = useContext(OwnAddressesContext);
   const showImages =
     preferences.remoteImages === "always" || imagesShownFor === message.id;
   const frameStyle = bodyStyle(preferences);
@@ -1923,6 +1932,9 @@ function MessageContent({
         check={message.senderCheck}
         from={message.from[0]}
         iconShown={preferences.senderIconInMessage}
+        own={message.from.some((item) =>
+          ownAddresses.has(item.address.toLowerCase()),
+        )}
       />
       {senderShown && (
         <>

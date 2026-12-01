@@ -163,4 +163,43 @@ describe("送信元の印", () => {
     );
     act(() => root.unmount());
   });
+
+  it("信頼していない判定サーバーの結果だけがあれば、その名前を出す", async () => {
+    const { container, root } = await render(
+      <dl>
+        <AuthResultsRows
+          auth={null}
+          check={{
+            verified: false,
+            warnings: [],
+            claimed: null,
+            version: 2,
+            ignoredAuthservId: "mx.other.example",
+          }}
+          from={{ address: "a@example.com" }}
+          iconShown
+        />
+      </dl>,
+    );
+    expect(container.textContent).toContain(
+      "信頼していない判定サーバー (mx.other.example) の結果は使っていません",
+    );
+    act(() => root.unmount());
+  });
+
+  it("自分が送ったメールで判定結果が無ければ、行を出さない", async () => {
+    const { container, root } = await render(
+      <dl>
+        <AuthResultsRows
+          auth={null}
+          check={{ verified: false, warnings: [], claimed: null, version: 2 }}
+          from={{ address: "me@example.com" }}
+          iconShown
+          own
+        />
+      </dl>,
+    );
+    expect(container.textContent).not.toContain("送信元の確認");
+    act(() => root.unmount());
+  });
 });

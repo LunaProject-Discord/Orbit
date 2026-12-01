@@ -7,6 +7,7 @@ import {
   attachmentsDir,
   type BodyFetchNotification,
   CHANNEL_BODY_FETCH,
+  authExplanationMissing as coreAuthExplanationMissing,
   MAX_BODY_FETCH_IDS,
   sanitizeContentType,
   sanitizeFilename,
@@ -38,6 +39,7 @@ import {
   statusOfFetchError,
 } from "../lib/received-attachments.js";
 import {
+  authExplanationMissing,
   currentAuthResults,
   currentSenderCheck,
   senderCheckStale,
@@ -186,6 +188,7 @@ export function messageRoutes({
           or(
             isNull(messages.bodyFetchedAt),
             senderCheckStale(messages.senderCheck),
+            authExplanationMissing(messages.authResults, messages.senderCheck),
           ),
         ),
       );
@@ -316,7 +319,11 @@ export function messageRoutes({
       if (!message) {
         return c.json({ error: "not_found" }, 404);
       }
-      if (message.bodyFetchedAt === null || message.senderCheck === null) {
+      if (
+        message.bodyFetchedAt === null ||
+        message.senderCheck === null ||
+        coreAuthExplanationMissing(message.senderCheck, message.authResults)
+      ) {
         // 本文は一覧より後に順に取り込まれる。開かれたメールは順番を待たせず、
         // 同期ワーカーに先に取得してもらう (取得が終わると変更通知で端末が読み直す)。
         // 送信元の確認結果を足す前に取り込んだメールは、ここで認証結果も取得してもらう。

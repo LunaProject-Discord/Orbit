@@ -32,3 +32,14 @@ export function currentAuthResults(
 export function senderCheckStale(senderCheck: AnyPgColumn): SQL {
   return sql`(${senderCheck}->>'version') is distinct from ${String(SENDER_CHECK_VERSION)}`;
 }
+
+/**
+ * 判定結果が無いメールのうち、理由 (ignoredAuthservId) を記録する前に判定したもの
+ * (@orbit/core の authExplanationMissing)。見られたときに一度だけ取り直しを頼む。
+ */
+export function authExplanationMissing(
+  authResults: AnyPgColumn,
+  senderCheck: AnyPgColumn,
+): SQL {
+  return sql`(${authResults} is null and ${senderCheck}->>'version' = ${String(SENDER_CHECK_VERSION)} and not (${senderCheck} ? 'ignoredAuthservId'))`;
+}

@@ -55,6 +55,14 @@ export type SenderCheck = {
    * 保存した結果には無い。版が古い結果は使わず、まだ確認していないもの (null) として扱う。
    */
   version?: number;
+  /**
+   * 信頼する判定サーバーの結果が無く、信頼しない判定サーバーの結果 (いちばん上の
+   * Authentication-Results) だけがあったときの、その判定サーバーの名前 (authserv-id。
+   * 名前の無いヘッダーなら空文字)。判定結果が無いときは、ヘッダー自体が無ければ null。
+   * 画面で「なぜ判定結果が無いか」を示すのに使う。これを記録する前に判定したメールには無い
+   * (authExplanationMissing)。
+   */
+  ignoredAuthservId?: string | null;
 };
 
 /**
@@ -63,6 +71,19 @@ export type SenderCheck = {
  * 画面・招待の判定では「確認中」として扱い、開いたときや一覧に見えたときに取り直す。
  */
 export const SENDER_CHECK_VERSION = 2;
+
+/**
+ * 判定結果が無いメールのうち、理由 (ignoredAuthservId) を記録する前に判定したもの。
+ * 開いたときや一覧に見えたときに一度だけヘッダーを取り直して、理由を残す。
+ */
+export function authExplanationMissing(
+  check: SenderCheck | null | undefined,
+  auth: AuthResults | null | undefined,
+): boolean {
+  return (
+    isCurrentSenderCheck(check) && !auth && !("ignoredAuthservId" in check)
+  );
+}
 
 /** 保存済みの確認結果が、いまの決まりで作ったものか。 */
 export function isCurrentSenderCheck(
@@ -624,6 +645,24 @@ export function isTrustedAuthservId(
     default:
       return false;
   }
+}
+
+/** 画面に出す、信頼しない判定サーバーの名前の長さの上限。 */
+const MAX_IGNORED_AUTHSERV_ID = 100;
+
+/**
+ * 信頼する判定サーバーの結果が無いときに、いちばん上の Authentication-Results を付けた
+ * (信頼しない) 判定サーバーの名前を返す。信頼する結果がある、ヘッダーが無い、読めないときは null。
+ * 差出人が書いたヘッダーの可能性もあるので、判定には使わず、画面の説明にだけ使う。
+ */
+export function ignoredAuthservId(
+  values: readonly string[],
+  trust: AuthTrust | null | undefined,
+): string | null {
+  if (selectAuthResults(values, trust)) return null;
+  const parsed = parseAuthenticationResults(values[0]);
+  if (!parsed || isTrustedAuthservId(trust, parsed.authservId)) return null;
+  return parsed.authservId.slice(0, MAX_IGNORED_AUTHSERV_ID);
 }
 
 /** 読むヘッダーの数の上限 (中継が多いメールでも、上の数本だけを見る)。 */
