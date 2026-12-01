@@ -14,6 +14,7 @@ import {
   SENDER_CHECK_VERSION,
   selectAuthResults,
 } from "./sender-auth.js";
+import { brandOfficialDomains } from "./sender-brands.js";
 
 describe("parseAuthenticationResults", () => {
   it("Gmail の形を読む (コメントと引用符を含む)", () => {
@@ -426,5 +427,19 @@ describe("信頼する判定サーバー", () => {
       `spf=pass smtp.mailfrom=example.com; ${pass}`,
     ];
     expect(selectAuthResults(values, microsoft)?.dmarc?.result).toBe("fail");
+  });
+});
+
+describe("brandOfficialDomains", () => {
+  it("会社やサービスの名前なら公式のドメインを、それ以外なら null を返す", () => {
+    expect(displayNameMismatch("e－Tax", "noreply@hnvppr.tw-apacs.com")).toBe(
+      "国税庁",
+    );
+    expect(brandOfficialDomains("国税庁")).toEqual([
+      "nta.go.jp",
+      "e-tax.nta.go.jp",
+    ]);
+    expect(brandOfficialDomains("example.com")).toBeNull();
+    expect(brandOfficialDomains(null)).toBeNull();
   });
 });
