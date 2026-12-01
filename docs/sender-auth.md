@@ -15,7 +15,7 @@
 
 - 使うのは、いちばん上から続く信頼する名前のヘッダーだけ。信頼しない名前・読めないヘッダー・同じ名前の 2 本目に当たったらそこでやめる (それより下は差出人が書いた可能性がある)。iCloud のように方式ごとに分かれていれば、まとめて方式ごとに上のものを使う。
 - 残る穴: 一般のサーバーで受信サーバーが自分のヘッダーを付けない場合、差出人が受信ホストと同じ組織の名前 (`mx.example.net` など) を騙ると、まだ確認済みに見せられる。Microsoft の名前を省いた形も、組織内のメールでは本物と見分けられない。RFC 8601 の「自分の名前を騙るヘッダーを消す」を Gmail などが守っているか (POP 取り込みの経路) も未確認。このため、確認済みは利用者の目を通らない書き換え (メールの招待の REPLY の自動反映) の根拠にしない。
-- DMARC の合格は、`header.from` が書かれていて差出人のドメインと一致するときだけ確認済みにする (`header.from` の無い `dmarc=pass` は確認済みにしない)。
+- DMARC の合格は、`header.from` が書かれていて差出人のドメインか、その組織のドメインと一致するときだけ確認済みにする (`header.from` の無い `dmarc=pass` は確認済みにしない)。Gmail はサブドメインの差出人 (`updates@e.stripe.com`) でも、組織のドメインの方針で判定したときは `header.from=stripe.com` と書くため (以前は完全一致だけで、DMARC・SPF・DKIM がすべて合格でも「確認の結果が足りません」と出ていた)。保存済みのメールはマイグレーション 0061 で当てはまる行だけを確認済みにした。
 - `ARC-Authentication-Results` は使わない。
 - 取得経路: IMAP (Gmail を含む) は取り込み時と後からの補完で `HEADER.FIELDS` に含めて取得、Microsoft Graph は `internetMessageHeaders`、POP3 は保存してある原文から読む。どれも同じ名前のヘッダーをすべて (上から順に) 渡す。
 - 読み取りは `packages/core/src/sender-auth.ts` (`parseAuthenticationResults`、`selectAuthResults`、`checkSender`)、アカウントからの決め方は `apps/worker/src/message-headers.ts` (`authTrustOf`)。結果は `messages.auth_results` (信頼したヘッダーをまとめたもの。無ければ null) と `messages.sender_check` に入る。
