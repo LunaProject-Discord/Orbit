@@ -68,13 +68,8 @@ import {
   saveCalendarNotify,
 } from "@/lib/calendar/notification-settings";
 import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
+import { doubleClickMs, loadDoubleClickMs } from "@/lib/desktop/double-click";
 import type { SyncStatus } from "@/lib/sync-status";
-
-/**
- * 名前を 1 回押してから「だけ表示」にするまで待つ時間 (ms)。この間に 2 回目が来たら
- * ダブルクリックとして開閉だけを行う。
- */
-const DOUBLE_CLICK_MS = 250;
 
 /** オフライン中に押せないボタンに添える説明。 */
 const NEEDS_CONNECTION = "接続していないときは使えません";
@@ -194,6 +189,14 @@ export function CalendarSidebar({
     },
     [],
   );
+  // 待つ時間は OS のダブルクリックの間隔に合わせる (デスクトップ版)。設定を変えて戻ってきた
+  // ときのために、ウィンドウへ戻るたびに読み直す。
+  useEffect(() => {
+    const load = () => void loadDoubleClickMs();
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
   const allCalendars = loading
     ? []
     : groups.flatMap((group) => group.calendars);
@@ -341,7 +344,7 @@ export function CalendarSidebar({
                           nameClick.current = setTimeout(() => {
                             nameClick.current = null;
                             onShowOnlyGroup(group.calendars);
-                          }, DOUBLE_CLICK_MS);
+                          }, doubleClickMs());
                         }}
                         onDoubleClick={() => {
                           cancelNameClick();
