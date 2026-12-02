@@ -50,7 +50,10 @@ import { ExactTime } from "@/components/mail/exact-time";
 import { InviteCard, useMessageInvite } from "@/components/mail/invite-card";
 import { MailboxMark, MoveTarget } from "@/components/mail/mailbox-icon";
 import { MessageAttachments } from "@/components/mail/message-attachments";
-import { MessageFindBar } from "@/components/mail/message-find-bar";
+import {
+  MessageFindBar,
+  MessageFindField,
+} from "@/components/mail/message-find-bar";
 import {
   MessageSwipe,
   type MessageSwipeSide,
@@ -928,8 +931,17 @@ export function MessageView({
             />
           )}
           {toolbarEnd}
+          {/* メールだけのウィンドウでは、右上に (メイン画面の検索欄と同じ見た目で) このメールの中を探す欄を置く。 */}
+          {standalone && (
+            <MessageFindField
+              rootRef={contentRef}
+              initialText={find?.text ?? ""}
+              request={find?.request ?? 0}
+              className="ml-auto"
+            />
+          )}
         </div>
-        {find && (
+        {find && !standalone && (
           <MessageFindBar
             rootRef={contentRef}
             initialText={find.text}
