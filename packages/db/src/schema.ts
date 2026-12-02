@@ -106,6 +106,11 @@ export const invitations = pgTable(
     id: id(),
     /** リンクに付ける合言葉の SHA-256 (16 進)。合言葉そのものは保存しない。 */
     tokenHash: text().notNull().unique(),
+    /**
+     * 合言葉を CREDENTIALS_ENCRYPTION_KEY で暗号化したもの (管理画面からリンクを何度でもコピーするため)。
+     * 照合には使わない (照合は token_hash)。null はこの仕組みより前の招待で、リンクはもう出せない。
+     */
+    tokenEncrypted: text(),
     /** 発行した管理者。管理者を消しても、招待は残す。 */
     createdBy: uuid().references(() => adminUsers.id, {
       onDelete: "set null",

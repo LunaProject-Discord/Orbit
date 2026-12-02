@@ -220,6 +220,8 @@ export type Invitation = {
   maxUses: number | null;
   /** 使われた回数。 */
   uses: number;
+  /** リンクをもう一度出せるか (サーバーが合言葉を暗号化して持っている招待だけ)。古いサーバーは返さない。 */
+  copyable?: boolean;
   createdAt: string;
   /** この招待で登録した人 (新しい順、最大 20 人)。利用者が削除されていれば name と email は null。 */
   usedBy: InvitationUse[];
@@ -259,7 +261,19 @@ export async function listInvitations(
   return invitations;
 }
 
-/** 招待を発行する。リンク (url) は、この応答でしか受け取れない。 */
+/** 発行済みの招待のリンクをもう一度受け取る (コピーし直すため)。 */
+export async function fetchInvitationLink(
+  id: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { url } = await adminJson<{ url: string }>(
+    `/v1/admin/invitations/${encodeURIComponent(id)}/link`,
+    { signal },
+  );
+  return url;
+}
+
+/** 招待を発行する。リンク (url) は応答で受け取り、あとから fetchInvitationLink でも受け取れる。 */
 export async function createInvitation(input: {
   label: string | null;
   email: string | null;

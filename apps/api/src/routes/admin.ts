@@ -417,7 +417,10 @@ export function adminRoutes({
     return c.json({ admins: rows });
   });
 
-  authed.route("/invitations", invitationRoutes({ db, webOrigin }));
+  authed.route(
+    "/invitations",
+    invitationRoutes({ db, webOrigin, encryptionKey }),
+  );
   authed.route(
     "/sso",
     adminSsoRoutes({

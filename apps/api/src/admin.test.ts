@@ -898,6 +898,54 @@ describe.skipIf(!adminUrl)("管理者アカウントの API", () => {
       ]);
     });
 
+    it("作成したリンクは、あとから何度でも同じものを受け取れる。DB には暗号化して置く", async () => {
+      const issued = (await (
+        await issue({ label: "コピー", maxUses: null })
+      ).json()) as { invitation: Listed & { copyable: boolean }; url: string };
+      expect(issued.invitation.copyable).toBe(true);
+      const link = async (id: string, auth = bearer(token)) =>
+        json("GET", `/v1/admin/invitations/${id}/link`, undefined, auth);
+      for (let i = 0; i < 2; i++) {
+        const response = await link(issued.invitation.id);
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as { url: string }).url).toBe(
+          issued.url,
+        );
+      }
+      const value = tokenOf(issued.url);
+      const stored = await db.execute(
+        sql`select token_encrypted from invitations where id = ${issued.invitation.id}`,
+      );
+      const encrypted = (stored.rows[0] as { token_encrypted: string })
+        .token_encrypted;
+      expect(encrypted).toBeTruthy();
+      expect(encrypted).not.toContain(value);
+      // 一覧には合言葉を入れない。
+      expect(JSON.stringify(await list())).not.toContain(value);
+      // ログインしていなければ受け取れない。
+      expect((await link(issued.invitation.id, {})).status).toBe(401);
+      expect((await link("00000000-0000-7000-8000-000000000000")).status).toBe(
+        404,
+      );
+      // 別の招待の行へ写した暗号文は使えない (照合用のハッシュと合わない)。
+      const other = (await (await issue({ label: "写し先" })).json()) as {
+        invitation: Listed;
+      };
+      await db.execute(
+        sql`update invitations set token_encrypted = ${encrypted} where id = ${other.invitation.id}`,
+      );
+      expect((await link(other.invitation.id)).status).toBe(409);
+      // この仕組みより前の招待 (暗号文なし) は出せない。
+      await db.execute(
+        sql`update invitations set token_encrypted = null where id = ${other.invitation.id}`,
+      );
+      expect((await link(other.invitation.id)).status).toBe(409);
+      const listed = (await list()).find(
+        (item) => item.id === other.invitation.id,
+      ) as Listed & { copyable: boolean };
+      expect(listed.copyable).toBe(false);
+    });
+
     it("同じ招待を同時に使っても、上限を超えて作られない", async () => {
       const issued = (await (
         await issue({ label: "同時", maxUses: 1 })
