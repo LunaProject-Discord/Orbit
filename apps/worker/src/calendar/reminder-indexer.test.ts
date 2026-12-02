@@ -370,6 +370,43 @@ describe.skipIf(!adminUrl)("ReminderIndexer", () => {
     expect(await jobs()).toHaveLength(0);
   });
 
+  it("既定は複数。カレンダーに既定が無ければ利用者ごとの既定を使い、非表示のカレンダーでも作る", async () => {
+    // CalDAV のように相手側に既定が無いカレンダー。表示は端末ごとなので、非表示でも通知する。
+    await db
+      .update(calendars)
+      .set({ source: "caldav", defaultReminders: null, visible: false })
+      .where(eq(calendars.id, calendar.id));
+    await db.insert(userSettings).values({
+      userId,
+      timeZone: "Asia/Tokyo",
+      calendarNotifications: {
+        allDayMinutes: [-540, 900],
+        timedMinutes: [5, 60],
+      },
+    });
+    await insertEvent();
+    await insertEvent({
+      allDay: true,
+      startAt: null,
+      endAt: null,
+      startDate: "2027-03-04",
+      endDate: "2027-03-05",
+    });
+    await indexer.rebuildUser(userId);
+    expect((await jobs()).map((job) => job.minutes)).toEqual([
+      60, 5, 900, -540,
+    ]);
+
+    // カレンダーの終日の既定があれば、そちらを使う。
+    await db
+      .update(calendars)
+      .set({ defaultAllDayReminders: [{ method: "display", minutes: 420 }] })
+      .where(eq(calendars.id, calendar.id));
+    await record("calendar", [calendar.id]);
+    await indexer.processChanges();
+    expect((await jobs()).map((job) => job.minutes)).toEqual([60, 5, 420]);
+  });
+
   it("繰り上げ: expandedUntil が無いカレンダーを埋め、日がたつと回を足して古いものを消す", async () => {
     // 変更を記録せずに入れた予定 (マイグレーション前からある予定)。
     await db.insert(events).values({

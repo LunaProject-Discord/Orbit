@@ -282,7 +282,8 @@ export class CalendarNotificationRuntime {
     const settings = this.settings();
     return {
       timeZone: localTimeZone(),
-      allDay: settings.allDay,
+      allDayMinutes: settings.allDayMinutes,
+      timedMinutes: settings.timedMinutes,
       detail: settings.detail,
       formats: currentDateStyle(),
     };

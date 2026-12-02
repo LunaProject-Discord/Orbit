@@ -9,6 +9,7 @@ import {
   DEVICE_REMINDER_LIMIT,
   DEVICE_REMINDER_REFRESH_MS,
   DEVICE_REMINDER_WINDOW_MS,
+  ownDefaultReminders,
   planReminders,
   REMINDER_LATE_LIMIT_MS,
   type ReminderCalendar,
@@ -140,8 +141,13 @@ export function selectUnhanded(
 export type ReminderAgentSettings = {
   /** 端末の今のタイムゾーン (終日の予定の「開始日の 0:00」と、文言の日時)。 */
   timeZone: string;
-  /** 終日の予定の既定の通知 (calendar_notifications.allDay)。null はオフ。 */
-  allDay: { minutes: number } | null;
+  /** 終日の予定の既定の通知 (calendar_notifications.allDayMinutes)。空は通知しない。 */
+  allDayMinutes: readonly number[];
+  /**
+   * 時刻のある予定の既定の通知 (calendar_notifications.timedMinutes)。カレンダーが自分の
+   * 既定を持たないときに使う。空は通知しない。
+   */
+  timedMinutes: readonly number[];
   /** private なら題名と本文を伏せる。 */
   detail: CalendarNotificationDetail;
   /** 日付と時刻の書式 (設定「日付と時刻」)。省くと標準の書式。 */
@@ -184,8 +190,9 @@ export function toReminderCalendar(calendar: Calendar): ReminderCalendar {
   return {
     id: calendar.id,
     notify: calendarNotifyOf(calendar),
-    visible: calendar.visible,
-    defaultReminders: calendar.defaultReminders ?? null,
+    // 表示・非表示 (端末ごとの切り替え) は通知に関わらない。
+    defaultReminders: ownDefaultReminders(calendar),
+    defaultAllDayReminders: calendar.defaultAllDayReminders ?? null,
     timeZone: calendar.timeZone,
   };
 }
@@ -227,7 +234,11 @@ export function buildDeviceReminders(
   const planned = planReminders({
     calendars: snapshot.calendars.map(toReminderCalendar),
     events: snapshot.events.map(toReminderEvent),
-    settings: { timeZone: settings.timeZone, allDay: settings.allDay },
+    settings: {
+      timeZone: settings.timeZone,
+      allDayMinutes: settings.allDayMinutes,
+      timedMinutes: settings.timedMinutes,
+    },
     from: now - REMINDER_LATE_LIMIT_MS,
     to,
   });

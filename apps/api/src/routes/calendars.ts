@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { zValidator } from "@hono/zod-validator";
 import {
+  ALL_DAY_MIN_MINUTES,
   ATTENDEE_EDITABLE_FIELDS,
   accountHolidayRegion,
   CALENDAR_WRITEBACK_SOURCES,
@@ -32,6 +33,7 @@ import {
   MY_RESPONSE_FIELD,
   matchEventSearch,
   normalizeRecurrenceId,
+  ownDefaultReminders,
   parseEventSearch,
   planImip,
   REMINDER_MAX_MINUTES,
@@ -214,14 +216,32 @@ const calendarPatch = z
     /** 予定の通知 (段取り 9)。null は種類ごとの既定 (購読・祝日・誕生日はオフ、ほかはオン)。 */
     notify: z.boolean().nullable(),
     /**
-     * 既定のリマインダー。相手側に既定を持たないカレンダー (Orbit 内と購読) だけ変えられる。
-     * null と空の配列は「既定の通知なし」。
+     * 時刻のある予定の既定のリマインダー。相手側に既定を持たないカレンダー (Orbit 内と購読) だけ
+     * 変えられる。null は利用者ごとの既定 (calendar_notifications.timedMinutes) に従い、空の配列は
+     * 「既定の通知なし」。
      */
     defaultReminders: z
       .array(
         z.object({
           method: z.enum(["display", "email"]),
           minutes: z.number().int().min(0).max(REMINDER_MAX_MINUTES),
+        }),
+      )
+      .max(MAX_DEFAULT_REMINDERS)
+      .nullable(),
+    /**
+     * 終日の予定の既定のリマインダー (開始日の 0:00 の何分前か。負は当日)。defaultReminders と
+     * 同じカレンダーだけ変えられる。null は利用者ごとの既定 (allDayMinutes) に従う。
+     */
+    defaultAllDayReminders: z
+      .array(
+        z.object({
+          method: z.enum(["display", "email"]),
+          minutes: z
+            .number()
+            .int()
+            .min(ALL_DAY_MIN_MINUTES)
+            .max(REMINDER_MAX_MINUTES),
         }),
       )
       .max(MAX_DEFAULT_REMINDERS)
@@ -577,7 +597,13 @@ function publicCalendar(
     sortOrder: row.sortOrder,
     url: row.url,
     pollIntervalSeconds: row.pollIntervalSeconds,
-    defaultReminders: row.defaultReminders ?? [],
+    /**
+     * 時刻のある予定の既定のリマインダー。null は利用者ごとの既定に従う (相手側が既定を持つ
+     * Google・Microsoft は null にしない)。
+     */
+    defaultReminders: ownDefaultReminders(row),
+    /** 終日の予定の既定のリマインダー。null は利用者ごとの既定に従う。 */
+    defaultAllDayReminders: row.defaultAllDayReminders ?? null,
     /** 既定のリマインダーを PATCH で変えられるか。 */
     defaultRemindersEditable: OWN_DEFAULT_REMINDER_SOURCES.has(row.source),
     /** 予定の通知が効くか (calendars.notify が null なら種類ごとの既定)。 */
@@ -1460,7 +1486,8 @@ export function calendarRoutes({
           return "read_only" as const;
         }
         if (
-          body.defaultReminders !== undefined &&
+          (body.defaultReminders !== undefined ||
+            body.defaultAllDayReminders !== undefined) &&
           !OWN_DEFAULT_REMINDER_SOURCES.has(row.source)
         ) {
           return "read_only" as const;

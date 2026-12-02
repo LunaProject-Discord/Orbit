@@ -66,10 +66,15 @@ export const MIN_REMINDER_LIFETIME_MS = 15 * 60_000;
  * allDayReminderTime で「何日前の何時」として出せる。
  */
 export const ALL_DAY_REMINDER_MINUTES = [-540, 900, 420, 2340, 9540] as const;
-/** 終日の予定の、利用者ごとの既定の選択肢 (null = オフ、当日 9:00、前日 9:00、前日 17:00)。 */
-export const ALL_DAY_DEFAULT_CHOICES = [null, -540, 900, 420] as const;
-/** 終日の予定の、利用者ごとの既定の標準 (当日 9:00)。 */
-export const DEFAULT_ALL_DAY_REMINDER = { minutes: -540 } as const;
+/**
+ * 終日の予定の、既定の通知 (利用者ごと・カレンダーごと) の選択肢 (当日 9:00、前日 17:00、
+ * 前日 9:00、2 日前 9:00、1 週間前 9:00)。複数選べる。
+ */
+export const ALL_DAY_DEFAULT_CHOICES = [-540, 420, 900, 2340, 9540] as const;
+/** 時刻のある予定の、既定の通知 (利用者ごと・カレンダーごと) の選択肢。複数選べる。 */
+export const TIMED_DEFAULT_CHOICES = [
+  0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080,
+] as const;
 
 // ---------------------------------------------------------------------------
 // 入力と出力の型
@@ -78,13 +83,20 @@ export const DEFAULT_ALL_DAY_REMINDER = { minutes: -540 } as const;
 /** リマインダー 1 つ (calendars.defaultReminders、event_reminders と同じ形)。 */
 export type ReminderRule = { method: string; minutes: number };
 
-/** 計算に使うカレンダーの項目。 */
+/**
+ * 計算に使うカレンダーの項目。表示・非表示 (端末ごとの切り替え) は通知に関わらない。
+ */
 export type ReminderCalendar = {
   id: string;
   /** 通知が効くか (calendarNotifies で決めた実際の値)。 */
   notify: boolean;
-  visible: boolean;
+  /**
+   * 時刻のある予定の既定の通知。null は利用者ごとの既定 (settings.timedMinutes) に従う。
+   * 相手側が既定を持つカレンダー (Google・Microsoft) は ownDefaultReminders で null を空にしておく。
+   */
   defaultReminders: readonly ReminderRule[] | null;
+  /** 終日の予定の既定の通知。null (と省略) は利用者ごとの既定 (settings.allDayMinutes) に従う。 */
+  defaultAllDayReminders?: readonly ReminderRule[] | null;
   /** 浮動時刻の予定を展開するタイムゾーン。null は settings.timeZone。 */
   timeZone: string | null;
 };
@@ -130,8 +142,13 @@ export type ReminderEvent = {
 export type ReminderSettings = {
   /** 終日の予定の「開始日の 0:00」を決めるタイムゾーン。サーバーは user_settings、端末は端末の今の値。 */
   timeZone: string;
-  /** 終日の予定の既定の通知 (calendar_notifications.allDay)。null はオフ。 */
-  allDay: { minutes: number } | null;
+  /** 終日の予定の既定の通知 (calendar_notifications.allDayMinutes)。空は通知しない。 */
+  allDayMinutes: readonly number[];
+  /**
+   * 時刻のある予定の既定の通知 (calendar_notifications.timedMinutes)。カレンダーが自分の既定を
+   * 持たないときに使う。省略は通知しない。
+   */
+  timedMinutes?: readonly number[];
 };
 
 export type PlanRemindersInput = {
@@ -330,23 +347,44 @@ export function calendarIsQuiet(calendar: {
   );
 }
 
+/** 相手側 (Google・Microsoft) が既定の通知を持つカレンダーの種類。利用者ごとの既定は使わない。 */
+const PROVIDER_DEFAULT_SOURCES = new Set(["google", "microsoft"]);
+
+/** 相手側が既定の通知を持つカレンダーか (Google・Microsoft)。 */
+export function calendarHasProviderDefaults(source: string): boolean {
+  return PROVIDER_DEFAULT_SOURCES.has(source);
+}
+
+/**
+ * カレンダーの、時刻のある予定の既定の通知。null は利用者ごとの既定に従う。相手側が既定を
+ * 持つカレンダー (Google・Microsoft) は、値が無ければ「通知なし」(空) にする。
+ */
+export function ownDefaultReminders<T extends ReminderRule>(calendar: {
+  source: string;
+  defaultReminders: readonly T[] | null | undefined;
+}): T[] | null {
+  const own = calendar.defaultReminders ? [...calendar.defaultReminders] : null;
+  return calendarHasProviderDefaults(calendar.source) ? (own ?? []) : own;
+}
+
+const ruleList = (rules: readonly ReminderRule[] | null | undefined) =>
+  rules ? rules.map((rule) => [rule.method, rule.minutes]) : null;
+
 /**
  * カレンダーの、通知に関わる値をつないだ文字列 (calendars.reminders_hash に入れる)。
  * 同期のたびに記録される calendar の変更のうち、これが変わったものだけ作り直す。
+ * null (利用者ごとの既定に従う) と空 (通知なし) は区別する。
  */
 export function calendarRemindersFingerprint(calendar: {
   notify: boolean;
-  visible: boolean;
   defaultReminders: readonly ReminderRule[] | null;
+  defaultAllDayReminders?: readonly ReminderRule[] | null;
   timeZone: string | null;
 }): string {
   return JSON.stringify([
     calendar.notify,
-    calendar.visible,
-    (calendar.defaultReminders ?? []).map((rule) => [
-      rule.method,
-      rule.minutes,
-    ]),
+    ruleList(calendar.defaultReminders),
+    ruleList(calendar.defaultAllDayReminders),
     calendar.timeZone ?? null,
   ]);
 }
@@ -480,11 +518,40 @@ function displayMinutes(
   return [...result];
 }
 
-function allDayDefaultMinutes(settings: ReminderSettings): number[] {
-  const minutes = settings.allDay?.minutes;
-  if (typeof minutes !== "number") return [];
-  const clamped = clampReminderMinutes(minutes, true);
-  return clamped === null ? [] : [clamped];
+/** 利用者ごとの既定の分 (重なりを除き、範囲に丸める)。 */
+function settingMinutes(
+  minutesList: readonly number[] | undefined,
+  allDay: boolean,
+): number[] {
+  const result = new Set<number>();
+  for (const minutes of minutesList ?? []) {
+    const clamped = clampReminderMinutes(minutes, allDay);
+    if (clamped !== null) result.add(clamped);
+  }
+  return [...result];
+}
+
+/**
+ * 既定の通知を使う予定の分。カレンダーの既定があればそれ、無ければ (null) 利用者ごとの既定。
+ * 終日は calendar.defaultAllDayReminders と settings.allDayMinutes、時刻ありは
+ * calendar.defaultReminders と settings.timedMinutes。
+ */
+export function defaultReminderMinutes(
+  calendar: Pick<
+    ReminderCalendar,
+    "defaultReminders" | "defaultAllDayReminders"
+  >,
+  settings: Pick<ReminderSettings, "allDayMinutes" | "timedMinutes">,
+  allDay: boolean,
+): number[] {
+  const own = allDay
+    ? (calendar.defaultAllDayReminders ?? null)
+    : calendar.defaultReminders;
+  if (own) return displayMinutes(own, allDay);
+  return settingMinutes(
+    allDay ? settings.allDayMinutes : settings.timedMinutes,
+    allDay,
+  );
 }
 
 const isoOf = (value: string | Date) =>
@@ -518,9 +585,11 @@ const dayStart = (date: string, timeZone: string) =>
  * - 時刻のある予定: 回の開始 − minutes 分 (経過時間)。
  * - 終日の予定: 開始日の 0:00 (settings.timeZone) から minutes 分前の壁時計の時刻。
  *   負の分は 0:00 より後 (-540 = 当日 9:00、下限 -1439)。予定ごとの値も負を使える。
- *   カレンダーの既定は使わず、useDefaultReminders なら settings.allDay を使う。
+ * - useDefaultReminders の予定は、カレンダーの既定 (終日は defaultAllDayReminders、時刻ありは
+ *   defaultReminders) を使い、それが null なら利用者ごとの既定 (settings.allDayMinutes・timedMinutes)。
  * - 時刻のある予定の負の分は 0 (開始の時刻) に丸める。
- * - 鳴らさない: 通知オフ・非表示のカレンダー、取り消した予定と回、自分が不参加、
+ * - カレンダーの表示・非表示 (端末ごと) は関わらない。
+ * - 鳴らさない: 通知オフのカレンダー、取り消した予定と回、自分が不参加、
  *   予定の終了より後の時刻、method が display でないもの。
  */
 export function planReminders(input: PlanRemindersInput): PlannedReminder[] {
@@ -559,7 +628,7 @@ export function planReminders(input: PlanRemindersInput): PlannedReminder[] {
   const result = new Map<string, PlannedReminder>();
   for (const master of masters) {
     const calendar = calendars.get(master.calendarId);
-    if (!calendar || !calendar.notify || !calendar.visible) continue;
+    if (!calendar || !calendar.notify) continue;
     if (master.status === "cancelled") continue;
     const timing = timingOf(master);
     if (!timing) continue;
@@ -623,7 +692,7 @@ export function planReminders(input: PlanRemindersInput): PlannedReminder[] {
           settings.timeZone,
         ).epochMilliseconds;
         minutesList = event.useDefaultReminders
-          ? allDayDefaultMinutes(settings)
+          ? defaultReminderMinutes(calendar, settings, true)
           : displayMinutes(event.reminders, true);
         // 壁時計で引く (「前日 9:00」が夏時間の切り替えの前後でも 9:00 になる)。
         fireAtOf = (minutes) =>
@@ -636,12 +705,9 @@ export function planReminders(input: PlanRemindersInput): PlannedReminder[] {
       } else {
         startMs = Temporal.Instant.from(occurrence.startAt).epochMilliseconds;
         endMs = Temporal.Instant.from(occurrence.endAt).epochMilliseconds;
-        minutesList = displayMinutes(
-          event.useDefaultReminders
-            ? calendar.defaultReminders
-            : event.reminders,
-          false,
-        );
+        minutesList = event.useDefaultReminders
+          ? defaultReminderMinutes(calendar, settings, false)
+          : displayMinutes(event.reminders, false);
         // 経過時間で引く (Google と同じ持ち方)。
         fireAtOf = (minutes) => startMs - minutes * 60_000;
       }

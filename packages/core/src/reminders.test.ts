@@ -10,6 +10,7 @@ import {
   isBirthdaysCalendar,
   isHolidaysCalendar,
   isReminderLate,
+  ownDefaultReminders,
   type PlannedReminder,
   type PlanRemindersInput,
   parseReminderTag,
@@ -29,7 +30,6 @@ const DAY = 24 * 60 * MIN;
 const calendar = (over: Partial<ReminderCalendar> = {}): ReminderCalendar => ({
   id: "c1",
   notify: true,
-  visible: true,
   defaultReminders: [{ method: "display", minutes: 10 }],
   timeZone: "Asia/Tokyo",
   ...over,
@@ -68,7 +68,7 @@ const plan = (over: Partial<PlanRemindersInput>) =>
   planReminders({
     calendars: [calendar()],
     events: [],
-    settings: { timeZone: "Asia/Tokyo", allDay: { minutes: -540 } },
+    settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-540] },
     from: ms("2026-11-27T00:00:00Z"),
     to: ms("2027-01-31T00:00:00Z"),
     ...over,
@@ -118,7 +118,7 @@ describe("planReminders", () => {
     ]);
   });
 
-  it("取り消し・不参加・通知オフ・非表示のカレンダーは鳴らさない", () => {
+  it("取り消し・不参加・通知オフのカレンダーは鳴らさない", () => {
     expect(plan({ events: [timed({ status: "cancelled" })] })).toEqual([]);
     expect(plan({ events: [timed({ myResponse: "declined" })] })).toEqual([]);
     expect(plan({ events: [timed({ myResponse: "tentative" })] })).toHaveLength(
@@ -128,11 +128,58 @@ describe("planReminders", () => {
       plan({ calendars: [calendar({ notify: false })], events: [timed()] }),
     ).toEqual([]);
     expect(
-      plan({ calendars: [calendar({ visible: false })], events: [timed()] }),
-    ).toEqual([]);
-    expect(
       plan({ calendars: [calendar({ id: "other" })], events: [timed()] }),
     ).toEqual([]);
+  });
+
+  it("非表示のカレンダーも鳴らす (表示は端末ごとの切り替えで、通知に関わらない)", () => {
+    const hidden = { ...calendar(), visible: false } as ReminderCalendar;
+    expect(plan({ calendars: [hidden], events: [timed()] })).toHaveLength(1);
+  });
+
+  it("カレンダーの既定が無ければ、利用者ごとの時刻のある予定の既定 (複数) を使う", () => {
+    const result = plan({
+      calendars: [calendar({ defaultReminders: null })],
+      events: [timed()],
+      settings: {
+        timeZone: "Asia/Tokyo",
+        allDayMinutes: [],
+        timedMinutes: [10, 60, 10],
+      },
+    });
+    expect(result.map((item) => item.tag)).toEqual([
+      "cal-rem:e1:-:60",
+      "cal-rem:e1:-:10",
+    ]);
+    // カレンダーの既定が空なら、利用者ごとの既定は使わない。
+    expect(
+      plan({
+        calendars: [calendar({ defaultReminders: [] })],
+        events: [timed()],
+        settings: {
+          timeZone: "Asia/Tokyo",
+          allDayMinutes: [],
+          timedMinutes: [10],
+        },
+      }),
+    ).toEqual([]);
+    // 予定ごとの通知は、既定に関わらずそのまま。
+    expect(
+      plan({
+        calendars: [calendar({ defaultReminders: null })],
+        events: [
+          timed({
+            useDefaultReminders: false,
+            reminders: [{ method: "display", minutes: 30 }],
+          }),
+        ],
+        settings: {
+          timeZone: "Asia/Tokyo",
+          allDayMinutes: [],
+          timedMinutes: [10],
+        },
+      }).map((item) => item.minutes),
+    ).toEqual([30]);
   });
 
   it("範囲の外の時刻は出さない", () => {
@@ -278,13 +325,46 @@ describe("planReminders", () => {
           rrule: "FREQ=DAILY;COUNT=1",
         }),
       ],
-      settings: { timeZone: "America/New_York", allDay: null },
+      settings: { timeZone: "America/New_York", allDayMinutes: [] },
     });
     expect(result).toHaveLength(1);
     expect(result[0]?.recurrenceId).toBe("2026-12-01T01:00:00Z");
   });
 
   describe("終日の予定", () => {
+    it("利用者ごとの既定は複数を鳴らし、カレンダーの終日の既定があればそちらを使う", () => {
+      expect(
+        brief(
+          plan({
+            events: [allDay()],
+            settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-540, 900] },
+          }),
+        ),
+      ).toEqual([
+        ["cal-rem:e1:-:900", "2026-11-30T00:00:00.000Z"],
+        ["cal-rem:e1:-:-540", "2026-12-01T00:00:00.000Z"],
+      ]);
+      expect(
+        brief(
+          plan({
+            calendars: [
+              calendar({
+                defaultAllDayReminders: [{ method: "display", minutes: 420 }],
+              }),
+            ],
+            events: [allDay()],
+            settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-540, 900] },
+          }),
+        ),
+      ).toEqual([["cal-rem:e1:-:420", "2026-11-30T08:00:00.000Z"]]);
+      expect(
+        plan({
+          calendars: [calendar({ defaultAllDayReminders: [] })],
+          events: [allDay()],
+        }),
+      ).toEqual([]);
+    });
+
     it("既定は利用者ごとの設定 (当日 9:00) で、カレンダーの既定は使わない", () => {
       const result = plan({ events: [allDay()] });
       expect(result).toEqual([
@@ -307,7 +387,7 @@ describe("planReminders", () => {
     it("利用者のタイムゾーンで 0:00 を決める (ニューヨーク)", () => {
       const result = plan({
         events: [allDay()],
-        settings: { timeZone: "America/New_York", allDay: { minutes: 900 } },
+        settings: { timeZone: "America/New_York", allDayMinutes: [900] },
       });
       expect(brief(result)).toEqual([
         ["cal-rem:e1:-:900", "2026-11-30T14:00:00.000Z"], // 前日 9:00 EST
@@ -318,7 +398,7 @@ describe("planReminders", () => {
       expect(
         plan({
           events: [allDay()],
-          settings: { timeZone: "Asia/Tokyo", allDay: null },
+          settings: { timeZone: "Asia/Tokyo", allDayMinutes: [] },
         }),
       ).toEqual([]);
       const result = plan({
@@ -331,7 +411,7 @@ describe("planReminders", () => {
             ],
           }),
         ],
-        settings: { timeZone: "Asia/Tokyo", allDay: null },
+        settings: { timeZone: "Asia/Tokyo", allDayMinutes: [] },
       });
       // 予定ごとの負の分も使える (設計 13 章の 1 を B に変更)。-540 = 当日 9:00。
       expect(brief(result)).toEqual([
@@ -368,7 +448,7 @@ describe("planReminders", () => {
             reminders: [{ method: "display", minutes: -540 }],
           }),
         ],
-        settings: { timeZone: "America/New_York", allDay: null },
+        settings: { timeZone: "America/New_York", allDayMinutes: [] },
         from: ms("2027-03-01T00:00:00Z"),
         to: ms("2027-03-31T00:00:00Z"),
       });
@@ -395,7 +475,7 @@ describe("planReminders", () => {
     it("「前日 9:00」は夏時間の切り替えをまたいでも壁時計の 9:00", () => {
       const result = plan({
         events: [allDay({ startDate: "2027-03-15", endDate: "2027-03-16" })],
-        settings: { timeZone: "America/New_York", allDay: { minutes: 2340 } },
+        settings: { timeZone: "America/New_York", allDayMinutes: [2340] },
         from: ms("2027-03-01T00:00:00Z"),
         to: ms("2027-03-31T00:00:00Z"),
       });
@@ -425,14 +505,14 @@ describe("planReminders", () => {
           useDefaultReminders: true,
         }),
       ],
-      settings: { timeZone: "Asia/Tokyo", allDay: { minutes: -1439 } },
+      settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-1439] },
     });
     // 当日 23:59 は終了 (翌日 0:00) より前なので鳴る。
     expect(result).toHaveLength(1);
     expect(
       plan({
         events: [allDay()],
-        settings: { timeZone: "Asia/Tokyo", allDay: { minutes: -5000 } },
+        settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-5000] },
       }),
     ).toHaveLength(1); // -1439 に丸める
   });
@@ -568,16 +648,43 @@ describe("calendarNotifies", () => {
   it("通知に関わる値が変わったときだけ指紋が変わる", () => {
     const base = {
       notify: true,
-      visible: true,
       defaultReminders: [{ method: "display", minutes: 10 }],
       timeZone: "Asia/Tokyo",
     };
     expect(calendarRemindersFingerprint(base)).toBe(
-      calendarRemindersFingerprint({ ...base }),
+      calendarRemindersFingerprint({ ...base, defaultAllDayReminders: null }),
     );
     expect(calendarRemindersFingerprint(base)).not.toBe(
-      calendarRemindersFingerprint({ ...base, visible: false }),
+      calendarRemindersFingerprint({ ...base, notify: false }),
     );
+    // null (利用者ごとの既定に従う) と空 (通知なし) は別。
+    expect(
+      calendarRemindersFingerprint({ ...base, defaultReminders: null }),
+    ).not.toBe(calendarRemindersFingerprint({ ...base, defaultReminders: [] }));
+    expect(calendarRemindersFingerprint(base)).not.toBe(
+      calendarRemindersFingerprint({
+        ...base,
+        defaultAllDayReminders: [{ method: "display", minutes: 900 }],
+      }),
+    );
+  });
+
+  it("相手側が既定を持つカレンダーは、既定が無ければ通知なし", () => {
+    expect(
+      ownDefaultReminders({ source: "google", defaultReminders: null }),
+    ).toEqual([]);
+    expect(
+      ownDefaultReminders({ source: "microsoft", defaultReminders: null }),
+    ).toEqual([]);
+    expect(
+      ownDefaultReminders({ source: "local", defaultReminders: null }),
+    ).toBeNull();
+    expect(
+      ownDefaultReminders({
+        source: "caldav",
+        defaultReminders: [{ method: "display", minutes: 5 }],
+      }),
+    ).toEqual([{ method: "display", minutes: 5 }]);
   });
 });
 

@@ -51,7 +51,16 @@ export type Calendar = {
   sortOrder: number | null;
   url: string | null;
   pollIntervalSeconds: number | null;
-  defaultReminders: Reminder[];
+  /**
+   * 時刻のある予定の既定の通知。null は利用者ごとの既定 (設定の「時刻のある予定の既定の通知」)
+   * に従う (古いサーバーは null を送らない)。
+   */
+  defaultReminders: Reminder[] | null;
+  /**
+   * 終日の予定の既定の通知。null (と省略) は利用者ごとの既定 (設定の「終日の予定の既定の通知」)
+   * に従う。古いサーバーには無い。
+   */
+  defaultAllDayReminders?: Reminder[] | null;
   lastSyncedAt: string | null;
   lastError: string | null;
   /**
@@ -275,6 +284,7 @@ export async function updateCalendar(
       | "pollIntervalSeconds"
       | "imipAccountId"
       | "defaultReminders"
+      | "defaultAllDayReminders"
     >
   > & {
     /**

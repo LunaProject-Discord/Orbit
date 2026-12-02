@@ -1746,15 +1746,18 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       const initial = (await (
         await request(tokenB, "GET", "/settings")
       ).json()) as Record<string, unknown>;
-      expect(initial.calendarNotifications).toEqual(
-        DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-      );
+      // 古い画面のために、古い形の allDay (いちばん早い通知) も添える。
+      expect(initial.calendarNotifications).toEqual({
+        ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+        allDay: { minutes: -540 },
+      });
       expect(initial.timeZone).toBeNull();
       const saved = await request(
         tokenB,
         "PUT",
         "/settings/calendar-notifications",
         {
+          // 古い画面の形 (allDay: null = 終日の通知なし) も受け付ける。
           calendarNotifications: { allDay: null, detail: "private" },
           timeZone: "America/New_York",
         },
@@ -1763,6 +1766,7 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       const expected = {
         calendarNotifications: {
           ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+          allDayMinutes: [],
           allDay: null,
           detail: "private",
         },
@@ -1788,11 +1792,37 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       expect(read.timeZone).toBe("America/New_York");
       expect(read.calendarNotifications).toMatchObject({
         invites: false,
+        allDayMinutes: [],
         allDay: null,
+      });
+      // 今の形は複数を持てる。古い形より先に使う。
+      const multiple = await request(
+        tokenB,
+        "PUT",
+        "/settings/calendar-notifications",
+        {
+          calendarNotifications: {
+            allDayMinutes: [900, -540],
+            timedMinutes: [60, 10],
+            allDay: null,
+          },
+        },
+      );
+      expect(multiple.status).toBe(200);
+      expect(
+        ((await multiple.json()) as Record<string, unknown>)
+          .calendarNotifications,
+      ).toMatchObject({
+        allDayMinutes: [-540, 900],
+        timedMinutes: [10, 60],
+        allDay: { minutes: 900 },
       });
       for (const body of [
         { timeZone: "Not/AZone" },
         { calendarNotifications: { allDay: { minutes: -1440 } } },
+        { calendarNotifications: { allDayMinutes: [-1440] } },
+        { calendarNotifications: { timedMinutes: [-5] } },
+        { calendarNotifications: { timedMinutes: [1, 2, 3, 4, 5, 6] } },
         { calendarNotifications: { detail: "none" } },
       ]) {
         const response = await request(

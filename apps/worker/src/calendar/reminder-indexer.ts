@@ -7,6 +7,7 @@ import {
   DEFAULT_REMINDER_TIME_ZONE,
   type EventTiming,
   expandOccurrences,
+  ownDefaultReminders,
   type PlannedReminder,
   planReminders,
   REMINDER_INDEXER_CURSOR,
@@ -230,8 +231,9 @@ export function reminderCalendarOf(row: CalendarRow): ReminderCalendar {
   return {
     id: row.id,
     notify: calendarNotifies(row),
-    visible: row.visible,
-    defaultReminders: row.defaultReminders ?? null,
+    // 表示・非表示は端末ごとの切り替えなので、通知には関わらない。
+    defaultReminders: ownDefaultReminders(row),
+    defaultAllDayReminders: row.defaultAllDayReminders ?? null,
     timeZone: row.timeZone,
   };
 }
@@ -667,10 +669,24 @@ export class ReminderIndexer {
   }
 
   /**
-   * 利用者の設定 (タイムゾーン、終日の通知) が変わった: 設定で鳴る時刻が変わる予定
-   * (終日と浮動時刻) だけを作り直す。送信済みの印は保つ (L4)。
+   * 利用者の設定 (タイムゾーン、既定の通知) が変わった: 設定で鳴る時刻が変わる予定
+   * (終日と浮動時刻と、利用者ごとの既定に従うカレンダーの予定) だけを作り直す。
+   * 送信済みの印は保つ (L4)。
    */
   async rebuildUser(userId: string): Promise<void> {
+    // 時刻のある予定の既定を持たない (利用者ごとの既定に従う) カレンダー。
+    const following = (
+      await this.db
+        .select({
+          id: calendars.id,
+          source: calendars.source,
+          defaultReminders: calendars.defaultReminders,
+        })
+        .from(calendars)
+        .where(eq(calendars.userId, userId))
+    )
+      .filter((row) => ownDefaultReminders(row) === null)
+      .map((row) => row.id);
     const rows = await this.db
       .select({ id: events.id })
       .from(events)
@@ -678,7 +694,13 @@ export class ReminderIndexer {
         and(
           eq(events.userId, userId),
           isNull(events.parentId),
-          or(eq(events.allDay, true), isNull(events.startTimeZone)),
+          or(
+            eq(events.allDay, true),
+            isNull(events.startTimeZone),
+            following.length > 0
+              ? inArray(events.calendarId, following)
+              : undefined,
+          ),
           currentSql(this.now() - SERVER_OCCURRENCE_KEEP_MS),
         ),
       );
@@ -801,7 +823,8 @@ export class ReminderIndexer {
     return {
       settings: {
         timeZone: settingsRow?.timeZone ?? DEFAULT_REMINDER_TIME_ZONE,
-        allDay: settings.allDay,
+        allDayMinutes: settings.allDayMinutes,
+        timedMinutes: settings.timedMinutes,
       },
       calendars: new Map(rows.map((row) => [row.id, row])),
     };

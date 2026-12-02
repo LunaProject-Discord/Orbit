@@ -37,10 +37,11 @@ import {
 } from "@/lib/calendar/dates";
 import type { ImipAccount } from "@/lib/calendar/imip";
 import {
-  allDayDefault,
   allDayReminderLabel,
   type CalendarNotificationSettingsState,
+  calendarDefaultMinutes,
   refreshCalendarNotificationSettings,
+  reminderTimeText,
   useCalendarNotificationSettings,
 } from "@/lib/calendar/notification-settings";
 import { describeRule } from "@/lib/calendar/recurrence-label";
@@ -60,46 +61,31 @@ const STATUS: Record<Attendee["status"], { label: string; tone: string }> = {
 };
 
 export function reminderLabel(reminder: Reminder): string {
-  const { minutes } = reminder;
-  const unit =
-    minutes === 0
-      ? "予定の時刻"
-      : minutes % 10080 === 0
-        ? `${minutes / 10080} 週間前`
-        : minutes % 1440 === 0
-          ? `${minutes / 1440} 日前`
-          : minutes % 60 === 0
-            ? `${minutes / 60} 時間前`
-            : `${minutes} 分前`;
+  const unit = reminderTimeText(reminder.minutes);
   return reminder.method === "email" ? `${unit}にメール` : `${unit}に通知`;
 }
 
 /**
- * 予定の通知の表示。終日の予定は「当日 9:00 に通知」の形で出し、既定の通知は
- * カレンダーの既定ではなく利用者ごとの「終日の予定の通知」を使う (段取り 9、設計 2.1)。
+ * 予定の通知の表示。終日の予定は「当日 9:00 に通知」の形で出す。既定の通知は、カレンダーの
+ * 既定 (終日・時刻ありそれぞれ) があればそれ、無ければ利用者ごとの既定 (段取り 9、設計 2.1)。
  * サーバーが予定の通知に対応していない (古いサーバー) ときは、今までどおりカレンダーの既定。
  */
 export function eventReminderLabels(
   event: Pick<CalendarEvent, "useDefaultReminders" | "reminders">,
   allDay: boolean,
-  calendar: Pick<Calendar, "defaultReminders"> | undefined,
+  calendar:
+    | Pick<Calendar, "defaultReminders" | "defaultAllDayReminders">
+    | undefined,
   settings: CalendarNotificationSettingsState,
 ): string[] {
-  if (!allDay) {
-    const list = event.useDefaultReminders
-      ? (calendar?.defaultReminders ?? [])
-      : event.reminders;
-    return list.map(reminderLabel);
-  }
-  if (!event.useDefaultReminders)
-    return event.reminders.map(allDayReminderLabel);
+  const label = allDay ? allDayReminderLabel : reminderLabel;
+  if (!event.useDefaultReminders) return event.reminders.map(label);
   if (settings.status === "unsupported") {
-    return (calendar?.defaultReminders ?? []).map(allDayReminderLabel);
+    return (calendar?.defaultReminders ?? []).map(label);
   }
-  const fallback = allDayDefault(settings);
-  return fallback
-    ? [allDayReminderLabel({ method: "display", minutes: fallback.minutes })]
-    : [];
+  return calendarDefaultMinutes(calendar, allDay, settings).map((minutes) =>
+    label({ method: "display", minutes }),
+  );
 }
 
 /**
@@ -211,9 +197,10 @@ function DetailBody({
     event.status !== "cancelled" &&
     canRespondTo(event, calendar, accounts);
   const notificationSettings = useCalendarNotificationSettings();
+  // 既定の通知を使う予定は、利用者ごとの既定 (設定) を出すことがある。
   useEffect(() => {
-    if (local.allDay) void refreshCalendarNotificationSettings();
-  }, [local.allDay]);
+    void refreshCalendarNotificationSettings();
+  }, []);
   const reminders = eventReminderLabels(
     event,
     local.allDay,

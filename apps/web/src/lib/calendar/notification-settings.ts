@@ -65,6 +65,32 @@ export function allDayReminderText(minutes: number): string {
   return `${allDayDaysLabel(daysBefore)} ${formatTime({ hour, minute })}`;
 }
 
+/** 時刻のある予定の通知の時刻 (「予定の時刻」「10 分前」「1 時間前」「1 日前」「1 週間前」)。 */
+export function reminderTimeText(minutes: number): string {
+  if (minutes === 0) return "予定の時刻";
+  if (minutes % 10080 === 0) return `${minutes / 10080} 週間前`;
+  if (minutes % 1440 === 0) return `${minutes / 1440} 日前`;
+  if (minutes % 60 === 0) return `${minutes / 60} 時間前`;
+  return `${minutes} 分前`;
+}
+
+/**
+ * 既定の通知の分の一覧を「10 分前、1 時間前」のように並べる (小さい順)。空は「通知しない」。
+ * allDay なら終日の予定の時刻 (「当日 9:00、1 日前 9:00」) で出す。
+ */
+export function defaultMinutesText(
+  minutesList: readonly number[],
+  allDay: boolean,
+): string {
+  if (minutesList.length === 0) return "通知しない";
+  return [...new Set(minutesList)]
+    .sort((a, b) => a - b)
+    .map((minutes) =>
+      allDay ? allDayReminderText(minutes) : reminderTimeText(minutes),
+    )
+    .join("、");
+}
+
 /** 終日の予定の通知の表示 (「当日 9:00 に通知」)。 */
 export function allDayReminderLabel(reminder: Reminder): string {
   const text = allDayReminderText(reminder.minutes);
@@ -214,13 +240,46 @@ export async function changeCalendarNotificationSettings(
   }
 }
 
-/** 終日の予定の既定 (取得前・古いサーバーでは標準の値)。 */
-export function allDayDefault(
+/**
+ * 利用者ごとの既定の通知 (終日なら allDayMinutes、時刻ありなら timedMinutes)。
+ * 取得前・古いサーバーでは標準の値。
+ */
+export function settingDefaultMinutes(
   settings: CalendarNotificationSettingsState,
-): { minutes: number } | null {
-  return settings.status === "ready"
-    ? settings.value.calendarNotifications.allDay
-    : DEFAULT_CALENDAR_NOTIFICATION_SETTINGS.allDay;
+  allDay: boolean,
+): number[] {
+  const value =
+    settings.status === "ready"
+      ? settings.value.calendarNotifications
+      : DEFAULT_CALENDAR_NOTIFICATION_SETTINGS;
+  return allDay ? value.allDayMinutes : value.timedMinutes;
+}
+
+/**
+ * 既定の通知を使う予定の分 (表示用。計算は @orbit/core の defaultReminderMinutes と同じ)。
+ * カレンダーの既定 (終日は defaultAllDayReminders、時刻ありは defaultReminders) があればそれ、
+ * null なら利用者ごとの既定。
+ */
+export function calendarDefaultMinutes(
+  calendar:
+    | Pick<Calendar, "defaultReminders" | "defaultAllDayReminders">
+    | undefined,
+  allDay: boolean,
+  settings: CalendarNotificationSettingsState,
+): number[] {
+  const own = allDay
+    ? (calendar?.defaultAllDayReminders ?? null)
+    : (calendar?.defaultReminders ?? null);
+  if (own) {
+    return [
+      ...new Set(
+        own
+          .filter((reminder) => reminder.method === "display")
+          .map((reminder) => reminder.minutes),
+      ),
+    ].sort((a, b) => a - b);
+  }
+  return [...settingDefaultMinutes(settings, allDay)].sort((a, b) => a - b);
 }
 
 /** テスト用。 */
@@ -249,7 +308,11 @@ export class CalendarNotifyUnsupportedError extends Error {
  */
 export async function saveCalendarNotify(
   calendar: Pick<Calendar, "id">,
-  changes: { notify?: boolean; defaultReminders?: Reminder[] },
+  changes: {
+    notify?: boolean;
+    defaultReminders?: Reminder[] | null;
+    defaultAllDayReminders?: Reminder[] | null;
+  },
   update: typeof updateCalendar = updateCalendar,
 ): Promise<Calendar> {
   const saved = await update(calendar.id, changes);
@@ -257,6 +320,13 @@ export async function saveCalendarNotify(
     throw new CalendarNotifyUnsupportedError();
   }
   if (changes.notify !== undefined && saved.notify !== changes.notify) {
+    throw new CalendarNotifyUnsupportedError();
+  }
+  // カレンダーごとの終日の既定を知らないサーバーは、応答に項目が無い。
+  if (
+    changes.defaultAllDayReminders !== undefined &&
+    !("defaultAllDayReminders" in saved)
+  ) {
     throw new CalendarNotifyUnsupportedError();
   }
   return saved;

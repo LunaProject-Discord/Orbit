@@ -1,6 +1,7 @@
 import {
   ALL_DAY_MIN_MINUTES,
   holidayRegion,
+  MAX_DEFAULT_NOTIFICATIONS,
   MAX_HOLIDAY_REGIONS,
   MAX_NOTIFICATION_ACTIONS,
   NOTIFICATION_ACTIONS,
@@ -105,24 +106,28 @@ export const composeFormatSettings = z.object({
   format: z.enum(["html", "text"]),
 });
 
+const allDayMinutes = z
+  .number()
+  .int()
+  .min(ALL_DAY_MIN_MINUTES)
+  .max(REMINDER_MAX_MINUTES);
+
 /**
  * 予定の通知の設定 (段取り 9、設計 6.2)。項目ごとに省略でき、省いた項目は今の値を残す。
- * allDay は終日の予定の通知 (開始日の 0:00 の何分前か。負は当日。null はオフ)。
+ * allDayMinutes は終日の予定の既定の通知 (開始日の 0:00 の何分前か。負は当日。空はオフ)、
+ * timedMinutes は時刻のある予定の既定の通知 (開始の何分前か)。どちらも複数選べる。
+ * allDay は古い画面が送る形 (終日の既定 1 つ。null はオフ)。allDayMinutes が無いときだけ使う。
  */
 export const calendarNotificationSettingsPatch = z
   .object({
     invites: z.boolean(),
     changes: z.boolean(),
     replies: z.boolean(),
-    allDay: z
-      .object({
-        minutes: z
-          .number()
-          .int()
-          .min(ALL_DAY_MIN_MINUTES)
-          .max(REMINDER_MAX_MINUTES),
-      })
-      .nullable(),
+    allDayMinutes: z.array(allDayMinutes).max(MAX_DEFAULT_NOTIFICATIONS),
+    timedMinutes: z
+      .array(z.number().int().min(0).max(REMINDER_MAX_MINUTES))
+      .max(MAX_DEFAULT_NOTIFICATIONS),
+    allDay: z.object({ minutes: allDayMinutes }).nullable(),
     detail: z.enum(["full", "private"]),
   })
   .partial();

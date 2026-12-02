@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsView } from "@/components/mail/settings-view";
+import type { Account } from "@/lib/api";
 import type { Calendar } from "@/lib/calendar/api";
 import {
   onCalendarNotificationSettingsChange,
@@ -83,12 +84,13 @@ describe("設定の通知 (共通・メール・カレンダー)", () => {
   async function render(
     page: SettingsPageRef = DEVICE,
     status: NotificationStatus = "push",
+    accounts: Account[] = [],
   ) {
     await act(async () => {
       root.render(
         <SettingsView
           user={{ id: "u1", email: "aoi@example.com", name: "あおい" }}
-          accounts={[]}
+          accounts={accounts}
           page={page}
           onPageChange={() => {}}
           onClose={() => {}}
@@ -138,12 +140,51 @@ describe("設定の通知 (共通・メール・カレンダー)", () => {
   it("カレンダーの「予定の通知」に、共通の設定とカレンダーごとの通知を出す", async () => {
     await render(CALENDAR);
     expect(text()).not.toContain("新着メール: ");
-    expect(text()).toContain("終日の予定の通知");
+    expect(text()).toContain("終日の予定の既定の通知");
     expect(text()).toContain("当日 9:00");
+    expect(text()).toContain("時刻のある予定の既定の通知");
+    expect(text()).toContain("通知しない");
     expect(text()).toContain("カレンダーごとの通知");
-    expect(text()).toContain("非表示のため、通知しません");
+    // 表示・非表示は端末ごとの切り替えで、通知には関わらない。
+    expect(text()).not.toContain("非表示");
     expect(switchOf("個人")?.getAttribute("aria-checked")).toBe("true");
     expect(switchOf("日本の祝日")?.getAttribute("aria-checked")).toBe("false");
+    // サイドバーと同じまとまり (Orbit、購読) の見出しを付ける。
+    const groups = [
+      ...page().querySelectorAll<HTMLElement>("[data-calendar-notify-group]"),
+    ].map((element) => element.dataset.calendarNotifyGroup);
+    expect(groups).toEqual(["local", "ics"]);
+  });
+
+  it("カレンダーごとの通知は、アカウントの名前とアドレスの見出しの下に並べる", async () => {
+    api.calendars = [
+      calendar({
+        id: "g1",
+        accountId: "a1",
+        source: "google",
+        name: "仕事",
+        notify: true,
+        notifyDefault: true,
+      }),
+      ...api.calendars,
+    ];
+    const account = {
+      id: "a1",
+      email: "aoi@example.com",
+      displayName: "あおい",
+      provider: "gmail",
+      sortOrder: null,
+      createdAt: "2026-01-01T00:00:00Z",
+      calendarEnabled: true,
+      calendarError: null,
+    } as Account;
+    await render(CALENDAR, "push", [account]);
+    const header = page().querySelector<HTMLElement>(
+      '[data-calendar-notify-group="a1"]',
+    );
+    expect(header?.textContent).toContain("あおい");
+    expect(header?.textContent).toContain("aoi@example.com");
+    expect(switchOf("仕事")?.getAttribute("aria-checked")).toBe("true");
   });
 
   it("この端末の予定の通知を切り替えて保存し、知らせる", async () => {

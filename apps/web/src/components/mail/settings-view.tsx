@@ -6,7 +6,6 @@ import {
   type HolidaySettings,
   MAX_HOLIDAY_REGIONS,
 } from "@orbit/core/holiday-regions";
-import { ALL_DAY_DEFAULT_CHOICES } from "@orbit/core/reminders";
 import type { ImageSender, RemoteImageMode } from "@orbit/core/remote-images";
 import type { SenderBrandListStatus } from "@orbit/core/sender-brands";
 import { cn } from "cn";
@@ -43,6 +42,9 @@ import {
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
+import { calendarColor } from "@/components/calendar/colors";
+import { CalendarGroupMark } from "@/components/calendar/group-mark";
+import { ReminderMultiSelect } from "@/components/calendar/reminder-multi-select";
 import { Hint } from "@/components/hint";
 import { AboutSettings } from "@/components/mail/about-settings";
 import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
@@ -104,6 +106,7 @@ import {
   calendarNotifySupported,
   listCalendars,
 } from "@/lib/calendar/api";
+import { groupCalendars } from "@/lib/calendar/groups";
 import {
   availableHolidayRegions,
   changeHolidaySettings,
@@ -113,7 +116,11 @@ import {
   useHolidaySettings,
 } from "@/lib/calendar/holiday-settings";
 import {
-  allDayReminderText,
+  mergeCalendars,
+  mergeColorSource,
+  mergedMembers,
+} from "@/lib/calendar/merged-calendars";
+import {
   CalendarNotifyUnsupportedError,
   changeCalendarNotificationSettings,
   deviceCalendarEnabledFrom,
@@ -658,7 +665,7 @@ function SettingsPage({ shown, ...props }: Props & { shown: SettingsPageRef }) {
         case "holidays":
           return <CalendarHolidaysPage />;
         case "notifications":
-          return <CalendarNotificationsPage />;
+          return <CalendarNotificationsPage accounts={props.accounts} />;
       }
       break;
     case "contacts":
@@ -1788,7 +1795,11 @@ function CalendarHolidaysPage() {
 }
 
 /** カレンダーの「予定の通知」: 予定の通知の内容と、カレンダーごとの通知。 */
-function CalendarNotificationsPage() {
+function CalendarNotificationsPage({
+  accounts,
+}: {
+  accounts: Account[] | null;
+}) {
   const calendarSettings = useCalendarNotificationSettings();
   useEffect(() => {
     void refreshCalendarNotificationSettings({ force: true });
@@ -1807,7 +1818,7 @@ function CalendarNotificationsPage() {
   return (
     <>
       <CalendarNotificationSection />
-      <CalendarNotifyList />
+      <CalendarNotifyList accounts={accounts} />
     </>
   );
 }
@@ -1880,9 +1891,6 @@ function DeviceCalendarNotificationCard({
   );
 }
 
-/** 終日の予定の通知の選択肢の値 (null = 通知しない)。 */
-const ALL_DAY_OFF = "off";
-
 /** 予定の通知 (すべての端末で共通。設計 10 章の 2)。 */
 function CalendarNotificationSection() {
   const settings = useCalendarNotificationSettings();
@@ -1897,17 +1905,6 @@ function CalendarNotificationSection() {
       setError(!saved),
     );
   };
-  const allDayValue = value.allDay ? String(value.allDay.minutes) : ALL_DAY_OFF;
-  const allDayOptions: [string, string][] = ALL_DAY_DEFAULT_CHOICES.map(
-    (minutes) =>
-      minutes === null
-        ? [ALL_DAY_OFF, "通知しない"]
-        : [String(minutes), allDayReminderText(minutes)],
-  );
-  // ほかの値 (ほかの端末で選んだ値など) も、いまの値として出す。
-  if (!allDayOptions.some(([option]) => option === allDayValue)) {
-    allDayOptions.push([allDayValue, allDayReminderText(Number(allDayValue))]);
-  }
   const deviceTimeZone = currentTimeZone();
   return (
     <Section title="予定の通知">
@@ -1929,16 +1926,19 @@ function CalendarNotificationSection() {
           checked={value.changes}
           onChange={(changes) => change({ changes })}
         />
-        <SelectRow
-          label="終日の予定の通知"
-          description="既定の通知を使う終日の予定に使います。予定ごとに変えることもできます。"
-          value={allDayValue}
-          options={allDayOptions}
-          onChange={(next) =>
-            change({
-              allDay: next === ALL_DAY_OFF ? null : { minutes: Number(next) },
-            })
-          }
+        <ReminderMultiSelectRow
+          label="終日の予定の既定の通知"
+          description="「既定の通知を使う」にしている終日の予定に使います。複数選べます。カレンダーごと・予定ごとに変えることもできます。"
+          allDay
+          value={value.allDayMinutes}
+          onChange={(allDayMinutes) => change({ allDayMinutes })}
+        />
+        <ReminderMultiSelectRow
+          label="時刻のある予定の既定の通知"
+          description="「既定の通知を使う」にしている時刻のある予定に使います。複数選べます。Google・Outlook のカレンダーは、それぞれのサービスの既定の通知に従います。"
+          allDay={false}
+          value={value.timedMinutes}
+          onChange={(timedMinutes) => change({ timedMinutes })}
         />
         <SwitchRow
           label="通知に予定の内容を出す"
@@ -1986,8 +1986,13 @@ function currentTimeZone(): string | null {
   }
 }
 
-/** カレンダーごとの通知 (設計 2.5、10 章の 3)。メールの「アカウントごとの通知」と同じ形。 */
-function CalendarNotifyList() {
+/**
+ * カレンダーごとの通知 (設計 2.5、10 章の 3)。メールの「アカウントごとの通知」と同じ形で、
+ * サイドバーと同じまとまり (アカウントごと、Orbit、購読、その他) に分けて、見出しにアカウントの
+ * 印・名前・アドレスを出す。誕生日・祝日はサイドバーと同じく 1 つずつにまとめ、切り替えは
+ * 中身のカレンダーすべてに効かせる。
+ */
+function CalendarNotifyList({ accounts }: { accounts: Account[] | null }) {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -2001,21 +2006,43 @@ function CalendarNotifyList() {
   }, []);
   // 古いサーバー (notify が無い) とカレンダーが無いときは出さない。
   const shown = calendars?.filter(calendarNotifySupported) ?? [];
-  if (shown.length === 0) return null;
-  const replace = (calendar: Calendar) =>
+  if (shown.length === 0 || calendars === null) return null;
+  const groups = groupCalendars(shown, accounts ?? [], {
+    // アカウントの一覧を取得できていなければ、名前の分からないまとまりも出す。
+    unknownAccounts: accounts === null,
+  }).filter((group) => group.calendars.length > 0);
+  // 色はサイドバー (calendar-app の colorOf) と同じ決め方にする。
+  const merged = mergeCalendars(calendars);
+  const colorOf = (calendar: Calendar) => {
+    const target = mergeColorSource(calendar, merged);
+    return calendarColor(
+      target,
+      Math.max(
+        0,
+        calendars.findIndex((item) => item.id === target.id),
+      ),
+      (accountId) => accountColorHex(accounts ?? [], accountId),
+    );
+  };
+  const replace = (list: readonly Calendar[]) =>
     setCalendars(
       (current) =>
-        current?.map((item) => (item.id === calendar.id ? calendar : item)) ??
-        null,
+        current?.map(
+          (item) => list.find((changed) => changed.id === item.id) ?? item,
+        ) ?? null,
     );
   const toggle = (calendar: Calendar, on: boolean) => {
+    // まとめた「誕生日」「祝日」は、中身のカレンダーをすべて同じ設定にする。
+    const members = mergedMembers(calendar);
     // 押してすぐ画面に反映し、保存できなければ元に戻す。
-    replace({ ...calendar, notify: on });
+    replace(members.map((member) => ({ ...member, notify: on })));
     setError(null);
-    saveCalendarNotify(calendar, { notify: on })
+    Promise.all(
+      members.map((member) => saveCalendarNotify(member, { notify: on })),
+    )
       .then(replace)
       .catch((reason) => {
-        replace(calendar);
+        replace(members);
         setError(
           reason instanceof CalendarNotifyUnsupportedError
             ? "このサーバーでは、カレンダーごとの通知を変えられません。"
@@ -2024,25 +2051,45 @@ function CalendarNotifyList() {
       });
   };
   return (
-    <Section title="カレンダーごとの通知">
-      <SettingGroup>
-        <div className="px-3 py-2.5">
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            予定のリマインダーと招待を通知するカレンダーを選べます。購読・祝日・誕生日のカレンダーは、最初はオフです。非表示にしているカレンダーは通知しません。この設定はすべての端末で共通です。
-          </p>
-        </div>
-        {shown.map((calendar) => (
-          <SwitchRow
-            key={calendar.id}
-            label={calendar.name}
-            description={
-              calendar.visible ? undefined : "非表示のため、通知しません"
-            }
-            checked={calendar.notify === true}
-            onChange={(on) => toggle(calendar, on)}
-          />
-        ))}
-      </SettingGroup>
+    <Section
+      title="カレンダーごとの通知"
+      description="予定のリマインダーと招待を通知するカレンダーを選べます。購読・祝日・誕生日のカレンダーは、最初はオフです。この設定はすべての端末で共通です。"
+    >
+      {groups.map((group) => (
+        <SettingGroup key={group.key}>
+          <div
+            className="flex items-center gap-3 px-3 py-2.5"
+            data-calendar-notify-group={group.key}
+          >
+            <span className="flex size-6 shrink-0 items-center justify-center">
+              <CalendarGroupMark group={group} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-sm">{group.name}</p>
+              {group.sub && (
+                <p className="truncate text-muted-foreground text-xs">
+                  {group.sub}
+                </p>
+              )}
+            </div>
+          </div>
+          {group.calendars.map((calendar) => (
+            <SwitchRow
+              key={calendar.id}
+              label={calendar.name}
+              leading={
+                <span
+                  aria-hidden="true"
+                  className="mt-1 size-3 shrink-0 rounded-sm"
+                  style={{ backgroundColor: colorOf(calendar) }}
+                />
+              }
+              checked={calendar.notify === true}
+              onChange={(on) => toggle(calendar, on)}
+            />
+          ))}
+        </SettingGroup>
+      ))}
       {error && (
         <p role="alert" className="text-destructive text-xs">
           {error}
@@ -2594,27 +2641,46 @@ function SettingRow(props: {
   labelFor?: string;
   labelId?: string;
   description?: string | undefined;
+  /** 名前の左に出す印 (カレンダーの色など)。 */
+  leading?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5">
-      <div className="min-w-0 flex-1 basis-48">
-        {props.labelFor ? (
-          <label htmlFor={props.labelFor} className="font-medium text-sm">
-            {props.label}
-          </label>
-        ) : (
-          <span id={props.labelId} className="font-medium text-sm">
-            {props.label}
-          </span>
-        )}
-        {props.description && (
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {props.description}
-          </p>
-        )}
-      </div>
+      {props.leading && (
+        <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5">
+          {props.leading}
+          <SettingRowLabel {...props} />
+        </div>
+      )}
+      {!props.leading && <SettingRowLabel {...props} />}
       {props.children}
+    </div>
+  );
+}
+
+function SettingRowLabel(props: {
+  label: string;
+  labelFor?: string;
+  labelId?: string;
+  description?: string | undefined;
+}) {
+  return (
+    <div className="min-w-0 flex-1 basis-48">
+      {props.labelFor ? (
+        <label htmlFor={props.labelFor} className="font-medium text-sm">
+          {props.label}
+        </label>
+      ) : (
+        <span id={props.labelId} className="font-medium text-sm">
+          {props.label}
+        </span>
+      )}
+      {props.description && (
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          {props.description}
+        </p>
+      )}
     </div>
   );
 }
@@ -2857,6 +2923,31 @@ function SelectRow<T extends string | number>(props: {
   );
 }
 
+/** 既定の通知を複数選ぶ行 (予定の通知)。何も選ばなければ「通知しない」。 */
+function ReminderMultiSelectRow(props: {
+  label: string;
+  description?: string;
+  allDay: boolean;
+  value: readonly number[];
+  onChange: (value: number[]) => void;
+}) {
+  const id = useId();
+  return (
+    <SettingRow
+      label={props.label}
+      labelFor={id}
+      description={props.description}
+    >
+      <ReminderMultiSelect
+        id={id}
+        allDay={props.allDay}
+        value={props.value}
+        onChange={(next) => props.onChange(next ?? [])}
+      />
+    </SettingRow>
+  );
+}
+
 /** ほかのフォルダ用に足す接続の本数の選択肢 (サーバー側の上限は 8 本)。 */
 /** アカウントの一覧に出す受信方式の名前。 */
 const RECEIVING_LABELS: Record<Account["protocol"], string> = {
@@ -2928,6 +3019,8 @@ function WheelLogRow() {
 function SwitchRow(props: {
   label: string;
   description?: string;
+  /** 名前の左に出す印 (カレンダーの色など)。 */
+  leading?: React.ReactNode;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
@@ -2938,6 +3031,7 @@ function SwitchRow(props: {
       label={props.label}
       labelId={id}
       description={props.description}
+      leading={props.leading}
     >
       <Switch
         aria-labelledby={id}

@@ -265,10 +265,13 @@ describe.skipIf(!adminUrl)("予定の API", () => {
     const find = (id: string) =>
       (list.body.calendars as Json[]).find((row) => row.id === id) as Json;
     // null は種類ごとの既定。Orbit 内はオン、祝日はオフ。
+    // 既定の通知は、どちらも null (利用者ごとの既定に従う)。
     expect(find(calendarId)).toMatchObject({
       notify: true,
       notifyDefault: true,
       defaultRemindersEditable: true,
+      defaultReminders: null,
+      defaultAllDayReminders: null,
     });
     expect(find(readOnlyId)).toMatchObject({
       notify: false,
@@ -299,6 +302,26 @@ describe.skipIf(!adminUrl)("予定の API", () => {
         })
       ).status,
     ).toBe(400);
+    // 終日の既定は、当日の時刻 (負の分) も選べる。
+    const allDay = [
+      { method: "display", minutes: -540 },
+      { method: "display", minutes: 900 },
+    ];
+    const savedAllDay = await call("PATCH", `/${calendarId}`, {
+      defaultAllDayReminders: allDay,
+    });
+    expect(savedAllDay.status).toBe(200);
+    expect(savedAllDay.body.calendar).toMatchObject({
+      defaultReminders: reminders,
+      defaultAllDayReminders: allDay,
+    });
+    expect(
+      (
+        await call("PATCH", `/${calendarId}`, {
+          defaultAllDayReminders: [{ method: "display", minutes: -1440 }],
+        })
+      ).status,
+    ).toBe(400);
     // 既定のリマインダーを変えられるのは Orbit 内と購読だけ (祝日は不可)。
     expect(
       (
@@ -307,18 +330,28 @@ describe.skipIf(!adminUrl)("予定の API", () => {
         })
       ).status,
     ).toBe(409);
+    expect(
+      (
+        await call("PATCH", `/${readOnlyId}`, {
+          defaultAllDayReminders: allDay,
+        })
+      ).status,
+    ).toBe(409);
     // ほかの利用者のカレンダーには届かない。
     expect(
       (await call("PATCH", `/${calendarId}`, { notify: true }, otherApp))
         .status,
     ).toBe(404);
+    // null に戻すと、利用者ごとの既定に従う。空の配列は「既定の通知なし」。
     const after = await call("PATCH", `/${calendarId}`, {
       notify: null,
       defaultReminders: null,
+      defaultAllDayReminders: [],
     });
     expect(after.body.calendar).toMatchObject({
       notify: true,
-      defaultReminders: [],
+      defaultReminders: null,
+      defaultAllDayReminders: [],
     });
   });
 
