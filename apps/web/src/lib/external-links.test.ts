@@ -4,6 +4,7 @@ import {
   externalLinkOf,
   externalUrl,
   interceptExternalLinks,
+  openExternally,
 } from "./external-links";
 
 const APP = "https://localhost";
@@ -79,5 +80,50 @@ describe("externalLinkOf", () => {
   it("要素でないものは無視する", () => {
     expect(externalLinkOf(null, APP)).toBeNull();
     expect(externalLinkOf(window, APP)).toBeNull();
+  });
+});
+
+describe("openExternally", () => {
+  const asDesktop = () => {
+    (
+      window as unknown as { __TAURI_INTERNALS__?: unknown }
+    ).__TAURI_INTERNALS__ = {};
+    return () => {
+      delete (window as unknown as { __TAURI_INTERNALS__?: unknown })
+        .__TAURI_INTERNALS__;
+    };
+  };
+
+  it("デスクトップ版では画面を移動させず、アプリ側に直接渡す (http でも警告を出さない)", async () => {
+    const restore = asDesktop();
+    const invoke = vi.fn().mockResolvedValue(true);
+    const navigate = vi.fn();
+    openExternally("http://example.com/a", invoke, navigate);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledWith("open_external_url", {
+      url: "http://example.com/a",
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    restore();
+  });
+
+  it("コマンドが無い古いデスクトップ版では、画面を移動させて開く", async () => {
+    const restore = asDesktop();
+    const invoke = vi.fn().mockResolvedValue(null);
+    const navigate = vi.fn();
+    openExternally("https://example.com/", invoke, navigate);
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("https://example.com/"),
+    );
+    restore();
+  });
+
+  it("スマホアプリなどでは、画面を移動させて開く", () => {
+    const invoke = vi.fn();
+    const navigate = vi.fn();
+    openExternally("http://example.com/", invoke, navigate);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith("http://example.com/");
   });
 });
