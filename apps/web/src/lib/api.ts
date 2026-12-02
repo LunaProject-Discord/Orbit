@@ -1478,6 +1478,8 @@ export type Contact = {
   lastAt: string | null;
   /** 並べる順の目安 (送った回数を重く、新しいほど重い)。 */
   score: number;
+  /** 自分のアカウントのアドレス。候補では他の相手より後ろに並べる。 */
+  own?: boolean;
 };
 
 /**

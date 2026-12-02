@@ -61,4 +61,15 @@ describe("rankContacts", () => {
   it("件数を絞れる", () => {
     expect(rankContacts(contacts, "example", { limit: 2 })).toHaveLength(2);
   });
+
+  it("自分のアカウントは、よく合っても他の相手より後ろにする", () => {
+    const self = { ...contact("taro@example.com", "自分"), own: true };
+    expect(
+      rankContacts([self, ...contacts], "taro").map((entry) => entry.address),
+    ).toEqual([
+      "taro.yamada@example.jp",
+      "ataro@example.org",
+      "taro@example.com",
+    ]);
+  });
 });

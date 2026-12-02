@@ -108,7 +108,7 @@ export function matchStrength(contact: Contact, query: string): number {
 }
 
 /**
- * 入力に合う候補を、合い方の強さ → よくやり取りする順に並べて返す。
+ * 入力に合う候補を、合い方の強さ → よくやり取りする順に並べて返す (自分のアカウントは最後)。
  * exclude のアドレス (選び済みの宛先など、大文字・小文字は区別しない) は除く。
  */
 export function rankContacts(
@@ -128,8 +128,12 @@ export function rankContacts(
   });
   // 語の先頭から合うものを前にし、その中ではサーバーの並び (よくやり取りする順) を保つ。
   // 途中に含まれるだけのものは、よくやり取りする相手でも後ろにする。
+  // 自分のアカウントのアドレスは、合い方にかかわらず他の相手より後ろにする。
   const strong = (entry: { strength: number }) => (entry.strength >= 2 ? 1 : 0);
-  matched.sort((a, b) => strong(b) - strong(a) || a.index - b.index);
+  const own = (entry: { contact: Contact }) => (entry.contact.own ? 1 : 0);
+  matched.sort(
+    (a, b) => own(a) - own(b) || strong(b) - strong(a) || a.index - b.index,
+  );
   return matched.slice(0, limit).map((entry) => entry.contact);
 }
 

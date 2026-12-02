@@ -202,14 +202,14 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
     await admin?.end();
   });
 
-  it("送受信の相手と自分のアカウントを、送った回数と新しさの順に返す", async () => {
+  it("送受信の相手を送った回数と新しさの順に返し、自分のアカウントは後ろに並べる", async () => {
     const contacts = await list("?limit=100");
     expect(contacts.map((entry) => entry.address)).toEqual([
       "alice@example.com",
       "carol@example.com",
-      "me@example.com",
       "bob@example.com",
       "dave@example.com",
+      "me@example.com",
       "work@example.org",
     ]);
     const [alice] = contacts;
@@ -218,9 +218,17 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
       sentCount: 4,
       receivedCount: 0,
     });
-    expect(contacts[3]).toMatchObject({ sentCount: 0, receivedCount: 1 });
+    expect(contacts[2]).toMatchObject({
+      sentCount: 0,
+      receivedCount: 1,
+      own: false,
+    });
     // 自分宛てに送ったメール (Bcc) は、自分への送信として数える。
-    expect(contacts[2]).toMatchObject({ sentCount: 1, receivedCount: 0 });
+    expect(contacts[4]).toMatchObject({
+      sentCount: 1,
+      receivedCount: 0,
+      own: true,
+    });
   });
 
   it("名前かアドレスの一部で絞り込める", async () => {
