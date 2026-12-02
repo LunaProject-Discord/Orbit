@@ -45,6 +45,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { OrbitMark } from "@/components/brand/orbit-logo";
 import { Hint } from "@/components/hint";
 import { ExactTime } from "@/components/mail/exact-time";
 import { InviteCard, useMessageInvite } from "@/components/mail/invite-card";
@@ -877,6 +878,13 @@ export function MessageView({
           data-titlebar=""
           className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-4"
         >
+          {/* デスクトップ版のメールだけのウィンドウでは、この行がタイトルバーになるので、左端にアプリのアイコンを出す。 */}
+          {standalone && (
+            <OrbitMark
+              product="mail"
+              className="mr-2 ml-1 hidden size-4 in-[[data-desktop]]:block"
+            />
+          )}
           {!standalone && (
             <Button
               variant="ghost"
