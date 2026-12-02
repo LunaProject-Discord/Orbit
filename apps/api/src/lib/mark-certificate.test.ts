@@ -9,6 +9,7 @@ import {
   INT_SHORT_CRL,
   NO_CRL_LEAF,
   OWNER_LEAF,
+  REAL_JCB_VMC_CHAIN,
   ROOT_EMPTY_CRL,
   TEST_INTERMEDIATE,
   TEST_ROOT,
@@ -18,6 +19,7 @@ import {
 import {
   checkMarkCertificate,
   logotypeSvg,
+  markCertificateNames,
   markOwner,
   parsePemChain,
   verifyMarkCertificate,
@@ -67,6 +69,34 @@ describe("checkMarkCertificate", () => {
         },
       )?.svg,
     ).toContain("<svg");
+  });
+
+  it("サブドメインに置いたレコードでも、証明書の名前が登録ドメインなら使う", () => {
+    const full = chain(VMC_LEAF, TEST_INTERMEDIATE);
+    expect(
+      checkMarkCertificate(full, "mail.brand.example", { now, roots })?.svg,
+    ).toContain("<svg");
+    // 逆 (証明書がサブドメイン、レコードが上のドメイン) や、別の組織は認めない。
+    expect(
+      checkMarkCertificate(full, "brand.example.evil.example", { now, roots }),
+    ).toBeNull();
+    expect(checkMarkCertificate(full, "example", { now, roots })).toBeNull();
+  });
+
+  it("実物の証明書 (jcb.co.jp の VMC) を、cj.jcb.co.jp のレコードで確かめられる", () => {
+    const at = Date.parse("2026-12-02T00:00:00Z");
+    for (const domain of ["cj.jcb.co.jp", "jcb.co.jp"]) {
+      const checked = checkMarkCertificate(REAL_JCB_VMC_CHAIN, domain, {
+        now: at,
+      });
+      expect(checked?.svg).toContain("<svg");
+      expect(checked?.links).toHaveLength(2);
+    }
+    expect(
+      checkMarkCertificate(REAL_JCB_VMC_CHAIN, "jcb.co.jp.example.com", {
+        now: at,
+      }),
+    ).toBeNull();
   });
 
   it("ドメインが違う、用途が違う、期限外のものは使わない", () => {
@@ -119,6 +149,27 @@ describe("checkMarkCertificate", () => {
         "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("markCertificateNames", () => {
+  it("レコードを置いたドメインと登録ドメイン、それぞれのレコード名を認める", () => {
+    expect(markCertificateNames("CJ.jcb.co.jp")).toEqual([
+      "cj.jcb.co.jp",
+      "jcb.co.jp",
+      "default._bimi.cj.jcb.co.jp",
+      "default._bimi.jcb.co.jp",
+    ]);
+    expect(markCertificateNames("jcb.co.jp")).toEqual([
+      "jcb.co.jp",
+      "default._bimi.jcb.co.jp",
+    ]);
+  });
+
+  it("下の名前を貸し出すサービスでは、貸し主のドメインを認めない", () => {
+    expect(markCertificateNames("someone.github.io")).not.toContain(
+      "github.io",
+    );
   });
 });
 

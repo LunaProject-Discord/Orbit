@@ -525,7 +525,10 @@ export async function fetchBimi(
       maxBytes: MAX_MARK_CERTIFICATE_BYTES,
       accept: "application/pem-certificate-chain, application/x-pem-file, */*",
     });
-    if (!result) return null;
+    if (!result) {
+      warnBimi(domain, recordDomain, "証明書を取得できませんでした");
+      return null;
+    }
     const pem = result.body.toString("latin1");
     const svg = deps.verifyMark
       ? await deps.verifyMark(pem, recordDomain)
@@ -540,8 +543,18 @@ export async function fetchBimi(
               })
             )?.body ?? null,
         });
-    if (svg === "error") return "error";
-    if (!svg) return null;
+    if (svg === "error") {
+      warnBimi(domain, recordDomain, "失効リストで確かめられませんでした");
+      return "error";
+    }
+    if (!svg) {
+      warnBimi(
+        domain,
+        recordDomain,
+        "証明書が条件 (名前・用途・期限・発行元・失効) に合いません",
+      );
+      return null;
+    }
     if (deps.recordMark) {
       const owner = markOwner(pem);
       if (owner) {
@@ -552,10 +565,23 @@ export async function fetchBimi(
     }
     const image = acceptImage(Buffer.from(svg, "utf8"));
     // BIMI のロゴは SVG だけ。
-    return image?.contentType === "image/svg+xml" ? image : null;
-  } catch {
+    if (image?.contentType === "image/svg+xml") return image;
+    warnBimi(domain, recordDomain, "証明書の中のロゴを SVG として読めません");
+    return null;
+  } catch (error) {
+    warnBimi(domain, domain, `取得中に失敗しました (${String(error)})`);
     return "error";
   }
+}
+
+/**
+ * 証明書 (a=) のあるレコードなのに、ロゴを出せなかった理由をログに残す (結果は覚えるので、
+ * 同じドメインで出るのは覚えている期間に 1 回)。確認済みの印が出ない原因を調べるのに使う。
+ */
+function warnBimi(domain: string, recordDomain: string, reason: string) {
+  console.warn(
+    `BIMI のロゴを出せません: ${domain} (レコード: default._bimi.${recordDomain}) ${reason}`,
+  );
 }
 
 /**

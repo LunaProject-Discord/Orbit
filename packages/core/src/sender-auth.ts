@@ -284,6 +284,17 @@ export function organizationalDomain(domain: string): string {
   return getDomain(lower, { allowPrivateDomains: false }) ?? lower;
 }
 
+/**
+ * 登録できるドメイン。organizationalDomain と違い、利用者に下の名前を貸し出すサービスの末尾
+ * (github.io など、公開サフィックスの一覧の私的な部分) も末尾として扱うので、
+ * 「someone.github.io」はそのまま返る。別の持ち主のものを同じ組織とみなしては困る照合
+ * (BIMI の証明書の名前など) に使う。判断できなければそのまま。
+ */
+export function registrableDomain(domain: string): string {
+  const lower = domain.toLowerCase().replace(/\.$/, "");
+  return getDomain(lower, { allowPrivateDomains: true }) ?? lower;
+}
+
 /** アドレスのドメイン部分 (小文字)。無ければ null。 */
 export function addressDomain(
   address: string | null | undefined,
