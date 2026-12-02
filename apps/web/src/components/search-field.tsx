@@ -18,23 +18,31 @@ import { Button } from "@/components/ui/button";
 export type SearchFieldVariant = "popup" | "screen";
 
 /** いちばん外側 (<search>)。 */
-export function searchRootClass(screen: boolean, className?: string): string {
+export function searchRootClass(
+  screen: boolean,
+  className?: string,
+  room = false,
+): string {
   return cn(
     "min-w-0",
     // 狭い枠では虫めがねだけを出し、押したら左へ広げてツールバーに重ねる (Discord と同じ動き)。
-    !screen && "relative h-8 w-8 shrink-0 @3xl/pane:w-44",
+    // 余裕があるときは、最初から広がった幅 (w-96) で置く。
+    !screen &&
+      (room
+        ? "relative h-8 w-96 shrink-0"
+        : "relative h-8 w-8 shrink-0 @3xl/pane:w-44"),
     className,
   );
 }
 
 /** 広がった後の検索欄の幅 (px。24rem。rem は 16px で数える)。 */
 const SEARCH_WIDE_PX = 384;
-/** 広がった検索欄と、その左の内容との最小の隙間 (px)。 */
-const SEARCH_GAP_PX = 8;
+/** 広げた後に残したい空き (px)。内容の間の普通の隙間 (8px ほど) より大きくする。 */
+const SEARCH_GAP_PX = 16;
 
 /**
  * 「←」と欄を並べる枠。popup では、フォーカスで左へ広がる部分。room が true のときは、
- * 広がらなくても最初から広がった幅で出す (フォーカスしても幅は変わらない)。
+ * root が最初から広がった幅なので、フォーカスしても幅は変わらない。
  */
 export function searchWrapperClass(screen: boolean, room = false): string {
   return cn(
@@ -102,28 +110,66 @@ export function useSearchRoom(
   return room;
 }
 
+/**
+ * 幅いっぱいに伸びる要素の、中身 (文字と、子の無い要素) だけが占める範囲。
+ * 伸びる枠そのものや、枠いっぱいに広がる block の子は含めない。
+ */
+function contentRect(element: HTMLElement): DOMRect | null {
+  const range = document.createRange();
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  const add = (rect: DOMRect) => {
+    if (rect.width === 0 && rect.height === 0) return;
+    left = Math.min(left, rect.left);
+    right = Math.max(right, rect.right);
+  };
+  const walker = document.createTreeWalker(
+    element,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+  );
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.textContent?.trim()) continue;
+      range.selectNodeContents(node);
+      add(range.getBoundingClientRect());
+    } else if (!(node as Element).firstChild) {
+      add((node as Element).getBoundingClientRect());
+    }
+  }
+  if (right === Number.NEGATIVE_INFINITY) return null;
+  return new DOMRect(left, 0, right - left, 1);
+}
+
 function hasRoomForWideSearch(root: HTMLElement, bar: HTMLElement): boolean {
   const rootRect = root.getBoundingClientRect();
   if (rootRect.width === 0) return false;
-  const need = SEARCH_WIDE_PX - rootRect.width;
-  if (need <= 0) return true;
-  let right = bar.getBoundingClientRect().left;
-  const range = document.createRange();
+  // 検索欄を広げた分 (すでに広がっているなら 0) だけ、ほかの内容が詰まる。
+  const need = Math.max(0, SEARCH_WIDE_PX - rootRect.width);
+  // ヘッダーの中の内容 (検索欄を含む) が占める横の範囲を集める。
+  const spans: [number, number][] = [[rootRect.left, rootRect.right]];
   for (const element of bar.querySelectorAll<HTMLElement>("*")) {
     if (root.contains(element) || element.contains(root)) continue;
-    let rect: DOMRect;
+    let rect: DOMRect | null;
     if (element.hasAttribute("data-search-fill")) {
-      range.selectNodeContents(element);
-      rect = range.getBoundingClientRect();
+      rect = contentRect(element);
+    } else if (element.closest("[data-search-fill]")) {
+      // 伸びる要素の中身は、その要素のところでまとめて測る。
+      continue;
     } else {
       rect = element.getBoundingClientRect();
     }
-    if (rect.width === 0 && rect.height === 0) continue;
-    // 検索欄より右にある物は、広がる部分 (左側) には関係しない。
-    if (rect.left >= rootRect.left) continue;
-    right = Math.max(right, rect.right);
+    if (!rect || (rect.width === 0 && rect.height === 0)) continue;
+    spans.push([rect.left, rect.right]);
   }
-  return rootRect.left - SEARCH_GAP_PX - right >= need;
+  // 範囲を左から重ねていき、その間の空き (ヘッダーの余り) のうち最大のものを求める。
+  spans.sort((x, y) => x[0] - y[0]);
+  let widest = 0;
+  let end = spans[0]?.[1] ?? 0;
+  for (const [left, right] of spans) {
+    widest = Math.max(widest, left - end);
+    end = Math.max(end, right);
+  }
+  return widest - need >= SEARCH_GAP_PX;
 }
 
 /** 欄の枠 (虫めがね・入力・クリアのボタンを並べる)。 */
@@ -208,7 +254,7 @@ export function SearchField({
   const rootRef = useRef<HTMLElement>(null);
   const room = useSearchRoom(rootRef, !screen);
   return (
-    <search ref={rootRef} className={searchRootClass(screen, className)}>
+    <search ref={rootRef} className={searchRootClass(screen, className, room)}>
       <form
         data-room={room ? "" : undefined}
         className={searchWrapperClass(screen, room)}
