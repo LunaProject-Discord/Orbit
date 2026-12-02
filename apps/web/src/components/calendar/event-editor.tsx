@@ -334,7 +334,9 @@ export function EventEditor({
         </div>
         <form
           id={`${id}-form`}
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-0.5 pb-0.5 max-sm:px-4 max-sm:pt-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-h-[min(70dvh,640px)]"
+          // 入力欄のフォーカスの枠 (ring-3) がスクロールの枠で切れないよう、広い画面では四方に 4px の
+          // 余白を取り、同じだけ外へ広げて位置は変えない。
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto max-sm:px-4 max-sm:pt-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:-m-1 sm:max-h-[min(70dvh_+_0.5rem,648px)] sm:p-1"
           onSubmit={(event) => {
             event.preventDefault();
             if (canSave && !busy) onSave(form);
