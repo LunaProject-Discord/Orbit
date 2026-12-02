@@ -171,9 +171,9 @@ describe("SearchBox (Calendar の書き方)", () => {
     expect(rows[1]?.textContent).toBe("ランチ");
     expect(
       rows[0]
-        ?.querySelector('button[aria-label$="を最近の検索から消す"]')
+        ?.querySelector('button[aria-label$="を最近の検索から削除"]')
         ?.getAttribute("aria-label"),
-    ).toBe("「会議 title:定例 -with:sato」を最近の検索から消す");
+    ).toBe("「会議 title:定例 -with:sato」を最近の検索から削除");
   });
 
   it("Enter で確定し、最近の検索は Calendar の保存先に残す", async () => {

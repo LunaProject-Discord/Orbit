@@ -1,21 +1,44 @@
 import { createHash, randomBytes } from "node:crypto";
 import { zValidator } from "@hono/zod-validator";
-import { type Database, invitations, sessions, users } from "@orbit/db";
+import {
+  type Database,
+  invitations,
+  invitationUses,
+  sessions,
+  users,
+} from "@orbit/db";
 import { isAPIError } from "better-auth/api";
-import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.js";
-import { passwordLoginEnabled } from "../lib/login-policy.js";
+import { canSelfRegister, passwordLoginEnabled } from "../lib/login-policy.js";
+import { clientAddress, createRateWindow } from "../lib/rate-window.js";
 import type { AdminEnv } from "./admin.js";
 
 /** パスワードの長さ (auth.ts の minPasswordLength と Better Auth の上限に合わせる)。 */
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 128;
-/** 使われていない招待を、同時に持てる数。 */
+/** まだ使える招待を、同時に持てる数。 */
 const MAX_PENDING = 50;
-const DEFAULT_EXPIRES_IN_DAYS = 7;
+/** 有効期限の上限 (分)。無期限は null で指定する。 */
+const MAX_EXPIRES_IN_MINUTES = 30 * 24 * 60;
+/** 使える回数の上限。無制限は null で指定する。 */
+export const MAX_INVITATION_USES = 100;
+/** 一覧で、招待ごとに返す「登録した人」の数。 */
+const USES_PER_INVITATION = 20;
 
 const idParam = z.object({ id: z.uuid() });
 const email = z.email().max(320);
@@ -25,22 +48,33 @@ const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const createBody = z.object({
   /** 誰に渡したかの覚え書き。 */
   label: z.string().trim().max(100).nullable().default(null),
-  /** 指定すると、このメールアドレスでしか登録できない。 */
+  /** 指定すると、このメールアドレスでしか登録できない (使える回数は 1 回だけ)。 */
   email: email.nullable().default(null),
-  expiresInDays: z
+  /** 有効期限 (分)。null なら無期限。 */
+  expiresInMinutes: z
+    .number()
+    .int()
+    .min(30)
+    .max(MAX_EXPIRES_IN_MINUTES)
+    .nullable()
+    .default(7 * 24 * 60),
+  /** 使える回数。null なら無制限。 */
+  maxUses: z
     .number()
     .int()
     .min(1)
-    .max(30)
-    .default(DEFAULT_EXPIRES_IN_DAYS),
+    .max(MAX_INVITATION_USES)
+    .nullable()
+    .default(1),
 });
 
-const acceptBody = z.object({
-  token,
+const registerBody = z.object({
   name: z.string().trim().min(1).max(100),
   email,
   password: z.string().min(1).max(1024),
 });
+
+const acceptBody = registerBody.extend({ token });
 
 export function hashInvitationToken(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -51,7 +85,13 @@ export function invitationUrl(webOrigin: string, value: string): string {
   return `${webOrigin}/invite?token=${value}`;
 }
 
-/** いま使える招待 (未使用で、期限内) を探す。 */
+/** まだ使える招待 (期限内で、使える回数が残っている) の条件。 */
+const usable = and(
+  or(isNull(invitations.expiresAt), gt(invitations.expiresAt, sql`now()`)),
+  or(isNull(invitations.maxUses), lt(invitations.uses, invitations.maxUses)),
+);
+
+/** いま使える招待を探す。 */
 async function findUsable(db: Database, value: string) {
   const [row] = await db
     .select({
@@ -60,28 +100,80 @@ async function findUsable(db: Database, value: string) {
       expiresAt: invitations.expiresAt,
     })
     .from(invitations)
-    .where(
-      and(
-        eq(invitations.tokenHash, hashInvitationToken(value)),
-        isNull(invitations.usedAt),
-        gt(invitations.expiresAt, sql`now()`),
-      ),
-    );
+    .where(and(eq(invitations.tokenHash, hashInvitationToken(value)), usable));
   return row ?? null;
+}
+
+type RegisterResult =
+  | { ok: true; userId: string; email: string }
+  | {
+      ok: false;
+      error:
+        | "password_too_short"
+        | "password_too_long"
+        | "email_taken"
+        | "sign_up_failed";
+      status: 400 | 409;
+    };
+
+/**
+ * 利用者を作る (招待と、公開しているサーバーの新規登録で共通)。
+ * signUpAuth は、新規登録を受け付ける設定の Better Auth。確かめ終えたあとにだけ呼ぶ。
+ * 登録と同時に作られるセッションは消す (端末は、2 段階認証なども通る通常のログインをする)。
+ */
+async function registerUser(
+  db: Database,
+  signUpAuth: Auth,
+  input: { name: string; email: string; password: string },
+  before?: () => Promise<boolean>,
+): Promise<RegisterResult | { ok: false; error: "invalid_invitation" }> {
+  const address = input.email.trim().toLowerCase();
+  if (input.password.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, error: "password_too_short", status: 400 };
+  }
+  if (input.password.length > MAX_PASSWORD_LENGTH) {
+    return { ok: false, error: "password_too_long", status: 400 };
+  }
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`lower(${users.email}) = ${address}`);
+  if (existing) return { ok: false, error: "email_taken", status: 409 };
+  if (before && !(await before())) {
+    return { ok: false, error: "invalid_invitation" };
+  }
+  try {
+    const { user } = await signUpAuth.api.signUpEmail({
+      body: { email: address, name: input.name, password: input.password },
+    });
+    await db.delete(sessions).where(eq(sessions.userId, user.id));
+    return { ok: true, userId: user.id, email: address };
+  } catch (error) {
+    if (isAPIError(error)) {
+      const taken = error.body?.code === "USER_ALREADY_EXISTS";
+      return taken
+        ? { ok: false, error: "email_taken", status: 409 }
+        : { ok: false, error: "sign_up_failed", status: 400 };
+    }
+    throw error;
+  }
 }
 
 type PublicDeps = {
   db: Database;
-  /** 新規登録を受け付ける設定の Better Auth。招待を確かめたあとにだけ使う。 */
+  /** 新規登録を受け付ける設定の Better Auth。招待や公開の設定を確かめたあとにだけ使う。 */
   signUpAuth: Auth;
 };
 
 /**
- * 招待リンクを開いた人が使う受け口。まだ利用者ではないのでログインは無く、
- * 代わりにリンクの合言葉 (推測できない長さの乱数) を確かめる。
+ * 招待リンクを開いた人と、公開しているサーバーで新規登録する人が使う受け口。
+ * まだ利用者ではないのでログインは無く、招待ではリンクの合言葉 (推測できない長さの乱数) を確かめる。
  */
 export function invitationPublicRoutes({ db, signUpAuth }: PublicDeps) {
   const app = new Hono();
+  // 利用者を作る操作は、同じ IP アドレスから 1 時間に 10 回まで (公開しているサーバーや、
+  // 回数が無制限の招待で、大量に作られないように)。
+  const registrations = createRateWindow({ limit: 10, windowMs: 3_600_000 });
 
   /** 招待が使えるかを確かめる (登録画面を出す前に呼ぶ)。 */
   app.get(
@@ -92,7 +184,7 @@ export function invitationPublicRoutes({ db, signUpAuth }: PublicDeps) {
       const invitation = parsed.success
         ? await findUsable(db, parsed.data)
         : null;
-      // 無い・使用済み・期限切れは区別しない。
+      // 無い・使い切った・期限切れは区別しない。
       if (!invitation) return c.json({ error: "invalid_invitation" }, 404);
       // パスワードでのログインを止めているサーバーでは、パスワードで登録しても使えない。
       if (!(await passwordLoginEnabled(db))) {
@@ -109,12 +201,6 @@ export function invitationPublicRoutes({ db, signUpAuth }: PublicDeps) {
   app.post("/invitations/accept", zValidator("json", acceptBody), async (c) => {
     const body = c.req.valid("json");
     const address = body.email.trim().toLowerCase();
-    if (body.password.length < MIN_PASSWORD_LENGTH) {
-      return c.json({ error: "password_too_short" }, 400);
-    }
-    if (body.password.length > MAX_PASSWORD_LENGTH) {
-      return c.json({ error: "password_too_long" }, 400);
-    }
     const invitation = await findUsable(db, body.token);
     if (!invitation) return c.json({ error: "invalid_invitation" }, 404);
     if (!(await passwordLoginEnabled(db))) {
@@ -123,61 +209,67 @@ export function invitationPublicRoutes({ db, signUpAuth }: PublicDeps) {
     if (invitation.email && invitation.email.toLowerCase() !== address) {
       return c.json({ error: "email_mismatch" }, 400);
     }
-    const [existing] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(sql`lower(${users.email}) = ${address}`);
-    if (existing) return c.json({ error: "email_taken" }, 409);
+    if (!registrations.take(clientAddress(c.req.raw.headers))) {
+      return c.json({ error: "too_many_requests" }, 429);
+    }
 
-    // 同じ招待が同時に 2 回使われても、利用者を作れるのは先に印を付けられた 1 回だけ。
-    const [claimed] = await db
-      .update(invitations)
-      .set({ usedAt: new Date() })
-      .where(
-        and(
-          eq(invitations.id, invitation.id),
-          isNull(invitations.usedAt),
-          gt(invitations.expiresAt, sql`now()`),
-        ),
-      )
-      .returning({ id: invitations.id });
-    if (!claimed) return c.json({ error: "invalid_invitation" }, 404);
-
-    let userId: string;
-    try {
-      const { user } = await signUpAuth.api.signUpEmail({
-        body: { email: address, name: body.name, password: body.password },
-      });
-      userId = user.id;
-    } catch (error) {
-      // 作れなかったら、招待をもう一度使えるように戻す。
-      await db
+    // 同じ招待が同時に使われても、回数を超えて作れないよう、先に 1 回分を数える。
+    let claimed = false;
+    const result = await registerUser(db, signUpAuth, body, async () => {
+      const [row] = await db
         .update(invitations)
-        .set({ usedAt: null })
-        .where(eq(invitations.id, claimed.id));
-      if (isAPIError(error)) {
-        const taken = error.body?.code === "USER_ALREADY_EXISTS";
-        return taken
-          ? c.json({ error: "email_taken" }, 409)
-          : c.json({ error: "sign_up_failed" }, 400);
+        .set({ uses: sql`${invitations.uses} + 1` })
+        .where(and(eq(invitations.id, invitation.id), usable))
+        .returning({ id: invitations.id });
+      claimed = row !== undefined;
+      return claimed;
+    });
+    if (!result.ok) {
+      // 作れなかったら、数えた 1 回分を戻す。
+      if (claimed) {
+        await db
+          .update(invitations)
+          .set({ uses: sql`greatest(${invitations.uses} - 1, 0)` })
+          .where(eq(invitations.id, invitation.id));
       }
-      throw error;
+      if (result.error === "invalid_invitation") {
+        return c.json({ error: "invalid_invitation" }, 404);
+      }
+      return c.json({ error: result.error }, result.status);
     }
     await db
-      .update(invitations)
-      .set({ usedBy: userId })
-      .where(eq(invitations.id, claimed.id));
+      .insert(invitationUses)
+      .values({ invitationId: invitation.id, userId: result.userId });
     // 管理者がメールアドレスを決めた招待なら、そのアドレスは確かめたものとして扱う
     // (IdP のメールアドレスとの自動の結び付けは、確かめた利用者にだけ行う)。
     if (invitation.email) {
       await db
         .update(users)
         .set({ emailVerified: true })
-        .where(eq(users.id, userId));
+        .where(eq(users.id, result.userId));
     }
-    // 登録と同時に作られるセッションは使わない (端末は、2 段階認証なども通る通常のログインをする)。
-    await db.delete(sessions).where(eq(sessions.userId, userId));
-    return c.json({ email: address }, 201);
+    return c.json({ email: result.email }, 201);
+  });
+
+  /**
+   * 招待なしの新規登録。管理者がインスタンスを公開しているサーバーだけ。
+   * メールアドレスは確かめていないものとして扱う (IdP との自動の結び付けはしない)。
+   */
+  app.post("/sign-up", zValidator("json", registerBody), async (c) => {
+    if (!(await canSelfRegister(db))) {
+      return c.json({ error: "registration_closed" }, 403);
+    }
+    if (!registrations.take(clientAddress(c.req.raw.headers))) {
+      return c.json({ error: "too_many_requests" }, 429);
+    }
+    const result = await registerUser(db, signUpAuth, c.req.valid("json"));
+    if (!result.ok) {
+      if (result.error === "invalid_invitation") {
+        return c.json({ error: "registration_closed" }, 403);
+      }
+      return c.json({ error: result.error }, result.status);
+    }
+    return c.json({ email: result.email }, 201);
   });
 
   return app;
@@ -192,25 +284,62 @@ type AdminDeps = { db: Database; webOrigin: string };
 export function invitationRoutes({ db, webOrigin }: AdminDeps) {
   const app = new Hono<AdminEnv>();
 
-  /** 発行した招待の一覧。 */
+  /** 発行した招待の一覧。登録した人は、招待ごとに新しい順で USES_PER_INVITATION 人まで。 */
   app.get("/", async (c) => {
-    const invited = alias(users, "invited");
     const rows = await db
       .select({
         id: invitations.id,
         label: invitations.label,
         email: invitations.email,
         expiresAt: invitations.expiresAt,
-        usedAt: invitations.usedAt,
+        maxUses: invitations.maxUses,
+        uses: invitations.uses,
         createdAt: invitations.createdAt,
-        usedByEmail: invited.email,
-        usedByName: invited.name,
       })
       .from(invitations)
-      .leftJoin(invited, eq(invited.id, invitations.usedBy))
       .orderBy(desc(invitations.createdAt), desc(invitations.id))
       .limit(200);
-    return c.json({ invitations: rows });
+    const ids = rows.map((row) => row.id);
+    const usedBy = new Map<
+      string,
+      { name: string | null; email: string | null; usedAt: Date }[]
+    >();
+    if (ids.length > 0) {
+      const ranked = db
+        .select({
+          invitationId: invitationUses.invitationId,
+          userId: invitationUses.userId,
+          usedAt: invitationUses.createdAt,
+          rank: sql<number>`row_number() over (partition by ${invitationUses.invitationId} order by ${invitationUses.createdAt} desc, ${invitationUses.id} desc)`.as(
+            "rank",
+          ),
+        })
+        .from(invitationUses)
+        .where(inArray(invitationUses.invitationId, ids))
+        .as("ranked");
+      const uses = await db
+        .select({
+          invitationId: ranked.invitationId,
+          usedAt: ranked.usedAt,
+          name: users.name,
+          email: users.email,
+        })
+        .from(ranked)
+        .leftJoin(users, eq(users.id, ranked.userId))
+        .where(lte(ranked.rank, USES_PER_INVITATION))
+        .orderBy(desc(ranked.usedAt));
+      for (const use of uses) {
+        const list = usedBy.get(use.invitationId) ?? [];
+        list.push({ name: use.name, email: use.email, usedAt: use.usedAt });
+        usedBy.set(use.invitationId, list);
+      }
+    }
+    return c.json({
+      invitations: rows.map((row) => ({
+        ...row,
+        usedBy: usedBy.get(row.id) ?? [],
+      })),
+    });
   });
 
   /**
@@ -220,6 +349,10 @@ export function invitationRoutes({ db, webOrigin }: AdminDeps) {
     const body = c.req.valid("json");
     const address = body.email?.trim().toLowerCase() ?? null;
     if (address) {
+      // メールアドレスを決めた招待で登録できるのは、その 1 人だけ。
+      if (body.maxUses !== 1) {
+        return c.json({ error: "email_requires_single_use" }, 400);
+      }
       const [existing] = await db
         .select({ id: users.id })
         .from(users)
@@ -229,9 +362,7 @@ export function invitationRoutes({ db, webOrigin }: AdminDeps) {
     const [pending] = await db
       .select({ total: count() })
       .from(invitations)
-      .where(
-        and(isNull(invitations.usedAt), gt(invitations.expiresAt, sql`now()`)),
-      );
+      .where(usable);
     if ((pending?.total ?? 0) >= MAX_PENDING) {
       return c.json({ error: "too_many" }, 409);
     }
@@ -243,26 +374,31 @@ export function invitationRoutes({ db, webOrigin }: AdminDeps) {
         createdBy: c.var.admin.id,
         label: body.label || null,
         email: address,
-        expiresAt: new Date(Date.now() + body.expiresInDays * 86_400_000),
+        expiresAt:
+          body.expiresInMinutes === null
+            ? null
+            : new Date(Date.now() + body.expiresInMinutes * 60_000),
+        maxUses: body.maxUses,
       })
       .returning({
         id: invitations.id,
         label: invitations.label,
         email: invitations.email,
         expiresAt: invitations.expiresAt,
-        usedAt: invitations.usedAt,
+        maxUses: invitations.maxUses,
+        uses: invitations.uses,
         createdAt: invitations.createdAt,
       });
     return c.json(
       {
-        invitation: { ...invitation, usedByEmail: null, usedByName: null },
+        invitation: { ...invitation, usedBy: [] },
         url: invitationUrl(webOrigin, value),
       },
       201,
     );
   });
 
-  /** 招待を取り消す (一覧から消す)。使われたあとに消しても、作られた利用者は残る。 */
+  /** 招待を取り消す (一覧から消す)。消しても、この招待で作られた利用者は残る。 */
   app.delete("/:id", zValidator("param", idParam), async (c) => {
     const deleted = await db
       .delete(invitations)

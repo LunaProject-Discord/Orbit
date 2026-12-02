@@ -156,7 +156,7 @@ describe("メールの招待カード (8b の操作)", () => {
       apply,
     );
     expect(text()).toContain(
-      "このメールは送信元を確認できませんでした。差出人をよく確かめてから追加してください。",
+      "このメールは送信元を確認できませんでした。差出人をよく確認してから追加してください。",
     );
     expect(text()).toContain(
       "差出人 (fake@evil.example) と主催者 (sato@example.com) が違います",
@@ -205,7 +205,7 @@ describe("メールの招待カード (8b の操作)", () => {
       apply,
     );
     expect(text()).toContain(
-      "送信元を確認できていません。主催者からの連絡か確かめてから反映してください。",
+      "送信元を確認できていません。主催者からの連絡か確認してから反映してください。",
     );
     await click("更新を反映");
     expect(apply).not.toHaveBeenCalled();

@@ -91,7 +91,7 @@ cd deploy && docker compose up -d --build
 ## ログインとメールアカウント
 
 - アプリへのログインは [Better Auth](https://www.better-auth.com/) のメールアドレス + パスワードです。
-  新規登録は API では受け付けておらず (招待制)、最初の利用者は `pnpm user:create` で作成します。ほかの人は、管理者が管理画面 (`/admin`) の「招待」で発行した招待リンクから、自分で登録します。
+  新規登録は既定では受け付けておらず (招待制)、最初の利用者は `pnpm user:create` で作成します。ほかの人は、管理者が管理画面の「招待」(`/admin/invitations`) で発行した招待リンク (有効期限と使用回数を選べる) から、自分で登録します。管理者が「新規登録」(`/admin/registration`) でインスタンスを公開すると、招待なしでも `/signup` から登録できます。
 - サーバーの管理者は、一般の利用者とは別のアカウントです (メールは使えず、管理画面 `/admin` にだけログインします)。
   名前とパスワード (+ 2 段階認証・パスキー) でログインし、セッションは 12 時間です。
   最初の管理者は `pnpm admin create <名前> <表示名>` か、管理者が 1 人もいないときに開ける `/admin/setup`
@@ -478,7 +478,8 @@ Web の画面 (Tauri / Capacitor に同梱する場合も同じ) は、サーバ
 | `GET /v1/admin/setup` / `POST /v1/admin/setup` | 初回セットアップ (管理者が 0 人か / 合言葉で最初の管理者を作る) |
 | `GET /v1/admin/me` / `GET /v1/admin/security` / `PUT /v1/admin/security/name` | ログイン中の管理者 / ログインの設定の状態 / 表示名の変更 |
 | `GET /v1/admin/users` / `GET /v1/admin/admins` | 利用者の一覧 / 管理者の一覧 |
-| `GET /v1/admin/invitations` / `POST` / `DELETE /v1/admin/invitations/:id` | 招待リンクの一覧 / 発行 / 取り消し |
+| `GET /v1/admin/invitations` / `POST` / `DELETE /v1/admin/invitations/:id` | 招待リンクの一覧 (使用数と登録した人) / 発行 (有効期限・使用回数) / 取り消し |
+| `GET /v1/admin/registration` / `PUT` | インスタンスの公開 (招待なしの新規登録を受け付けるか) |
 | `GET /v1/auth-features` | サーバーが利用者へメールを送れるか (ログイン前の画面が、再設定の案内を出すかどうかに使う) |
 | `POST /v1/auth/request-password-reset`、`POST /v1/auth/reset-password` | パスワードの再設定 (メールのリンクの合言葉で新しいパスワードを設定) |
 | `POST /v1/auth/change-password` | パスワードの変更 |
@@ -624,7 +625,7 @@ shadcn/ui の CLI がフォント設定を書き換えた場合は、`--font-san
 
 ### 画面の URL
 
-画面はアプリごとに URL を分けています。メール `/mail/*`、カレンダー `/calendar/*`、連絡先 `/contacts/*` (アプリはまだ無い)、設定 `/settings/*`、管理画面 `/admin`。`/` を開くとメール (`/mail`) へ移ります。
+画面はアプリごとに URL を分けています。メール `/mail/*`、カレンダー `/calendar/*`、連絡先 `/contacts/*` (アプリはまだ無い)、設定 `/settings/*`、管理画面 `/admin/*`。`/` を開くとメール (`/mail`) へ移ります。
 
 メールの表示中のアカウント、フォルダ、メール、検索、下書きの一覧、作成画面は URL に反映します。再読み込みやブックマーク、ブラウザーの「戻る」「進む」で同じ表示に戻れます。
 表示はパスで表し、検索の内容だけを `?` 以降に置きます。読み書きは `apps/web/src/lib/route.ts` (メール)、`apps/web/src/lib/calendar/route.ts` (カレンダー)、`apps/web/src/lib/settings-route.ts` (設定) にまとめています。
@@ -644,7 +645,8 @@ shadcn/ui の CLI がフォント設定を書き換えた場合は、`--font-san
 | `/calendar`、`/calendar/<表示>/<日付>` | カレンダー (`day`、`3day`、`week`、`month`、`agenda` など。例 `/calendar/week/2026-11-27`) |
 | `/calendar/events/<ID>?o=<回>` | 予定を開く (通知を押したとき) |
 | `/settings`、`/settings/<分類>/<ページ>` | 設定のダイアログ。どのアプリから開いても同じダイアログで、背後には開いた元のアプリの画面を残す。`/settings` だけなら共通の最初のページ (狭い画面では一覧) |
-| `/admin`、`/admin?section=<ページ>` | 管理画面 (`users`、`invitations`、`admins`、`security`)。管理者のアカウントでログインする。`/admin/setup` は初回セットアップ |
+| `/admin`、`/admin/<ページ>` | 管理画面 (`users`、`invitations`、`registration`、`password`、`sso`、`admins`、`account`)。管理者のアカウントでログインする。以前の `/admin?section=<ページ>` は開くと書き換わる。`/admin/setup` は初回セットアップ |
+| `/signup` | 招待なしの新規登録 (管理者がインスタンスを公開しているときだけ) |
 
 設定の分類とページ (`apps/web/src/lib/settings-route.ts` の `SETTINGS_PAGES`、名前と中身は `apps/web/src/components/mail/settings-view.tsx`):
 

@@ -97,8 +97,8 @@ export const users = pgTable("users", {
 });
 
 /**
- * 利用者を増やすための招待。新規登録は受け付けていないので、管理者が発行した
- * 招待リンクを開いた人だけが、自分で利用者を作れる。1 つの招待で作れるのは 1 人。
+ * 利用者を増やすための招待。新規登録を公開していないサーバーでは、管理者が発行した
+ * 招待リンクを開いた人だけが、自分で利用者を作れる。1 つの招待で作れる人数は max_uses まで。
  */
 export const invitations = pgTable(
   "invitations",
@@ -112,16 +112,32 @@ export const invitations = pgTable(
     }),
     /** 誰に渡したかの覚え書き。 */
     label: text(),
-    /** 指定すると、このメールアドレスでしか登録できない。 */
+    /** 指定すると、このメールアドレスでしか登録できない (使える回数は 1 回)。 */
     email: text(),
-    expiresAt: timestamp({ withTimezone: true }).notNull(),
-    /** 使われた時刻。null なら未使用。 */
-    usedAt: timestamp({ withTimezone: true }),
-    /** この招待で作られた利用者。 */
-    usedBy: uuid().references(() => users.id, { onDelete: "set null" }),
+    /** 有効期限。null なら無期限。 */
+    expiresAt: timestamp({ withTimezone: true }),
+    /** 使える回数。null なら無制限。 */
+    maxUses: integer(),
+    /** 使われた回数 (この招待で作られた利用者の数)。 */
+    uses: integer().notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [index("invitations_created_by_idx").on(t.createdBy)],
+);
+
+/** 招待が使われた記録 (誰がいつ登録したか)。 */
+export const invitationUses = pgTable(
+  "invitation_uses",
+  {
+    id: id(),
+    invitationId: uuid()
+      .notNull()
+      .references(() => invitations.id, { onDelete: "cascade" }),
+    /** この招待で作られた利用者。利用者を消しても記録は残す。 */
+    userId: uuid().references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invitation_uses_invitation_id_idx").on(t.invitationId)],
 );
 
 /** ログインセッション。token を Bearer トークンとして各クライアントが保持する。 */
@@ -432,6 +448,11 @@ export const serverSettings = pgTable(
      * false にしても管理者のログインには関係しない。戻すコマンドは admin password-login on。
      */
     passwordLogin: boolean().notNull().default(true),
+    /**
+     * インスタンスを公開する (招待なしで、誰でもパスワードで新規登録できる)。
+     * パスワードでのログインを止めているときは、オンでも登録できない。
+     */
+    openRegistration: boolean().notNull().default(false),
     updatedAt: updatedAt(),
   },
   (t) => [check("server_settings_single_row", sql`${t.id}`)],

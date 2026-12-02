@@ -670,12 +670,12 @@ export function InviteCard({
       : null;
   const unverifiedNote =
     confirmReason === "sequence_jump"
-      ? "招待の版 (SEQUENCE) が大きく飛んでいます。主催者からの連絡か確かめてから反映してください。"
+      ? "招待の版 (SEQUENCE) が大きく飛んでいます。主催者からの連絡か確認してから反映してください。"
       : confirmReason !== null ||
           (invite.sender?.auth === "unknown" && state === "ready")
         ? action === "import"
-          ? "このメールは送信元を確認できませんでした。差出人をよく確かめてから追加してください。"
-          : "送信元を確認できていません。主催者からの連絡か確かめてから反映してください。"
+          ? "このメールは送信元を確認できませんでした。差出人をよく確認してから追加してください。"
+          : "送信元を確認できていません。主催者からの連絡か確認してから反映してください。"
         : null;
 
   const openDate = Temporal.PlainDate.from(
@@ -963,7 +963,7 @@ export function InviteCard({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {action !== "import" &&
-                "主催者からの連絡か確かめてから反映してください。"}
+                "主催者からの連絡か確認してから反映してください。"}
               差出人: {invite.sender?.email ?? "不明"}
             </AlertDialogDescription>
           </AlertDialogHeader>

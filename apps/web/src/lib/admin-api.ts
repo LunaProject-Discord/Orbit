@@ -214,11 +214,21 @@ export type Invitation = {
   label: string | null;
   /** 指定されていれば、このメールアドレスでしか登録できない。 */
   email: string | null;
-  expiresAt: string;
-  usedAt: string | null;
+  /** 有効期限。null なら無期限。 */
+  expiresAt: string | null;
+  /** 使える回数。null なら無制限。 */
+  maxUses: number | null;
+  /** 使われた回数。 */
+  uses: number;
   createdAt: string;
-  usedByEmail: string | null;
-  usedByName: string | null;
+  /** この招待で登録した人 (新しい順、最大 20 人)。利用者が削除されていれば name と email は null。 */
+  usedBy: InvitationUse[];
+};
+
+export type InvitationUse = {
+  name: string | null;
+  email: string | null;
+  usedAt: string;
 };
 
 export type Member = {
@@ -253,7 +263,10 @@ export async function listInvitations(
 export async function createInvitation(input: {
   label: string | null;
   email: string | null;
-  expiresInDays: number;
+  /** 有効期限 (分)。null なら無期限。 */
+  expiresInMinutes: number | null;
+  /** 使える回数。null なら無制限。 */
+  maxUses: number | null;
 }): Promise<{ invitation: Invitation; url: string }> {
   return adminJson("/v1/admin/invitations", { method: "POST", body: input });
 }
@@ -282,6 +295,26 @@ export async function deleteMember(id: string): Promise<void> {
 /** 無効にした利用者を戻す。 */
 export async function enableMember(id: string): Promise<void> {
   await adminFetch(`/v1/admin/users/${id}/enable`, { method: "POST" });
+}
+
+/** インスタンスの公開 (招待なしの新規登録)。 */
+export type RegistrationSettings = {
+  /** 招待なしで誰でも新規登録できる。 */
+  openRegistration: boolean;
+  /** パスワードでのログインを許しているか (止めていると、公開していても登録できない)。 */
+  passwordLogin: boolean;
+};
+
+export async function fetchRegistrationSettings(
+  signal?: AbortSignal,
+): Promise<RegistrationSettings> {
+  return adminJson("/v1/admin/registration", { signal });
+}
+
+export async function updateRegistrationSettings(input: {
+  openRegistration: boolean;
+}): Promise<RegistrationSettings> {
+  return adminJson("/v1/admin/registration", { method: "PUT", body: input });
 }
 
 export type LoginSettings = {

@@ -67,6 +67,17 @@
 		@appUpdate path /app-update/*
 		header @appUpdate Cache-Control "no-cache"
 
+		# 管理画面 (/admin/users など) も同じ考え方で、ファイルの無いパスには管理画面 (admin.html) を返す。
+		# 初回セットアップ (/admin/setup) は admin/setup.html があるので、そちらを返す。
+		@adminPage {
+			path /admin/*
+			not path_regexp \.[A-Za-z0-9]+$
+			file {
+				try_files {path} {path}.html {path}/index.html /admin.html
+			}
+		}
+		rewrite @adminPage {file_match.relative}
+
 		@page {
 			not path_regexp \.[A-Za-z0-9]+$
 			file {

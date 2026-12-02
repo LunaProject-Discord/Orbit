@@ -202,7 +202,7 @@ export function MailboxOverridesDialog({
             <DialogDescription>
               このアプリの中での役割・名前・アイコン・色を変えられます。メールサーバー上のフォルダ
               {shown ? ` (${shown.name}) ` : ""}
-              は変わりません。この設定は、すべての端末で共通です。
+              は変わりません。
             </DialogDescription>
           </DialogHeader>
 
