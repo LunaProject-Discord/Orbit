@@ -308,6 +308,41 @@ describe("fetchFavicon", () => {
     );
   });
 
+  it("www の無い名前につながらなくても、www のサイトから取る", async () => {
+    // jrepoint.jp の形: 「example.jp」は接続を切られ、「www.example.jp」はトップページを
+    // 断る (403) が、/favicon.ico は返す。
+    const d = deps({
+      "https://www.example.jp/favicon.ico": Buffer.from([0, 0, 1, 0, 1, 0]),
+    });
+    const inner = d.fetchBytes;
+    d.fetchBytes = async (url, options) => {
+      if (new URL(url).hostname === "example.jp") {
+        d.requested.push(url);
+        throw new TypeError("fetch failed");
+      }
+      return inner(url, options);
+    };
+    const image = await fetchFavicon(d, "example.jp");
+    expect(image && image !== "error" ? image.contentType : null).toBe(
+      "image/x-icon",
+    );
+    expect(d.requested).toEqual([
+      "https://example.jp/",
+      "https://example.jp/favicon.ico",
+      "https://www.example.jp/",
+      "https://www.example.jp/favicon.ico",
+    ]);
+  });
+
+  it("どこからも取れず、通信の失敗があったときは error", async () => {
+    const d = deps({});
+    d.fetchBytes = async () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await fetchFavicon(d, "example.jp")).toBe("error");
+    expect(await fetchFavicon(deps({}), "example.jp")).toBeNull();
+  });
+
   it("画像でない応答は使わない", async () => {
     const d = deps({
       "https://example.com/": "<html></html>",
