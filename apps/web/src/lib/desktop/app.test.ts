@@ -1,5 +1,16 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const windowListen = vi.fn(
+  async (_event: string, _handler: (event: { payload: unknown }) => void) =>
+    () => {},
+);
+const globalListen = vi.fn(async () => () => {});
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  getCurrentWebviewWindow: () => ({ label: "calendar", listen: windowListen }),
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: globalListen }));
+
 import {
   desktopPlatform,
   invokeDesktop,
@@ -53,5 +64,23 @@ describe("ブラウザーでの呼び出し", () => {
       throw new Error("呼ばれないはず");
     });
     expect(() => stop()).not.toThrow();
+  });
+});
+
+describe("アプリ内でのイベントの登録", () => {
+  it("今のウィンドウ宛て (と全ウィンドウ宛て) だけを受け取るよう、ウィンドウの listen を使う", async () => {
+    (window as unknown as TauriWindow).__TAURI_INTERNALS__ = {};
+    const received: unknown[] = [];
+    const stop = listenDesktop("desktop://open-message", (payload) =>
+      received.push(payload),
+    );
+    await vi.waitFor(() => expect(windowListen).toHaveBeenCalled());
+    // メインウィンドウ宛ての通知がカレンダーのウィンドウへ届かないよう、宛先を問わない listen は使わない。
+    expect(globalListen).not.toHaveBeenCalled();
+    const [event, handler] = windowListen.mock.calls[0] ?? [];
+    expect(event).toBe("desktop://open-message");
+    handler?.({ payload: { messageId: null } });
+    expect(received).toEqual([{ messageId: null }]);
+    stop();
   });
 });

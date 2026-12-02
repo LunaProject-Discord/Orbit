@@ -7,14 +7,16 @@ const listeners = new Map<string, (event: { payload: unknown }) => void>();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (
-    event: string,
-    handler: (event: { payload: unknown }) => void,
-  ) => {
-    listeners.set(event, handler);
-    return () => listeners.delete(event);
-  },
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  getCurrentWebviewWindow: () => ({
+    listen: async (
+      event: string,
+      handler: (event: { payload: unknown }) => void,
+    ) => {
+      listeners.set(event, handler);
+      return () => listeners.delete(event);
+    },
+  }),
 }));
 
 import {

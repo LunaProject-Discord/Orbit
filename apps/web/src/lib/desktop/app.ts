@@ -67,7 +67,14 @@ export async function saveFileDesktop(
   }
 }
 
-/** アプリ側からのイベントを受け取る。戻り値の関数で解除する。 */
+/**
+ * アプリ側からのイベントを受け取る。戻り値の関数で解除する。
+ *
+ * このウィンドウ宛て (Rust の emit_to(<ラベル>)) と、全ウィンドウ宛て (emit) だけを受け取る。
+ * @tauri-apps/api/event の listen は宛先を問わずすべて受け取るので、メインウィンドウ (Mail)
+ * 宛ての「通知が押された」がカレンダーや別ウィンドウにも届いてしまう。そのため、
+ * 今のウィンドウの listen を使う。
+ */
 export function listenDesktop<T>(
   event: string,
   listener: (payload: T) => void,
@@ -77,9 +84,12 @@ export function listenDesktop<T>(
   let remove: (() => void) | null = null;
   void (async () => {
     try {
-      const { listen } = await import("@tauri-apps/api/event");
-      const unlisten = await listen<T>(event, ({ payload }) =>
-        listener(payload),
+      const { getCurrentWebviewWindow } = await import(
+        "@tauri-apps/api/webviewWindow"
+      );
+      const unlisten = await getCurrentWebviewWindow().listen<T>(
+        event,
+        ({ payload }) => listener(payload),
       );
       if (cancelled) unlisten();
       else remove = unlisten;
