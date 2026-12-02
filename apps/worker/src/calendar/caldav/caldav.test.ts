@@ -106,10 +106,35 @@ describe("CalDAV の探索", () => {
         url: "https://p01-caldav.icloud.com/cal/user/work/",
         defaultReminders: null,
         kind: "normal",
-        providerState: { syncCollection: false, autoSchedule: false },
+        providerState: {
+          syncCollection: false,
+          autoSchedule: false,
+          // サーバーが既定のカレンダーを知らせなければ false。
+          isDefault: false,
+        },
       },
     ]);
     expect(server.requests[0]?.url).toBe(`${server.origin}/.well-known/caldav`);
+  });
+
+  it("受信箱の schedule-default-calendar-URL (iCloud の既定のカレンダー) に isDefault を付ける", async () => {
+    const { provider, ctx } = setup({
+      origin: "https://caldav.icloud.com",
+      homeOrigin: "https://p01-caldav.icloud.com",
+      calendars: [
+        { path: "/cal/user/work/", displayName: "仕事" },
+        { path: "/cal/user/home/", displayName: "ホーム" },
+      ],
+      // 末尾の / が無く、ホスト付きでも同じコレクションとみなす。
+      defaultCalendar: "https://p01-caldav.icloud.com/cal/user/home",
+    });
+    const list = await provider.listCalendars(ctx);
+    expect(
+      list.map((entry) => [entry.name, entry.providerState?.isDefault]),
+    ).toEqual([
+      ["仕事", false],
+      ["ホーム", true],
+    ]);
   });
 
   it("内部ネットワークを指す起点、リダイレクト先、href の先には接続しない", async () => {
@@ -320,6 +345,7 @@ describe("CalDAV の差分", () => {
     expect(calendar.providerState).toEqual({
       syncCollection: true,
       autoSchedule: false,
+      isDefault: false,
     });
     const first = await readAllPages(provider, ctx, calendar, null);
     const token = first.pages.at(-1)?.nextSyncToken ?? null;

@@ -13,6 +13,7 @@ import {
   readHolidaySettings,
 } from "@orbit/core/holiday-regions";
 import { ApiError, apiFetch } from "@/lib/api";
+import { withSoleAccountDefaults } from "@/lib/calendar/default-calendar";
 import { isHiddenAccountHolidays } from "@/lib/calendar/merged-calendars";
 
 /**
@@ -251,8 +252,10 @@ export type EventFields = {
  * 端末の控え (offline) は、予定を見分けるために listAllCalendars で全部を持つ。
  */
 export async function listCalendars(signal?: AbortSignal): Promise<Calendar[]> {
-  return (await listAllCalendars(signal)).filter(
-    (calendar) => !isHiddenAccountHolidays(calendar),
+  return withSoleAccountDefaults(
+    (await listAllCalendars(signal)).filter(
+      (calendar) => !isHiddenAccountHolidays(calendar),
+    ),
   );
 }
 

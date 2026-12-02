@@ -563,13 +563,15 @@ function stateFlag(row: CalendarRow, key: string): boolean {
 }
 
 /**
- * アカウントの既定のカレンダー (Google の primary、Microsoft の既定の予定表)。
+ * アカウントの既定のカレンダー (Google の primary、Microsoft の既定の予定表、
+ * CalDAV のサーバーが知らせる既定のカレンダー (iCloud など))。
  * 画面では、利用者が色を選んでいなければアカウントの色で出す。
  */
 function isAccountDefaultCalendar(row: CalendarRow): boolean {
   if (!row.accountId) return false;
   if (row.source === "google") return stateFlag(row, "primary");
-  if (row.source === "microsoft") return stateFlag(row, "isDefault");
+  if (row.source === "microsoft" || row.source === "caldav")
+    return stateFlag(row, "isDefault");
   return false;
 }
 

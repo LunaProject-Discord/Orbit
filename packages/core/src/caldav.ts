@@ -1156,6 +1156,64 @@ ${hrefs.map((href) => `  <d:href>${escapeXml(href)}</d:href>`).join("\n")}
     return transient ? null : "unconfirmed";
   }
 
+  /**
+   * 利用者の既定のカレンダー (RFC 6638 の schedule-default-calendar-URL) の URL を調べる。
+   * principal の schedule-inbox-URL を引き、その受信箱の schedule-default-calendar-URL を読む。
+   * - URL (末尾に /): 既定のカレンダー。
+   * - "none": サーバーが既定を知らせていない (受信箱か項目が無い、4xx)。
+   * - null: 一時的な失敗 (接続の失敗、5xx、408、429、読めない応答)。前の値を残すため。
+   * 認証の失敗 (CaldavAuthError) だけは投げる。
+   */
+  async defaultCalendarUrl(
+    principalUrl: string,
+  ): Promise<string | "none" | null> {
+    const lookup = async (
+      url: string,
+      prop: string,
+    ): Promise<string | "none" | null> => {
+      let result: Awaited<ReturnType<CaldavClient["davRequest"]>>;
+      try {
+        result = await this.davRequest(
+          "PROPFIND",
+          url,
+          "0",
+          `<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:c="${CALDAV}"><d:prop><c:${prop}/></d:prop></d:propfind>`,
+          "既定のカレンダーの取得",
+        );
+      } catch (error) {
+        if (error instanceof CaldavAuthError) throw error;
+        if (error instanceof CaldavHttpError) {
+          const status = error.status;
+          return status >= 500 || status === 408 || status === 429
+            ? null
+            : "none";
+        }
+        return null;
+      }
+      const href = textOf(
+        child(
+          child(result.responses[0]?.props ?? undefined, CALDAV, prop),
+          DAV,
+          "href",
+        ),
+      );
+      if (!href) return "none";
+      try {
+        return await this.resolveHref(href, result.response.url);
+      } catch (error) {
+        if (error instanceof CaldavHostError) return "none";
+        throw error;
+      }
+    };
+    const inbox = await lookup(principalUrl, "schedule-inbox-URL");
+    if (inbox === null || inbox === "none") return inbox;
+    const calendar = await lookup(inbox, "schedule-default-calendar-URL");
+    return calendar === null || calendar === "none"
+      ? calendar
+      : withTrailingSlash(calendar);
+  }
+
   /** リソース 1 つを取る。無ければ null。 */
   async get(url: string): Promise<CaldavResource | null> {
     const response = await this.request("GET", url, {

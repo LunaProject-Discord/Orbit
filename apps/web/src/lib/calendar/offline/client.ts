@@ -12,6 +12,7 @@ import type {
   EventRange,
   InviteFailure,
 } from "@/lib/calendar/api";
+import { withSoleAccountDefaults } from "@/lib/calendar/default-calendar";
 import { isHiddenAccountHolidays } from "@/lib/calendar/merged-calendars";
 import { expandRange } from "@/lib/calendar/offline/expand";
 import {
@@ -476,9 +477,12 @@ export class OfflineCalendarClient implements CalendarClient {
       return null;
     }
     // 画面に出さないアカウントの祝日 (Orbit の祝日で出すもの) は除く。
-    this.calendarList ??= sortCalendars(
-      [...this.view().calendars.values()].filter(
-        (calendar) => !isHiddenAccountHolidays(calendar),
+    // アカウントのカレンダーが 1 つだけなら、アカウントの既定として扱う (アカウントの色で出す)。
+    this.calendarList ??= withSoleAccountDefaults(
+      sortCalendars(
+        [...this.view().calendars.values()].filter(
+          (calendar) => !isHiddenAccountHolidays(calendar),
+        ),
       ),
     );
     return this.calendarList;
