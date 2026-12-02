@@ -50,6 +50,8 @@ export class FakeGraph {
   rejectSelect = false;
   /** true なら、断った (decline) 予定を消す (Outlook の動き)。 */
   removeOnDecline = false;
+  /** true なら、作成 (POST) のリマインダーを無視して「通知しない」で作る。 */
+  dropRemindersOnCreate = false;
 
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : String(input));
@@ -286,6 +288,9 @@ export class FakeGraph {
         if (existing) return this.json(201, this.view(existing));
         const created = this.put(calendar, {
           ...input,
+          ...(this.dropRemindersOnCreate
+            ? { isReminderOn: false, reminderMinutesBeforeStart: 0 }
+            : {}),
           type: input.recurrence ? "seriesMaster" : "singleInstance",
           originalStartTimeZone: input.start?.timeZone,
           originalEndTimeZone: input.end?.timeZone,
