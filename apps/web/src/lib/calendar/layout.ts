@@ -94,3 +94,43 @@ export function layoutWeekRows(
   }
   return result;
 }
+
+/**
+ * 月の表示で、1 つの日の枠に並べられる行の数 (帯の段と時刻付きの予定を合わせた数)。
+ * cell は枠の高さ、head は 1 行目までの高さ、foot は下に残す高さ、row は 1 行の高さ (px)。
+ * どんなに低くても 1 行 (「ほか n 件」) は出す。
+ */
+export function monthCellRows(
+  cell: number,
+  head: number,
+  foot: number,
+  row: number,
+): number {
+  return Math.max(1, Math.floor((cell - head - foot) / row));
+}
+
+/**
+ * 月の表示の 1 つの日に、何を出すか。lanes はその日にかかる帯の段 (0 から)、timed は時刻付きの
+ * 予定の数、max は並べられる行の数。時刻付きの予定は、その日のいちばん下の帯の段の下に並べる。
+ *
+ * すべて入るなら全部出す。入りきらないときだけ、最後の 1 行を「ほか n 件」に使う。
+ * 返す lanes はその日に出す帯の段の数 (これより下の段の帯は出さない)、timed は出す時刻付きの
+ * 予定の数、hidden は出せなかった予定の数。
+ */
+export function monthDayRows(
+  lanes: readonly number[],
+  timed: number,
+  max: number,
+): { lanes: number; timed: number; hidden: number } {
+  const used = lanes.length === 0 ? 0 : Math.max(...lanes) + 1;
+  if (used + timed <= max) return { lanes: used, timed, hidden: 0 };
+  const room = Math.max(0, max - 1);
+  const shownLanes = Math.min(used, room);
+  const shownTimed = Math.min(timed, room - shownLanes);
+  return {
+    lanes: shownLanes,
+    timed: shownTimed,
+    hidden:
+      lanes.filter((lane) => lane >= shownLanes).length + timed - shownTimed,
+  };
+}

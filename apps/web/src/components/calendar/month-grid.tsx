@@ -2,7 +2,13 @@
 
 import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Temporal } from "temporal-polyfill";
 import {
   allDayTextColor,
@@ -26,12 +32,16 @@ import {
   WEEKDAY_LABELS,
   weekdayIndex,
 } from "@/lib/calendar/dates";
-import { layoutBars } from "@/lib/calendar/layout";
+import { layoutBars, monthCellRows, monthDayRows } from "@/lib/calendar/layout";
 import { useDateStyle } from "@/lib/date-format-settings";
 
-/** 1 つの日に並べる行 (帯の段と時刻付きの予定) の上限。 */
-const MAX_ROWS = 4;
+/** 枠の高さがまだ分からないときに、1 つの日に並べる行 (帯の段と時刻付きの予定) の数。 */
+const FALLBACK_ROWS = 4;
 const ROW = 20;
+/** 日の枠の上端から、予定の 1 行目までの高さ (px)。 */
+const CELL_HEAD = 30;
+/** 日の枠の下に残す余白と線 (px)。 */
+const CELL_FOOT = 3;
 
 /** start の週から、end の週の手前までの週 (それぞれ 7 日)。 */
 function weeksBetween(
@@ -115,6 +125,24 @@ export function MonthGrid({
     return () => cancelAnimationFrame(frame);
   }, [rows]);
 
+  // 日の枠に並べられる行の数は、枠の高さから決める (入るかぎり予定を出し、入りきらない
+  // ときだけ最後の行を「ほか n 件」にする)。
+  const areaRef = useRef<HTMLDivElement>(null);
+  const [areaHeight, setAreaHeight] = useState(0);
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area) return;
+    const update = () => setAreaHeight(area.clientHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+  const maxRows =
+    areaHeight > 0
+      ? monthCellRows(areaHeight / rows, CELL_HEAD, CELL_FOOT, ROW + 2)
+      : FALLBACK_ROWS;
+
   const layout = useMemo(
     () =>
       new Map(
@@ -172,36 +200,70 @@ export function MonthGrid({
         ))}
       </div>
       {/* 枠の高さ (100cqh) を週の数で分けて、行の高さにする。 */}
-      <PeriodSwipe
-        axis="y"
-        className="flex-1 [container-type:size]"
-        resetKey={monthKey}
-        onShift={onShiftMonth}
-      >
-        <div
-          className={cn("relative", PAN_TRANSITION)}
-          style={
-            {
-              transform: "translateY(var(--pan, 0px))",
-              "--month-rows": shownRows,
-            } as CSSProperties
-          }
+      <div ref={areaRef} className="flex min-h-0 flex-1 flex-col">
+        <PeriodSwipe
+          axis="y"
+          className="flex-1 [container-type:size]"
+          resetKey={monthKey}
+          onShift={onShiftMonth}
         >
-          {/* 前の月の週は今の月の上に重ねて置く (行の高さが動いている間も今の月の位置がずれない)。 */}
-          <div data-pan-prev="" className="absolute inset-x-0 bottom-full">
-            {blocks[0].map(renderWeek)}
+          <div
+            className={cn("relative", PAN_TRANSITION)}
+            style={
+              {
+                transform: "translateY(var(--pan, 0px))",
+                "--month-rows": shownRows,
+              } as CSSProperties
+            }
+          >
+            {/* 前の月の週は今の月の上に重ねて置く (行の高さが動いている間も今の月の位置がずれない)。 */}
+            <div data-pan-prev="" className="absolute inset-x-0 bottom-full">
+              {blocks[0].map(renderWeek)}
+            </div>
+            <div data-pan-current="">{blocks[1].map(renderWeek)}</div>
+            <div>{blocks[2].map(renderWeek)}</div>
           </div>
-          <div data-pan-current="">{blocks[1].map(renderWeek)}</div>
-          <div>{blocks[2].map(renderWeek)}</div>
-        </div>
-      </PeriodSwipe>
+        </PeriodSwipe>
+      </div>
     </div>
   );
 
   function renderWeek(week: Temporal.PlainDate[]) {
     const weekKey = week[0]?.toString() ?? "";
     const { bars, timed } = layout.get(weekKey) ?? { bars: [], timed: [] };
-    const visibleBars = bars.filter((bar) => bar.lane < MAX_ROWS - 1);
+    // 日ごとに、出せる帯の段と時刻付きの予定の数。
+    const dayRows = week.map((_, dayIndex) =>
+      monthDayRows(
+        bars
+          .filter((bar) => bar.from <= dayIndex && bar.to >= dayIndex)
+          .map((bar) => bar.lane),
+        (timed[dayIndex] ?? []).length,
+        maxRows,
+      ),
+    );
+    // 帯を、出せる日ごとのひと続きに分ける (入りきらない日の上では切る)。
+    const segments: {
+      item: DisplayItem;
+      from: number;
+      to: number;
+      lane: number;
+    }[] = [];
+    for (const bar of bars) {
+      let start: number | null = null;
+      for (let day = bar.from; day <= bar.to + 1; day++) {
+        const fits = day <= bar.to && bar.lane < (dayRows[day]?.lanes ?? 0);
+        if (fits && start === null) start = day;
+        if (!fits && start !== null) {
+          segments.push({
+            item: bar.item,
+            from: start,
+            to: day - 1,
+            lane: bar.lane,
+          });
+          start = null;
+        }
+      }
+    }
     return (
       <div
         key={weekKey}
@@ -212,21 +274,12 @@ export function MonthGrid({
           const isToday = Temporal.PlainDate.compare(day, today) === 0;
           const weekday = weekdayIndex(day);
           const holiday = holidays.has(day.toString());
-          // この日にかかる帯の段のうち、いちばん下の段。
-          const lanesHere = bars
-            .filter((bar) => bar.from <= dayIndex && bar.to >= dayIndex)
-            .map((bar) => bar.lane);
-          const usedLanes =
-            lanesHere.length === 0 ? 0 : Math.max(...lanesHere) + 1;
-          const shownLanes = Math.min(usedLanes, MAX_ROWS - 1);
-          const hiddenBars = lanesHere.filter(
-            (lane) => lane >= MAX_ROWS - 1,
-          ).length;
-          const list = timed[dayIndex] ?? [];
-          const room = Math.max(0, MAX_ROWS - shownLanes);
-          const fits = list.length + hiddenBars <= room;
-          const shown = fits ? list : list.slice(0, Math.max(0, room - 1));
-          const hidden = list.length - shown.length + hiddenBars;
+          const {
+            lanes: shownLanes,
+            timed: shownTimed,
+            hidden,
+          } = dayRows[dayIndex] ?? { lanes: 0, timed: 0, hidden: 0 };
+          const shown = (timed[dayIndex] ?? []).slice(0, shownTimed);
           return (
             <div
               key={day.toString()}
@@ -308,13 +361,16 @@ export function MonthGrid({
             </div>
           );
         })}
-        {visibleBars.map((bar) => {
+        {segments.map((bar) => {
+          // 前後の週へ続く側だけ、角を丸めずに端まで伸ばして矢印を付ける。
           const continuesBefore =
+            bar.from === 0 &&
             Temporal.PlainDate.compare(
               bar.item.local.firstDay,
               week[0] as Temporal.PlainDate,
             ) < 0;
           const continuesAfter =
+            bar.to === 6 &&
             Temporal.PlainDate.compare(
               bar.item.local.lastDay,
               week[6] as Temporal.PlainDate,
@@ -323,7 +379,7 @@ export function MonthGrid({
           const insetRight = continuesAfter ? 0 : 4;
           return (
             <button
-              key={bar.id}
+              key={`${bar.item.key}:${bar.from}`}
               type="button"
               data-calendar-item={bar.item.key}
               onClick={(event) => onSelect(bar.item, event.currentTarget)}
