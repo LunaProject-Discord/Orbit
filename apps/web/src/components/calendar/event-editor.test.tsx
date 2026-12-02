@@ -264,7 +264,10 @@ describe("編集画面の終日の予定の通知", () => {
       value: {
         calendarNotifications: {
           ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-          allDayMinutes,
+          allDayReminders: allDayMinutes.map((minutes) => ({
+            minutes,
+            enabled: true,
+          })),
         },
         timeZone: "Asia/Tokyo",
       },
@@ -327,8 +330,8 @@ describe("編集画面の終日の予定の通知", () => {
     const input = allDayBox?.closest("label")?.querySelector("input");
     if (!input) throw new Error("終日の欄が無い");
     act(() => input.click());
-    // 「1 日前 23:50」(10 分) ではなく、終日の既定 (前日 9:00)。同じ値は 1 つにまとめる。
-    expect(days()).toEqual(["1 日前"]);
+    // 「前日 23:50」(10 分) ではなく、終日の既定 (前日 9:00)。同じ値は 1 つにまとめる。
+    expect(days()).toEqual(["前日"]);
     expect(times().map((element) => element.value)).toEqual(["09:00"]);
   });
 
@@ -336,7 +339,7 @@ describe("編集画面の終日の予定の通知", () => {
     ready([900, -540]);
     renderAllDay({ useDefaultReminders: true, reminders: [] });
     expect(text()).toContain("既定の通知を使う");
-    expect(text()).toContain("(当日 9:00、1 日前 9:00)");
+    expect(text()).toContain("(当日 9:00、前日 9:00)");
   });
 
   it("カレンダーに終日の既定があれば、そちらを指す", () => {
@@ -348,7 +351,7 @@ describe("編集画面の終日の予定の通知", () => {
         defaultAllDayReminders: [{ method: "display", minutes: 420 }],
       }),
     );
-    expect(text()).toContain("(1 日前 17:00)");
+    expect(text()).toContain("(前日 17:00)");
   });
 
   it("予定ごとの通知は、何日前と時刻で選び、分に直して保存する", () => {
@@ -364,7 +367,15 @@ describe("編集画面の終日の予定の通知", () => {
       },
       onSave,
     );
-    expect(days()).toEqual(["当日", "1 週間前"]);
+    // 2 日前より前は「日数を指定」と日数の欄。
+    expect(days()).toEqual(["当日", "日数を指定"]);
+    expect(
+      [
+        ...document.body.querySelectorAll<HTMLInputElement>(
+          'input[aria-label="何日前"]',
+        ),
+      ].map((element) => element.value),
+    ).toEqual(["7"]);
     expect(times().map((element) => element.value)).toEqual(["09:00", "09:00"]);
     const first = times()[0];
     if (!first) throw new Error("time");
@@ -415,7 +426,7 @@ describe("編集画面の終日の予定の通知", () => {
         .find((button) => button.textContent === "通知を追加")
         ?.click(),
     );
-    expect(days()).toEqual(["1 日前"]);
+    expect(days()).toEqual(["前日"]);
   });
 
   it("Google のカレンダーで当日の時刻を選ぶと、Orbit だけで通知すると添える", () => {

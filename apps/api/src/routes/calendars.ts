@@ -48,6 +48,7 @@ import {
   CALENDAR_PENDING_PROPS,
   CALENDAR_REMOTE_PROPS,
   type CalendarPropValues,
+  type CalendarReminder,
   calendars,
   changes,
   type Database,
@@ -194,6 +195,17 @@ const OWN_DEFAULT_REMINDER_SOURCES: ReadonlySet<string> = new Set([
   "ics",
 ]);
 
+/** 既定のリマインダーを保存する形にする。enabled は無効 (false) のときだけ持つ。 */
+function storedReminders(
+  reminders: readonly CalendarReminder[] | null,
+): CalendarReminder[] | null {
+  return reminders
+    ? reminders.map(({ method, minutes, enabled }) =>
+        enabled === false ? { method, minutes, enabled } : { method, minutes },
+      )
+    : null;
+}
+
 const calendarPatch = z
   .object({
     name: z.string().trim().min(1).max(200),
@@ -217,21 +229,22 @@ const calendarPatch = z
     notify: z.boolean().nullable(),
     /**
      * 時刻のある予定の既定のリマインダー。相手側に既定を持たないカレンダー (Orbit 内と購読) だけ
-     * 変えられる。null は利用者ごとの既定 (calendar_notifications.timedMinutes) に従い、空の配列は
-     * 「既定の通知なし」。
+     * 変えられる。null は利用者ごとの既定 (calendar_notifications.timedReminders) に従い、空の配列は
+     * 「既定の通知なし」。enabled が false の行は残すが鳴らさない (省略は有効)。相手側へは書き戻さない。
      */
     defaultReminders: z
       .array(
         z.object({
           method: z.enum(["display", "email"]),
           minutes: z.number().int().min(0).max(REMINDER_MAX_MINUTES),
+          enabled: z.boolean().optional(),
         }),
       )
       .max(MAX_DEFAULT_REMINDERS)
       .nullable(),
     /**
      * 終日の予定の既定のリマインダー (開始日の 0:00 の何分前か。負は当日)。defaultReminders と
-     * 同じカレンダーだけ変えられる。null は利用者ごとの既定 (allDayMinutes) に従う。
+     * 同じカレンダーだけ変えられる。null は利用者ごとの既定 (allDayReminders) に従う。
      */
     defaultAllDayReminders: z
       .array(
@@ -242,6 +255,7 @@ const calendarPatch = z
             .int()
             .min(ALL_DAY_MIN_MINUTES)
             .max(REMINDER_MAX_MINUTES),
+          enabled: z.boolean().optional(),
         }),
       )
       .max(MAX_DEFAULT_REMINDERS)
@@ -1518,7 +1532,19 @@ export function calendarRoutes({
             ? row.providerState
             : {}),
         };
-        const set: Partial<typeof calendars.$inferInsert> = { ...body };
+        const set: Partial<typeof calendars.$inferInsert> = {
+          ...body,
+          ...(body.defaultReminders !== undefined
+            ? { defaultReminders: storedReminders(body.defaultReminders) }
+            : {}),
+          ...(body.defaultAllDayReminders !== undefined
+            ? {
+                defaultAllDayReminders: storedReminders(
+                  body.defaultAllDayReminders,
+                ),
+              }
+            : {}),
+        };
         // 色を選んだら印を付け、null (色を選ばない) に戻したら外す。
         if (body.color !== undefined) {
           state[CALENDAR_COLOR_CUSTOM] = body.color !== null;

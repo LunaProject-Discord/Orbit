@@ -112,21 +112,30 @@ const allDayMinutes = z
   .min(ALL_DAY_MIN_MINUTES)
   .max(REMINDER_MAX_MINUTES);
 
+const timedMinutes = z.number().int().min(0).max(REMINDER_MAX_MINUTES);
+
 /**
  * 予定の通知の設定 (段取り 9、設計 6.2)。項目ごとに省略でき、省いた項目は今の値を残す。
- * allDayMinutes は終日の予定の既定の通知 (開始日の 0:00 の何分前か。負は当日。空はオフ)、
- * timedMinutes は時刻のある予定の既定の通知 (開始の何分前か)。どちらも複数選べる。
- * allDay は古い画面が送る形 (終日の既定 1 つ。null はオフ)。allDayMinutes が無いときだけ使う。
+ * allDayReminders は終日の予定の既定の通知の行 (minutes は開始日の 0:00 の何分前か。負は当日)、
+ * timedReminders は時刻のある予定の既定の通知の行 (開始の何分前か)。enabled が false の行は
+ * 残すが鳴らさない。空はオフ。
+ * allDayMinutes・timedMinutes は行の前の版の画面が送る形 (有効な分だけ)。行と食い違えば、
+ * 古い画面が変えたものとしてこちらを使う (@orbit/core の readCalendarNotificationSettings)。
+ * allDay はさらに古い画面が送る形 (終日の既定 1 つ。null はオフ)。allDayMinutes が無いときだけ使う。
  */
 export const calendarNotificationSettingsPatch = z
   .object({
     invites: z.boolean(),
     changes: z.boolean(),
     replies: z.boolean(),
-    allDayMinutes: z.array(allDayMinutes).max(MAX_DEFAULT_NOTIFICATIONS),
-    timedMinutes: z
-      .array(z.number().int().min(0).max(REMINDER_MAX_MINUTES))
+    allDayReminders: z
+      .array(z.object({ minutes: allDayMinutes, enabled: z.boolean() }))
       .max(MAX_DEFAULT_NOTIFICATIONS),
+    timedReminders: z
+      .array(z.object({ minutes: timedMinutes, enabled: z.boolean() }))
+      .max(MAX_DEFAULT_NOTIFICATIONS),
+    allDayMinutes: z.array(allDayMinutes).max(MAX_DEFAULT_NOTIFICATIONS),
+    timedMinutes: z.array(timedMinutes).max(MAX_DEFAULT_NOTIFICATIONS),
     allDay: z.object({ minutes: allDayMinutes }).nullable(),
     detail: z.enum(["full", "private"]),
   })

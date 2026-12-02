@@ -261,6 +261,12 @@ export type ReminderCoverReport = {
 
 export type CalendarNotificationDetail = "full" | "private";
 
+/**
+ * 既定の通知の 1 行 (利用者ごとの既定)。minutes は時刻のある予定なら開始の何分前、終日の予定なら
+ * 開始日の 0:00 の何分前 (負は当日)。enabled が false の行は残すが鳴らさない。
+ */
+export type DefaultReminder = { minutes: number; enabled: boolean };
+
 export type CalendarNotificationSettings = {
   /** 新しい招待。 */
   invites: boolean;
@@ -269,16 +275,16 @@ export type CalendarNotificationSettings = {
   /** 自分が主催した予定への返事の到着 (9 では未使用。設計 13 章の 5)。 */
   replies: boolean;
   /**
-   * 終日の予定の既定の通知 (複数)。値は開始日の 0:00 の何分前か (負は当日)。空は通知しない。
+   * 終日の予定の既定の通知 (行。並びは利用者が足した順)。空は通知しない。
    * カレンダーごとの既定 (calendars.defaultAllDayReminders) が無いカレンダーに使う。
    */
-  allDayMinutes: number[];
+  allDayReminders: DefaultReminder[];
   /**
-   * 時刻のある予定の既定の通知 (複数)。値は開始の何分前か。空は通知しない。
+   * 時刻のある予定の既定の通知 (行)。空は通知しない。
    * カレンダーが自分の既定 (calendars.defaultReminders) を持たないときに使う
    * (Google・Microsoft のように相手側が既定を持つカレンダーには使わない)。
    */
-  timedMinutes: number[];
+  timedReminders: DefaultReminder[];
   /** 通知に予定の内容を出すか。private はサーバーの push の題名・本文を伏せる。 */
   detail: CalendarNotificationDetail;
 };
@@ -291,9 +297,21 @@ export const DEFAULT_CALENDAR_NOTIFICATION_SETTINGS: CalendarNotificationSetting
     invites: true,
     changes: true,
     replies: false,
-    allDayMinutes: [-540],
-    timedMinutes: [],
+    allDayReminders: [{ minutes: -540, enabled: true }],
+    timedReminders: [],
     detail: "full",
+  };
+
+/**
+ * 保存する形 (user_settings.calendar_notifications と GET /v1/settings の値)。今の形の行
+ * (allDayReminders・timedReminders) に、古い画面のために有効な行の分 (allDayMinutes・
+ * timedMinutes) と、さらに古い形の allDay (終日の既定 1 つ。空なら null) を添える。
+ */
+export type StoredCalendarNotificationSettings =
+  CalendarNotificationSettings & {
+    allDayMinutes: number[];
+    timedMinutes: number[];
+    allDay: { minutes: number } | null;
   };
 
 /** PUT /v1/settings/calendar-notifications の本文と、GET /v1/settings に足す項目。 */
@@ -304,8 +322,8 @@ export type CalendarNotificationSettingsBody = {
 };
 
 /**
- * 既定の通知の分の一覧を読む。整数だけを範囲に丸め、重なりを除いて小さい順に並べ、
- * 上限の数までにする。配列でなければ null。
+ * 既定の通知の分の一覧 (古い形の number[]) を読む。整数だけを範囲に丸め、重なりを除いて
+ * 小さい順に並べ、上限の数までにする。配列でなければ null。
  */
 export function readDefaultMinutes(
   value: unknown,
@@ -322,9 +340,80 @@ export function readDefaultMinutes(
 }
 
 /**
+ * 既定の通知の行を読む。{ minutes, enabled } の行と、古い形の数 (有効な行とみなす) の
+ * どちらも読む。分は範囲に丸め、並びは保ち (同じ分の行も残す。鳴らすのは 1 回)、
+ * 上限の数までにする。配列でなければ null。
+ */
+export function readDefaultReminders(
+  value: unknown,
+  allDay: boolean,
+): DefaultReminder[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: DefaultReminder[] = [];
+  for (const item of value) {
+    let minutes: unknown = item;
+    let enabled = true;
+    if (typeof item === "object" && item !== null) {
+      minutes = (item as { minutes?: unknown }).minutes;
+      enabled = (item as { enabled?: unknown }).enabled !== false;
+    }
+    if (typeof minutes !== "number" || !Number.isInteger(minutes)) continue;
+    const clamped = clampReminderMinutes(minutes, allDay);
+    if (clamped === null) continue;
+    result.push({ minutes: clamped, enabled });
+  }
+  return result.slice(0, MAX_DEFAULT_NOTIFICATIONS);
+}
+
+/** 既定の通知の行のうち、有効な行の分 (重なりを除き、小さい順)。計算と古い形に使う。 */
+export function enabledDefaultMinutes(
+  reminders: readonly DefaultReminder[],
+): number[] {
+  return [
+    ...new Set(
+      reminders
+        .filter((reminder) => reminder.enabled)
+        .map((reminder) => reminder.minutes),
+    ),
+  ].sort((a, b) => a - b);
+}
+
+const sameMinutes = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+
+/**
+ * 行 (今の形) と分の一覧 (古い形) から、既定の通知の行を決める。
+ * - 行だけ、または行の有効な分が分の一覧と同じ: 行を使う。
+ * - 分の一覧だけ: すべて有効な行にする。
+ * - 両方あって食い違う: 古い画面が分の一覧を変えたので、分の一覧を有効な行にし、
+ *   無効の行のうち分の一覧に無いものを後ろに残す。
+ * どちらも無ければ null。
+ */
+function readDefaultRows(
+  rowsValue: unknown,
+  minutesValue: unknown,
+  allDay: boolean,
+): DefaultReminder[] | null {
+  const rows = readDefaultReminders(rowsValue, allDay);
+  const minutes = readDefaultMinutes(minutesValue, allDay);
+  if (minutes === null) return rows;
+  if (rows !== null && sameMinutes(enabledDefaultMinutes(rows), minutes)) {
+    return rows;
+  }
+  const kept = (rows ?? []).filter(
+    (row) => !row.enabled && !minutes.includes(row.minutes),
+  );
+  return [
+    ...minutes.map((value) => ({ minutes: value, enabled: true })),
+    ...kept,
+  ].slice(0, MAX_DEFAULT_NOTIFICATIONS);
+}
+
+/**
  * 保存してあった設定を読む。形の合わない項目は標準の値にする。
- * 終日の既定は、今の形 (allDayMinutes: number[]) が無ければ古い形 (allDay: { minutes } | null。
- * null はオフ) から読む。
+ * 既定の通知は、今の形 (allDayReminders・timedReminders の行) と古い形 (allDayMinutes・
+ * timedMinutes の number[]) を readDefaultRows で合わせて読む。終日の既定は、どちらも無ければ
+ * さらに古い形 (allDay: { minutes } | null。null はオフ) から読む。
  */
 export function readCalendarNotificationSettings(
   saved: unknown,
@@ -336,15 +425,19 @@ export function readCalendarNotificationSettings(
   const defaults = DEFAULT_CALENDAR_NOTIFICATION_SETTINGS;
   const flag = (key: "invites" | "changes" | "replies") =>
     typeof record[key] === "boolean" ? (record[key] as boolean) : defaults[key];
-  let allDayMinutes = readDefaultMinutes(record.allDayMinutes, true);
-  if (allDayMinutes === null) {
-    allDayMinutes = [...defaults.allDayMinutes];
+  let allDayReminders = readDefaultRows(
+    record.allDayReminders,
+    record.allDayMinutes,
+    true,
+  );
+  if (allDayReminders === null) {
+    allDayReminders = defaults.allDayReminders.map((row) => ({ ...row }));
     if (record.allDay === null) {
-      allDayMinutes = [];
+      allDayReminders = [];
     } else if (typeof record.allDay === "object" && record.allDay !== null) {
       const minutes = (record.allDay as { minutes?: unknown }).minutes;
       if (typeof minutes === "number" && Number.isInteger(minutes)) {
-        allDayMinutes = readDefaultMinutes([minutes], true) ?? [];
+        allDayReminders = readDefaultReminders([minutes], true) ?? [];
       }
     }
   }
@@ -352,10 +445,10 @@ export function readCalendarNotificationSettings(
     invites: flag("invites"),
     changes: flag("changes"),
     replies: flag("replies"),
-    allDayMinutes,
-    timedMinutes: readDefaultMinutes(record.timedMinutes, false) ?? [
-      ...defaults.timedMinutes,
-    ],
+    allDayReminders,
+    timedReminders:
+      readDefaultRows(record.timedReminders, record.timedMinutes, false) ??
+      defaults.timedReminders.map((row) => ({ ...row })),
     detail:
       record.detail === "private" || record.detail === "full"
         ? record.detail
@@ -364,18 +457,22 @@ export function readCalendarNotificationSettings(
 }
 
 /**
- * 保存する形 (user_settings.calendar_notifications)。古い画面 (終日の既定を 1 つだけ持つ版) も
- * 読めるよう、古い形の allDay (いちばん早い通知の 1 つ。空なら null) を添える。
+ * 保存する形 (user_settings.calendar_notifications)。古い画面 (行を知らない版と、終日の既定を
+ * 1 つだけ持つ版) も読めるよう、有効な行の分 (allDayMinutes・timedMinutes) と、古い形の
+ * allDay (有効な終日の通知のうちいちばん早く鳴る 1 つ。無ければ null) を添える。
  */
 export function storedCalendarNotificationSettings(
   settings: CalendarNotificationSettings,
-): CalendarNotificationSettings & { allDay: { minutes: number } | null } {
-  const first = settings.allDayMinutes.reduce<number | null>(
-    (latest, minutes) =>
-      latest === null || minutes > latest ? minutes : latest,
-    null,
-  );
-  return { ...settings, allDay: first === null ? null : { minutes: first } };
+): StoredCalendarNotificationSettings {
+  const allDayMinutes = enabledDefaultMinutes(settings.allDayReminders);
+  const timedMinutes = enabledDefaultMinutes(settings.timedReminders);
+  const first = allDayMinutes.at(-1);
+  return {
+    ...settings,
+    allDayMinutes,
+    timedMinutes,
+    allDay: first === undefined ? null : { minutes: first },
+  };
 }
 
 // ---------------------------------------------------------------------------

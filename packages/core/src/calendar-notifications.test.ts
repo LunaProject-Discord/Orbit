@@ -5,6 +5,7 @@ import {
   cleanNotificationText,
   DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
   type EventNoticeSnapshot,
+  enabledDefaultMinutes,
   eventNoticeChanges,
   formatEventWhen,
   inviteBatchText,
@@ -416,16 +417,17 @@ describe("その他", () => {
       invites: false,
       changes: true,
       replies: false,
-      allDayMinutes: [],
-      timedMinutes: [],
+      allDayReminders: [],
+      timedReminders: [],
       detail: "private",
     });
     // 古い形 (終日の既定が 1 つ) も読む。
     expect(
       readCalendarNotificationSettings({ allDay: { minutes: 900 } })
-        .allDayMinutes,
-    ).toEqual([900]);
-    // 今の形があれば古い形より先に使う。重なりを除き、範囲に丸め、小さい順に並べる。
+        .allDayReminders,
+    ).toEqual([{ minutes: 900, enabled: true }]);
+    // 分の一覧 (行の前の形) があれば allDay より先に使う。重なりを除き、範囲に丸め、小さい順に
+    // 並べ、すべて有効な行にする。
     expect(
       readCalendarNotificationSettings({
         allDay: { minutes: 900 },
@@ -433,26 +435,128 @@ describe("その他", () => {
         timedMinutes: [60, -10, 10],
       }),
     ).toMatchObject({
-      allDayMinutes: [-1439, -540, 900],
-      timedMinutes: [0, 10, 60],
+      allDayReminders: [
+        { minutes: -1439, enabled: true },
+        { minutes: -540, enabled: true },
+        { minutes: 900, enabled: true },
+      ],
+      timedReminders: [
+        { minutes: 0, enabled: true },
+        { minutes: 10, enabled: true },
+        { minutes: 60, enabled: true },
+      ],
     });
     expect(
       readCalendarNotificationSettings({ timedMinutes: [1, 2, 3, 4, 5, 6] })
-        .timedMinutes,
+        .timedReminders,
     ).toHaveLength(5);
   });
 
-  it("保存する形には、古い画面のための allDay (いちばん早い通知) を添える", () => {
+  it("既定の通知の行を読む (並びを保ち、無効の行も残す)", () => {
+    expect(
+      readCalendarNotificationSettings({
+        allDayReminders: [
+          { minutes: 900, enabled: false },
+          { minutes: -540, enabled: true },
+          { minutes: -5000 },
+          { minutes: 1.5, enabled: true },
+          "x",
+        ],
+        timedReminders: [30, { minutes: 10, enabled: false }],
+      }),
+    ).toMatchObject({
+      allDayReminders: [
+        { minutes: 900, enabled: false },
+        { minutes: -540, enabled: true },
+        { minutes: -1439, enabled: true },
+      ],
+      timedReminders: [
+        { minutes: 30, enabled: true },
+        { minutes: 10, enabled: false },
+      ],
+    });
+    expect(
+      readCalendarNotificationSettings({
+        timedReminders: [1, 2, 3, 4, 5, 6].map((minutes) => ({
+          minutes,
+          enabled: true,
+        })),
+      }).timedReminders,
+    ).toHaveLength(5);
+  });
+
+  it("行と分の一覧が両方あれば、有効な行が同じなら行を使い、食い違えば分の一覧を使う", () => {
+    const rows = [
+      { minutes: 60, enabled: true },
+      { minutes: 10, enabled: false },
+      { minutes: 5, enabled: true },
+    ];
+    // 同じ (保存した形): 行のまま (無効の行と並びを残す)。
+    expect(
+      readCalendarNotificationSettings({
+        timedReminders: rows,
+        timedMinutes: [5, 60],
+      }).timedReminders,
+    ).toEqual(rows);
+    // 食い違う (古い画面が分の一覧だけを変えた): 分の一覧を有効な行にし、無効の行を後ろに残す。
+    expect(
+      readCalendarNotificationSettings({
+        timedReminders: rows,
+        timedMinutes: [15],
+      }).timedReminders,
+    ).toEqual([
+      { minutes: 15, enabled: true },
+      { minutes: 10, enabled: false },
+    ]);
+    // 無効の行と同じ分を古い画面が選んだら、有効な行だけにする。
+    expect(
+      readCalendarNotificationSettings({
+        timedReminders: rows,
+        timedMinutes: [10],
+      }).timedReminders,
+    ).toEqual([{ minutes: 10, enabled: true }]);
+  });
+
+  it("有効な行の分は、重なりを除いて小さい順", () => {
+    expect(
+      enabledDefaultMinutes([
+        { minutes: 60, enabled: true },
+        { minutes: 10, enabled: false },
+        { minutes: 5, enabled: true },
+        { minutes: 60, enabled: true },
+      ]),
+    ).toEqual([5, 60]);
+  });
+
+  it("保存する形には、古い画面のための有効な分の一覧と allDay (いちばん早い通知) を添える", () => {
+    const stored = storedCalendarNotificationSettings({
+      ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+      allDayReminders: [
+        { minutes: -540, enabled: true },
+        { minutes: 2340, enabled: false },
+        { minutes: 900, enabled: true },
+      ],
+      timedReminders: [{ minutes: 10, enabled: false }],
+    });
+    expect(stored).toMatchObject({
+      allDayMinutes: [-540, 900],
+      timedMinutes: [],
+      allDay: { minutes: 900 },
+    });
+    // 保存した形を読み直すと、もとの行に戻る。
+    expect(readCalendarNotificationSettings(stored)).toEqual({
+      ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+      allDayReminders: [
+        { minutes: -540, enabled: true },
+        { minutes: 2340, enabled: false },
+        { minutes: 900, enabled: true },
+      ],
+      timedReminders: [{ minutes: 10, enabled: false }],
+    });
     expect(
       storedCalendarNotificationSettings({
         ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-        allDayMinutes: [-540, 900],
-      }).allDay,
-    ).toEqual({ minutes: 900 });
-    expect(
-      storedCalendarNotificationSettings({
-        ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-        allDayMinutes: [],
+        allDayReminders: [{ minutes: -540, enabled: false }],
       }).allDay,
     ).toBeNull();
   });

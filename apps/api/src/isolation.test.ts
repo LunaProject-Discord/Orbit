@@ -1584,6 +1584,12 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       // 同じ値・鳴らす時刻に関わらない値 (招待のオン・オフ) では頼まない。
       await put(current);
       await put({ calendarNotifications: { invites: false } });
+      // 無効の行を足しても鳴らす時刻は変わらないので頼まない。
+      await put({
+        calendarNotifications: {
+          timedReminders: [{ minutes: 30, enabled: false }],
+        },
+      });
       await wait();
       expect(notified).toEqual([]);
       expect(await calendarChanges()).toBe(before);
@@ -1746,9 +1752,11 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       const initial = (await (
         await request(tokenB, "GET", "/settings")
       ).json()) as Record<string, unknown>;
-      // 古い画面のために、古い形の allDay (いちばん早い通知) も添える。
+      // 古い画面のために、有効な分の一覧と古い形の allDay (いちばん早い通知) も添える。
       expect(initial.calendarNotifications).toEqual({
         ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+        allDayMinutes: [-540],
+        timedMinutes: [],
         allDay: { minutes: -540 },
       });
       expect(initial.timeZone).toBeNull();
@@ -1766,7 +1774,9 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       const expected = {
         calendarNotifications: {
           ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+          allDayReminders: [],
           allDayMinutes: [],
+          timedMinutes: [],
           allDay: null,
           detail: "private",
         },
@@ -1813,9 +1823,75 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
         ((await multiple.json()) as Record<string, unknown>)
           .calendarNotifications,
       ).toMatchObject({
+        allDayReminders: [
+          { minutes: -540, enabled: true },
+          { minutes: 900, enabled: true },
+        ],
         allDayMinutes: [-540, 900],
         timedMinutes: [10, 60],
         allDay: { minutes: 900 },
+      });
+      // 行の形 (有効・無効を持つ)。並びと無効の行を残し、有効な分だけを分の一覧に出す。
+      const rows = await request(
+        tokenB,
+        "PUT",
+        "/settings/calendar-notifications",
+        {
+          calendarNotifications: {
+            allDayReminders: [
+              { minutes: 2340, enabled: false },
+              { minutes: -480, enabled: true },
+            ],
+            timedReminders: [
+              { minutes: 90, enabled: true },
+              { minutes: 10, enabled: false },
+            ],
+          },
+        },
+      );
+      expect(rows.status).toBe(200);
+      const rowsBody = (await rows.json()) as {
+        calendarNotifications: Record<string, unknown>;
+      };
+      expect(rowsBody.calendarNotifications).toMatchObject({
+        allDayReminders: [
+          { minutes: 2340, enabled: false },
+          { minutes: -480, enabled: true },
+        ],
+        timedReminders: [
+          { minutes: 90, enabled: true },
+          { minutes: 10, enabled: false },
+        ],
+        allDayMinutes: [-480],
+        timedMinutes: [90],
+        allDay: { minutes: -480 },
+      });
+      // 行を知らない画面は、受け取った値に分の一覧だけを変えて送り返す。食い違う分の一覧を使い、
+      // 無効の行は残す。
+      const legacy = await request(
+        tokenB,
+        "PUT",
+        "/settings/calendar-notifications",
+        {
+          calendarNotifications: {
+            ...rowsBody.calendarNotifications,
+            timedMinutes: [5],
+          },
+        },
+      );
+      expect(
+        ((await legacy.json()) as Record<string, unknown>)
+          .calendarNotifications,
+      ).toMatchObject({
+        timedReminders: [
+          { minutes: 5, enabled: true },
+          { minutes: 10, enabled: false },
+        ],
+        allDayReminders: [
+          { minutes: 2340, enabled: false },
+          { minutes: -480, enabled: true },
+        ],
+        timedMinutes: [5],
       });
       for (const body of [
         { timeZone: "Not/AZone" },
@@ -1823,6 +1899,25 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
         { calendarNotifications: { allDayMinutes: [-1440] } },
         { calendarNotifications: { timedMinutes: [-5] } },
         { calendarNotifications: { timedMinutes: [1, 2, 3, 4, 5, 6] } },
+        {
+          calendarNotifications: {
+            timedReminders: [{ minutes: -5, enabled: true }],
+          },
+        },
+        {
+          calendarNotifications: {
+            allDayReminders: [{ minutes: -1440, enabled: true }],
+          },
+        },
+        { calendarNotifications: { timedReminders: [{ minutes: 10 }] } },
+        {
+          calendarNotifications: {
+            timedReminders: [1, 2, 3, 4, 5, 6].map((minutes) => ({
+              minutes,
+              enabled: true,
+            })),
+          },
+        },
         { calendarNotifications: { detail: "none" } },
       ]) {
         const response = await request(

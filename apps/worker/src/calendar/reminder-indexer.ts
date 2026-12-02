@@ -6,6 +6,7 @@ import {
   calendarRemindersFingerprint,
   DEFAULT_REMINDER_TIME_ZONE,
   type EventTiming,
+  enabledDefaultMinutes,
   expandOccurrences,
   ownDefaultReminders,
   type PlannedReminder,
@@ -823,8 +824,9 @@ export class ReminderIndexer {
     return {
       settings: {
         timeZone: settingsRow?.timeZone ?? DEFAULT_REMINDER_TIME_ZONE,
-        allDayMinutes: settings.allDayMinutes,
-        timedMinutes: settings.timedMinutes,
+        // 無効にした行は鳴らさない。
+        allDayMinutes: enabledDefaultMinutes(settings.allDayReminders),
+        timedMinutes: enabledDefaultMinutes(settings.timedReminders),
       },
       calendars: new Map(rows.map((row) => [row.id, row])),
     };

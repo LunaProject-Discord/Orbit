@@ -13,6 +13,7 @@ import {
   currentCalendarNotificationSettings,
   defaultMinutesText,
   deviceCalendarEnabledFrom,
+  nextReminderMinutes,
   overlayCalendar,
   parseTimeInput,
   refreshCalendarNotificationSettings,
@@ -20,6 +21,9 @@ import {
   resetCalendarNotificationSettingsForTest,
   saveCalendarNotify,
   settingDefaultMinutes,
+  timedReminderMaxAmount,
+  timedReminderParts,
+  timedReminderValue,
   timeInputValue,
 } from "@/lib/calendar/notification-settings";
 import { calendar } from "@/lib/calendar/offline/test-support";
@@ -67,10 +71,10 @@ describe("終日の予定の通知の値", () => {
     }
   });
 
-  it("「当日 9:00」「1 日前 9:00」の形で出す", () => {
+  it("「当日 9:00」「前日 9:00」の形で出す", () => {
     expect(allDayReminderText(-540)).toBe("当日 9:00");
-    expect(allDayReminderText(900)).toBe("1 日前 9:00");
-    expect(allDayReminderText(420)).toBe("1 日前 17:00");
+    expect(allDayReminderText(900)).toBe("前日 9:00");
+    expect(allDayReminderText(420)).toBe("前日 17:00");
     expect(allDayReminderText(2340)).toBe("2 日前 9:00");
     expect(allDayReminderText(9540)).toBe("1 週間前 9:00");
     expect(allDayReminderText(-1439)).toBe("当日 23:59");
@@ -78,12 +82,12 @@ describe("終日の予定の通知の値", () => {
       "当日 9:00に通知",
     );
     expect(allDayReminderLabel({ method: "email", minutes: 900 })).toBe(
-      "1 日前 9:00にメール",
+      "前日 9:00にメール",
     );
     expect(ALL_DAY_DEFAULT_CHOICES.map(allDayReminderText)).toEqual([
       "当日 9:00",
-      "1 日前 17:00",
-      "1 日前 9:00",
+      "前日 17:00",
+      "前日 9:00",
       "2 日前 9:00",
       "1 週間前 9:00",
     ]);
@@ -94,10 +98,39 @@ describe("終日の予定の通知の値", () => {
     expect(reminderTimeText(90)).toBe("90 分前");
     expect(reminderTimeText(120)).toBe("2 時間前");
     expect(defaultMinutesText([60, 10, 60], false)).toBe("10 分前、1 時間前");
-    expect(defaultMinutesText([900, -540], true)).toBe(
-      "当日 9:00、1 日前 9:00",
-    );
+    expect(defaultMinutesText([900, -540], true)).toBe("当日 9:00、前日 9:00");
     expect(defaultMinutesText([], true)).toBe("通知しない");
+  });
+
+  it("時刻のある予定の通知を「数 + 単位」に分け、戻す", () => {
+    expect(timedReminderParts(0)).toEqual({ amount: 0, unit: "minute" });
+    expect(timedReminderParts(90)).toEqual({ amount: 90, unit: "minute" });
+    expect(timedReminderParts(120)).toEqual({ amount: 2, unit: "hour" });
+    expect(timedReminderParts(2880)).toEqual({ amount: 2, unit: "day" });
+    expect(timedReminderParts(10080)).toEqual({ amount: 1, unit: "week" });
+    // 入力中の単位で割り切れれば、その単位のまま (60 分を 1 時間に直さない)。
+    expect(timedReminderParts(60, "minute")).toEqual({
+      amount: 60,
+      unit: "minute",
+    });
+    expect(timedReminderParts(90, "hour")).toEqual({
+      amount: 90,
+      unit: "minute",
+    });
+    expect(timedReminderValue(3, "hour")).toBe(180);
+    // 上限は 28 日前。
+    expect(timedReminderValue(5, "week")).toBe(28 * 1440);
+    expect(timedReminderMaxAmount("minute")).toBe(40320);
+    expect(timedReminderMaxAmount("hour")).toBe(672);
+    expect(timedReminderMaxAmount("day")).toBe(28);
+    expect(timedReminderMaxAmount("week")).toBe(4);
+  });
+
+  it("通知を足すときは、まだ使っていない候補から選ぶ", () => {
+    expect(nextReminderMinutes([], false)).toBe(10);
+    expect(nextReminderMinutes([10], false)).toBe(0);
+    expect(nextReminderMinutes([], true)).toBe(-540);
+    expect(nextReminderMinutes([-540], true)).toBe(420);
   });
 
   it("時刻の入力欄の値を読み書きする", () => {
@@ -132,22 +165,26 @@ describe("すべての端末で共通の設定", () => {
   it("変更はすぐ反映し、保存できたら残す (全体を送る)", async () => {
     resetCalendarNotificationSettingsForTest(READY);
     const save = vi.fn().mockResolvedValue(undefined);
+    const rows = [
+      { minutes: 900, enabled: true },
+      { minutes: -540, enabled: false },
+    ];
     const saved = await changeCalendarNotificationSettings(
-      { allDayMinutes: [900, -540] },
+      { allDayReminders: rows },
       save,
     );
     expect(saved).toBe(true);
     expect(save).toHaveBeenCalledWith({
       calendarNotifications: {
         ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-        allDayMinutes: [900, -540],
+        allDayReminders: rows,
       },
       timeZone: "Asia/Tokyo",
     });
     expect(
       currentCalendarNotificationSettings().value?.calendarNotifications
-        .allDayMinutes,
-    ).toEqual([900, -540]);
+        .allDayReminders,
+    ).toEqual(rows);
   });
 
   it("既定の通知は、カレンダーの既定があればそれ、無ければ利用者ごとの既定", () => {
@@ -156,8 +193,15 @@ describe("すべての端末で共通の設定", () => {
       value: {
         calendarNotifications: {
           ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-          allDayMinutes: [900],
-          timedMinutes: [30, 10],
+          allDayReminders: [
+            { minutes: 900, enabled: true },
+            { minutes: 2340, enabled: false },
+          ],
+          timedReminders: [
+            { minutes: 30, enabled: true },
+            { minutes: 10, enabled: true },
+            { minutes: 5, enabled: false },
+          ],
         },
         timeZone: "Asia/Tokyo",
       },
@@ -189,6 +233,19 @@ describe("すべての端末で共通の設定", () => {
         settings,
       ),
     ).toEqual([-540]);
+    // カレンダーの既定の無効の行は数えない。
+    expect(
+      calendarDefaultMinutes(
+        {
+          defaultReminders: [
+            { method: "display", minutes: 60, enabled: false },
+            { method: "display", minutes: 15 },
+          ],
+        },
+        false,
+        settings,
+      ),
+    ).toEqual([15]);
   });
 
   it("保存できなければ元に戻す", async () => {

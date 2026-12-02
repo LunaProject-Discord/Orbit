@@ -1,6 +1,7 @@
 import {
   type CalendarNotificationSettings,
   DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+  enabledDefaultMinutes,
   rsvpFailedText,
 } from "@orbit/core/calendar-notifications";
 import type { RsvpStatus } from "@orbit/core/event-invite";
@@ -282,8 +283,9 @@ export class CalendarNotificationRuntime {
     const settings = this.settings();
     return {
       timeZone: localTimeZone(),
-      allDayMinutes: settings.allDayMinutes,
-      timedMinutes: settings.timedMinutes,
+      // 無効にした行は鳴らさない。
+      allDayMinutes: enabledDefaultMinutes(settings.allDayReminders),
+      timedMinutes: enabledDefaultMinutes(settings.timedReminders),
       detail: settings.detail,
       formats: currentDateStyle(),
     };

@@ -61,27 +61,34 @@ export const DEFAULT_REMINDER_TIME_ZONE = "Asia/Tokyo";
 export const MIN_REMINDER_LIFETIME_MS = 15 * 60_000;
 
 /**
- * 終日の予定の、予定ごとの選択肢 (当日 9:00 / 前日 9:00 / 前日 17:00 / 2 日前 9:00 /
- * 1 週間前 9:00)。「当日 9:00」は負の分 (-540)。画面は、これ以外の値 (-1439〜) も
- * allDayReminderTime で「何日前の何時」として出せる。
- */
-export const ALL_DAY_REMINDER_MINUTES = [-540, 900, 420, 2340, 9540] as const;
-/**
- * 終日の予定の、既定の通知 (利用者ごと・カレンダーごと) の選択肢 (当日 9:00、前日 17:00、
- * 前日 9:00、2 日前 9:00、1 週間前 9:00)。複数選べる。
+ * 終日の予定の通知を「通知を追加」で足すときの値の候補 (当日 9:00、前日 17:00、前日 9:00、
+ * 2 日前 9:00、1 週間前 9:00)。まだ使っていない最初の値を足す。値は自由に変えられる
+ * (allDayReminderTime で「何日前の何時」に直す)。
  */
 export const ALL_DAY_DEFAULT_CHOICES = [-540, 420, 900, 2340, 9540] as const;
-/** 時刻のある予定の、既定の通知 (利用者ごと・カレンダーごと) の選択肢。複数選べる。 */
+/** 時刻のある予定の通知を「通知を追加」で足すときの値の候補 (10 分前から)。 */
 export const TIMED_DEFAULT_CHOICES = [
-  0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080,
+  10, 0, 5, 15, 30, 60, 120, 1440, 2880, 10080,
 ] as const;
 
 // ---------------------------------------------------------------------------
 // 入力と出力の型
 // ---------------------------------------------------------------------------
 
-/** リマインダー 1 つ (calendars.defaultReminders、event_reminders と同じ形)。 */
-export type ReminderRule = { method: string; minutes: number };
+/**
+ * リマインダー 1 つ (calendars.defaultReminders、event_reminders と同じ形)。enabled が false の
+ * ものは、カレンダーの既定の通知の「無効にした行」(残すが鳴らさない)。省略は有効。
+ */
+export type ReminderRule = {
+  method: string;
+  minutes: number;
+  enabled?: boolean;
+};
+
+/** 有効なリマインダーか (enabled が false でない)。 */
+export function reminderEnabled(rule: { enabled?: boolean }): boolean {
+  return rule.enabled !== false;
+}
 
 /**
  * 計算に使うカレンダーの項目。表示・非表示 (端末ごとの切り替え) は通知に関わらない。
@@ -142,11 +149,14 @@ export type ReminderEvent = {
 export type ReminderSettings = {
   /** 終日の予定の「開始日の 0:00」を決めるタイムゾーン。サーバーは user_settings、端末は端末の今の値。 */
   timeZone: string;
-  /** 終日の予定の既定の通知 (calendar_notifications.allDayMinutes)。空は通知しない。 */
+  /**
+   * 終日の予定の既定の通知 (calendar_notifications.allDayReminders のうち有効なもの。
+   * @orbit/core/calendar-notifications の enabledDefaultMinutes)。空は通知しない。
+   */
   allDayMinutes: readonly number[];
   /**
-   * 時刻のある予定の既定の通知 (calendar_notifications.timedMinutes)。カレンダーが自分の既定を
-   * 持たないときに使う。省略は通知しない。
+   * 時刻のある予定の既定の通知 (calendar_notifications.timedReminders のうち有効なもの)。
+   * カレンダーが自分の既定を持たないときに使う。省略は通知しない。
    */
   timedMinutes?: readonly number[];
 };
@@ -367,8 +377,11 @@ export function ownDefaultReminders<T extends ReminderRule>(calendar: {
   return calendarHasProviderDefaults(calendar.source) ? (own ?? []) : own;
 }
 
+// 無効にした行は鳴らさないので、有効なものだけをつなぐ (無効の行が増えても作り直さない)。
 const ruleList = (rules: readonly ReminderRule[] | null | undefined) =>
-  rules ? rules.map((rule) => [rule.method, rule.minutes]) : null;
+  rules
+    ? rules.filter(reminderEnabled).map((rule) => [rule.method, rule.minutes])
+    : null;
 
 /**
  * カレンダーの、通知に関わる値をつないだ文字列 (calendars.reminders_hash に入れる)。
@@ -502,8 +515,8 @@ function comparePlanned(a: PlannedReminder, b: PlannedReminder): number {
 }
 
 /**
- * 予定ごと・カレンダーの既定のリマインダーの分 (表示するものだけ)。終日は -1439〜28 日、
- * 終日以外は 0〜28 日に丸める。
+ * 予定ごと・カレンダーの既定のリマインダーの分 (表示するもので、有効なものだけ)。終日は
+ * -1439〜28 日、終日以外は 0〜28 日に丸める。
  */
 function displayMinutes(
   rules: readonly ReminderRule[] | null,
@@ -511,7 +524,7 @@ function displayMinutes(
 ): number[] {
   const result = new Set<number>();
   for (const rule of rules ?? []) {
-    if (rule.method !== "display") continue;
+    if (rule.method !== "display" || !reminderEnabled(rule)) continue;
     const minutes = clampReminderMinutes(rule.minutes, allDay);
     if (minutes !== null) result.add(minutes);
   }
