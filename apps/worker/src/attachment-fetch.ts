@@ -25,8 +25,13 @@ export type AttachmentTarget = {
   /** 添付ファイルを持つメール (messages.id)。POP3 では保存した原文を探すのに使う。 */
   messageId: string;
   userId: string;
-  /** IMAP では BODYSTRUCTURE 上の位置、Microsoft Graph では添付ファイルの ID。 */
+  /**
+   * IMAP では BODYSTRUCTURE 上の位置、Microsoft Graph では添付ファイルの ID。
+   * whole のときは使わない (空文字)。
+   */
   partId: string;
+  /** true なら添付ファイルではなく、メール全体の原文 (RFC 822 のソース) を読む。 */
+  whole?: boolean;
   /** Microsoft Graph のメッセージ ID。IMAP では使わない。 */
   providerMessageId: string | null;
   /** メールがあるフォルダ (IMAP 用)。どれか 1 つから取得できればよい。 */
@@ -69,6 +74,32 @@ export async function loadAttachmentTarget(
     partId: row.partId,
     providerMessageId: row.providerMessageId,
     locations: await loadMessageLocations(db, row.messageId),
+  };
+}
+
+/** メール全体の原文 (ソース) を読むときの対象。id は messages.id。 */
+export async function loadSourceTarget(
+  db: Database,
+  accountId: string,
+  messageId: string,
+): Promise<AttachmentTarget | null> {
+  const [row] = await db
+    .select({
+      providerMessageId: messages.providerMessageId,
+      userId: accounts.userId,
+    })
+    .from(messages)
+    .innerJoin(accounts, eq(accounts.id, messages.accountId))
+    .where(and(eq(messages.id, messageId), eq(messages.accountId, accountId)));
+  if (!row) return null;
+  return {
+    id: messageId,
+    messageId,
+    userId: row.userId,
+    partId: "",
+    whole: true,
+    providerMessageId: row.providerMessageId,
+    locations: await loadMessageLocations(db, messageId),
   };
 }
 
@@ -141,7 +172,32 @@ export async function fetchAttachment(
 }
 
 /**
- * 添付ファイルの取得の依頼を受け付ける。同じ添付ファイルへの依頼が重なっても取得は 1 回にし、
+ * メール全体の原文 (ソース) を取得して置き場に保存する。置き場の名前は messages.id。
+ * すでに置き場にあれば何もしない (同じメールの原文は変わらない)。
+ * 戻り値は失敗の理由 (成功なら null)。
+ */
+export async function fetchMessageSource(
+  db: Database,
+  accountId: string,
+  messageId: string,
+  download: AttachmentDownloader,
+  dir = attachmentsDir(),
+): Promise<AttachmentFetchError | null> {
+  const target = await loadSourceTarget(db, accountId, messageId);
+  if (!target) return "not_found";
+  const storageKey = attachmentKey(target.userId, target.id);
+  if (await attachmentExists(dir, storageKey)) return null;
+  let stored: number | "too_large" | null = null;
+  const found = await download(target, async (body) => {
+    stored = await storeReceivedAttachment(dir, target.userId, target.id, body);
+  });
+  if (!found || stored === null) return "not_found";
+  if (stored === "too_large") return "too_large";
+  return null;
+}
+
+/**
+ * 添付ファイル (と、メールの原文) の取得の依頼を受け付ける。同じ添付ファイルへの依頼が重なっても取得は 1 回にし、
  * 終わったら (失敗しても) 必ず API サーバーへ知らせる。
  */
 export class AttachmentRequests {
@@ -155,25 +211,38 @@ export class AttachmentRequests {
   ) {}
 
   request(attachmentId: string) {
-    if (this.running.has(attachmentId)) return;
+    this.run(attachmentId, attachmentId, "添付ファイル", () =>
+      fetchAttachment(this.db, this.accountId, attachmentId, this.download),
+    );
+  }
+
+  /** メール全体の原文 (ソース) を取得する。終わりは messages.id で知らせる。 */
+  requestSource(messageId: string) {
+    this.run(`source:${messageId}`, messageId, "メールのソース", () =>
+      fetchMessageSource(this.db, this.accountId, messageId, this.download),
+    );
+  }
+
+  private run(
+    key: string,
+    readyId: string,
+    label: string,
+    work: () => Promise<AttachmentFetchError | null>,
+  ) {
+    if (this.running.has(key)) return;
     const task = (async () => {
       let error: AttachmentFetchError | null;
       try {
-        error = await fetchAttachment(
-          this.db,
-          this.accountId,
-          attachmentId,
-          this.download,
-        );
+        error = await work();
       } catch (cause) {
         error = "fetch_failed";
         this.log(
-          `添付ファイルを取得できませんでした: ${cause instanceof Error ? cause.message : String(cause)}`,
+          `${label}を取得できませんでした: ${cause instanceof Error ? cause.message : String(cause)}`,
         );
       }
-      await notifyAttachmentReady(this.db, attachmentId, error).catch(() => {});
-    })().finally(() => this.running.delete(attachmentId));
-    this.running.set(attachmentId, task);
+      await notifyAttachmentReady(this.db, readyId, error).catch(() => {});
+    })().finally(() => this.running.delete(key));
+    this.running.set(key, task);
   }
 }
 
@@ -295,9 +364,12 @@ async function downloadFromImap(
     client,
     target.locations,
     async (uid) => {
-      const { content } = await client.download(String(uid), target.partId, {
-        uid: true,
-      });
+      // 部分を指定しなければ、メール全体の原文 (BODY.PEEK[]) を読む。
+      const { content } = await client.download(
+        String(uid),
+        target.whole ? undefined : target.partId,
+        { uid: true },
+      );
       if (!content) return null;
       await sink(content);
       return true;
@@ -316,7 +388,9 @@ export function graphAttachmentDownloader(
     let response: Response;
     try {
       response = await client.download(
-        `/me/messages/${encodeURIComponent(target.providerMessageId)}/attachments/${encodeURIComponent(target.partId)}/$value`,
+        target.whole
+          ? `/me/messages/${encodeURIComponent(target.providerMessageId)}/$value`
+          : `/me/messages/${encodeURIComponent(target.providerMessageId)}/attachments/${encodeURIComponent(target.partId)}/$value`,
         signal,
       );
     } catch (error) {

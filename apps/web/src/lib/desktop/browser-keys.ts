@@ -14,6 +14,7 @@
  * - Ctrl+F / F3: 検索欄へ移る
  * - Ctrl+Shift+F / Shift+F3: 開いているメールの中を検索
  * - Ctrl+P: 開いているメールを印刷 (メールを開いていなければ何もしない)
+ * - Ctrl+U: 開いているメールのソースを表示 (同上。入力欄の中では文字の装飾に使うので止めない)
  */
 
 import { invokeDesktop } from "@/lib/desktop/app";
@@ -26,7 +27,8 @@ export type DesktopKeyCommand =
   | "forceReload"
   | "focusSearch"
   | "findInMessage"
-  | "print";
+  | "print"
+  | "viewSource";
 
 type KeyLike = {
   key: string;
@@ -109,6 +111,8 @@ export function resolveDesktopKey(
     return shift ? "findInMessage" : "focusSearch";
   }
   if (letter === "p") return alt || shift ? "block" : "print";
+  // Ctrl+U は、ブラウザーではページのソースの表示。メールのソースの表示に割り当てる。
+  if (letter === "u" && !editable) return alt || shift ? "block" : "viewSource";
   if (ZOOM_KEYS.has(event.key) || ZOOM_CODES.has(event.code ?? "")) {
     return "block";
   }

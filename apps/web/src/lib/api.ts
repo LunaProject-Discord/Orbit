@@ -2499,6 +2499,20 @@ export async function fetchAttachment(
 }
 
 /**
+ * メール全体の原文 (RFC 822 のソース) を取得する。
+ * サーバーがまだ持っていなければ、メールサーバーから取得し終えるまで待つ。
+ */
+export async function fetchMessageSource(
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await apiFetch(`/v1/messages/${messageId}/source`, {
+    signal,
+  });
+  return response.blob();
+}
+
+/**
  * メールの招待 (text/calendar の添付) の中身。API の GET /v1/messages/:id/invite の応答。
  * 端末はメールの中身を予定の書き込みに使わない。取り込み・反映は apply で頼み、サーバーが
  * 添付を読み直して書き込む (段取り 8b)。8b の項目 (MessageInviteImipFields) は古いサーバーには無い。

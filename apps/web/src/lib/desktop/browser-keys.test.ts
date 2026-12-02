@@ -81,13 +81,19 @@ describe("resolveDesktopKey", () => {
     expect(press("r", { metaKey: true })).toBeNull();
   });
 
-  it("ズーム、ソースの表示、開発者ツールなどのキーを止める", () => {
+  it("Ctrl+U はメールのソースの表示に割り当てる", () => {
+    expect(press("u", { ctrlKey: true })).toBe("viewSource");
+    expect(press("u", { metaKey: true }, { mac: true })).toBe("viewSource");
+    expect(press("U", { ctrlKey: true, shiftKey: true })).toBe("block");
+    expect(press("u", { ctrlKey: true, altKey: true })).toBe("block");
+  });
+
+  it("ズーム、開発者ツールなどのキーを止める", () => {
     expect(
       press("+", { ctrlKey: true, shiftKey: true }, { code: "Semicolon" }),
     ).toBe("block");
     expect(press("-", { ctrlKey: true }, { code: "Minus" })).toBe("block");
     expect(press("0", { ctrlKey: true }, { code: "Digit0" })).toBe("block");
-    expect(press("u", { ctrlKey: true })).toBe("block");
     expect(press("s", { ctrlKey: true })).toBe("block");
     expect(press("I", { ctrlKey: true, shiftKey: true })).toBe("block");
     expect(press("F7")).toBe("block");

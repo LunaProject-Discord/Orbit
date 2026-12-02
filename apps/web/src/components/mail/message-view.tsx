@@ -12,6 +12,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  FileCodeIcon,
   FolderInputIcon,
   ForwardIcon,
   ImageIcon,
@@ -77,12 +78,19 @@ import {
 } from "@/components/toolbar-button";
 import { Button } from "@/components/ui/button";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -131,6 +139,7 @@ import {
 import { addImageSender, useImageSenders } from "@/lib/image-senders";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
+import { openMessageSource, sourceShortcutLabel } from "@/lib/message-source";
 import {
   fetchAttachment,
   getMessage,
@@ -333,6 +342,8 @@ type Props = {
   findRequest?: { text: string; nonce: number } | null;
   /** 値が増えると、表示しているメールを印刷する (デスクトップ版の Ctrl+P)。 */
   printRequest?: number;
+  /** 値が増えると、表示しているメールのソースを開く (デスクトップ版の Ctrl+U)。 */
+  sourceRequest?: number;
 };
 
 type State =
@@ -371,6 +382,7 @@ export function MessageView({
   toolbarEnd,
   findRequest,
   printRequest = 0,
+  sourceRequest = 0,
 }: Props) {
   /** メールの中の検索。開いていなければ null。 */
   const [find, setFind] = useState<{ text: string; request: number } | null>(
@@ -472,6 +484,24 @@ export function MessageView({
       }),
     );
   }, [printRequest]);
+
+  /**
+   * メールのソースを開く。会話では、本文を開いているうちの最新のメール (無ければ最新の 1 通)。
+   * 会話の中の特定のメールは、その見出しの右クリックから開く。
+   */
+  const showSource = () => {
+    if (state.status !== "ready") return;
+    const opened = state.thread.filter((item) => expanded.has(item.id));
+    const target = opened.at(-1) ?? state.thread.at(-1);
+    if (target) openMessageSource({ id: target.id, subject: target.subject });
+  };
+  const handledSource = useRef(sourceRequest);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ソースは sourceRequest が増えたときだけ開く
+  useEffect(() => {
+    if (sourceRequest === handledSource.current) return;
+    handledSource.current = sourceRequest;
+    showSource();
+  }, [sourceRequest]);
 
   preferencesRef.current = preferences;
   const swipeSettings = useSwipeSettings();
@@ -897,6 +927,7 @@ export function MessageView({
               onAction={act}
               onCompose={compose}
               onFind={openFind}
+              onSource={thread && first ? showSource : null}
               signatureSet={
                 threadKey !== null &&
                 conversation !== null &&
@@ -1191,106 +1222,123 @@ function ThreadItem({
   const recipients = [...message.to, ...message.cc];
   return (
     <li className="border-b last:border-b-0">
-      {/* 行を押すと本文を開閉する。詳細のボタンは、行のボタンの外に並べる。 */}
-      <div className="flex items-center transition-colors focus-within:bg-muted/40 hover:bg-muted/60">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left outline-none focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset sm:pl-6"
+      {/* 行を押すと本文を開閉する。詳細のボタンは、行のボタンの外に並べる。
+          右クリック (長押し) で、このメールだけの操作 (ソースの表示) を出す。 */}
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            <div className="flex items-center transition-colors focus-within:bg-muted/40 hover:bg-muted/60" />
+          }
         >
-          <SenderAvatar
-            address={sender}
-            check={message.senderCheck}
-            enabled={preferences.senderIconInMessage}
-            badge
-            className="size-9 text-sm"
-          />
-          <span className="min-w-0 flex-1">
-            <span
-              className={cn(
-                "block truncate text-sm",
-                (expanded || !message.seen) && "font-medium",
-              )}
-            >
-              {!message.seen && <span className="sr-only">未読 </span>}
-              {name}
-              {expanded && sender?.name && (
-                <span className="font-normal text-muted-foreground">
-                  {" "}
-                  &lt;{sender.address}&gt;
-                </span>
-              )}
-            </span>
-            <span className="block truncate text-muted-foreground text-xs">
-              {expanded
-                ? `${
-                    recipients.length > 0
-                      ? `宛先: ${recipients.map(addressLabel).join("、")} · `
-                      : ""
-                  }${formatFullDate(message.receivedAt, dateStyle)}`
-                : message.snippet}
-            </span>
-          </span>
-          <SenderWarningMark
-            check={message.senderCheck}
-            // アイコン (人のアイコンのときも) の右下に同じ印を重ねているので、読み上げだけにする。
-            srOnly
-          />
-          {message.flagged && (
-            <StarIcon
-              className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
-              aria-label="スター付き"
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={onToggle}
+            className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left outline-none focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset sm:pl-6"
+          >
+            <SenderAvatar
+              address={sender}
+              check={message.senderCheck}
+              enabled={preferences.senderIconInMessage}
+              badge
+              className="size-9 text-sm"
             />
-          )}
-          {!expanded && message.hasAttachments && (
-            <PaperclipIcon
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-label="添付ファイルあり"
+            <span className="min-w-0 flex-1">
+              <span
+                className={cn(
+                  "block truncate text-sm",
+                  (expanded || !message.seen) && "font-medium",
+                )}
+              >
+                {!message.seen && <span className="sr-only">未読 </span>}
+                {name}
+                {expanded && sender?.name && (
+                  <span className="font-normal text-muted-foreground">
+                    {" "}
+                    &lt;{sender.address}&gt;
+                  </span>
+                )}
+              </span>
+              <span className="block truncate text-muted-foreground text-xs">
+                {expanded
+                  ? `${
+                      recipients.length > 0
+                        ? `宛先: ${recipients.map(addressLabel).join("、")} · `
+                        : ""
+                    }${formatFullDate(message.receivedAt, dateStyle)}`
+                  : message.snippet}
+              </span>
+            </span>
+            <SenderWarningMark
+              check={message.senderCheck}
+              // アイコン (人のアイコンのときも) の右下に同じ印を重ねているので、読み上げだけにする。
+              srOnly
             />
-          )}
-          {!expanded && (
-            <ExactTime
-              value={message.receivedAt}
-              className="shrink-0 text-muted-foreground text-xs tabular-nums"
-            >
-              {formatListDate(message.receivedAt, new Date(), dateStyle)}
-            </ExactTime>
-          )}
-        </button>
-        {expanded && (
-          <Hint label={details ? "詳細を隠す" : "詳細を表示"}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-expanded={details}
-              aria-label={details ? "詳細を隠す" : "詳細を表示"}
-              onClick={() => setDetails((shown) => !shown)}
-              className={cn(
-                "shrink-0 text-muted-foreground",
-                details && "bg-muted text-foreground",
-              )}
-            >
-              <InfoIcon />
-            </Button>
-          </Hint>
-        )}
-        {/* 矢印を押しても開閉できる。キーボードと読み上げでは、行のボタンを使う。 */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={onToggle}
-          className="flex shrink-0 self-stretch items-center pr-4 pl-2 outline-none sm:pr-6"
-        >
-          <ChevronDownIcon
-            className={cn(
-              "size-4 text-muted-foreground transition-transform",
-              expanded && "rotate-180",
+            {message.flagged && (
+              <StarIcon
+                className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
+                aria-label="スター付き"
+              />
             )}
-          />
-        </button>
-      </div>
+            {!expanded && message.hasAttachments && (
+              <PaperclipIcon
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-label="添付ファイルあり"
+              />
+            )}
+            {!expanded && (
+              <ExactTime
+                value={message.receivedAt}
+                className="shrink-0 text-muted-foreground text-xs tabular-nums"
+              >
+                {formatListDate(message.receivedAt, new Date(), dateStyle)}
+              </ExactTime>
+            )}
+          </button>
+          {expanded && (
+            <Hint label={details ? "詳細を隠す" : "詳細を表示"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-expanded={details}
+                aria-label={details ? "詳細を隠す" : "詳細を表示"}
+                onClick={() => setDetails((shown) => !shown)}
+                className={cn(
+                  "shrink-0 text-muted-foreground",
+                  details && "bg-muted text-foreground",
+                )}
+              >
+                <InfoIcon />
+              </Button>
+            </Hint>
+          )}
+          {/* 矢印を押しても開閉できる。キーボードと読み上げでは、行のボタンを使う。 */}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={onToggle}
+            className="flex shrink-0 self-stretch items-center pr-4 pl-2 outline-none sm:pr-6"
+          >
+            <ChevronDownIcon
+              className={cn(
+                "size-4 text-muted-foreground transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-56">
+          <ContextMenuItem
+            onClick={() =>
+              openMessageSource({ id: message.id, subject: message.subject })
+            }
+          >
+            <FileCodeIcon />
+            ソースを表示
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {expanded && (
         <LoadedMessage
           id={message.id}
@@ -1321,11 +1369,14 @@ function MessageToolbar({
   onAction,
   onCompose,
   onFind,
+  onSource,
   signatureSet,
   onSignature,
 }: {
   /** このメールの中の検索を開く。 */
   onFind: () => void;
+  /** メールのソースを開く。読み込み中は null。 */
+  onSource: (() => void) | null;
   /** この会話に署名を決めてあるか。 */
   signatureSet: boolean;
   /** この会話の署名を決める画面を開く。会話のキーが分からなければ null (ボタンを出さない)。 */
@@ -1356,6 +1407,7 @@ function MessageToolbar({
   }, [moveRequest]);
   const act = (input: MessageActionInput, options?: ActionOptions) =>
     onAction(targetIds, input, options);
+  const sourceShortcut = sourceShortcutLabel();
 
   return (
     <TooltipProvider>
@@ -1475,8 +1527,8 @@ function MessageToolbar({
                   variant="ghost"
                   size="icon-sm"
                   aria-label="その他の操作"
-                  // スマホ幅では、迷惑メールと削除の後ろ (右端) に置く。
-                  className="order-last sm:hidden"
+                  // 迷惑メールと削除の後ろ (右端) に置く。
+                  className="order-last"
                 />
               }
             >
@@ -1484,15 +1536,25 @@ function MessageToolbar({
             </DropdownMenuTrigger>
           </ToolbarTooltip>
           <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem onClick={() => onCompose("reply")}>
+            {/* ツールバーに並べているもの (広い画面) は、スマホ幅でだけ出す。 */}
+            <DropdownMenuItem
+              onClick={() => onCompose("reply")}
+              className="sm:hidden"
+            >
               <ReplyIcon />
               返信
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onCompose("replyAll")}>
+            <DropdownMenuItem
+              onClick={() => onCompose("replyAll")}
+              className="sm:hidden"
+            >
               <ReplyAllIcon />
               全員に返信
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onCompose("forward")}>
+            <DropdownMenuItem
+              onClick={() => onCompose("forward")}
+              className="sm:hidden"
+            >
               <ForwardIcon />
               転送
             </DropdownMenuItem>
@@ -1501,15 +1563,22 @@ function MessageToolbar({
               このメールの中を検索
             </DropdownMenuItem>
             {onSignature && (
-              <DropdownMenuItem onClick={onSignature}>
+              <DropdownMenuItem onClick={onSignature} className="sm:hidden">
                 <SignatureIcon />
                 {signatureSet ? "この会話の署名を変更" : "この会話の署名を設定"}
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem disabled={!onSource} onClick={() => onSource?.()}>
+              <FileCodeIcon />
+              ソースを表示
+              {sourceShortcut && (
+                <DropdownMenuShortcut>{sourceShortcut}</DropdownMenuShortcut>
+              )}
+            </DropdownMenuItem>
             {destinations.length > 0 && (
               <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
+                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuGroup className="sm:hidden">
                   <DropdownMenuLabel>移動</DropdownMenuLabel>
                   {destinations.map((entry) => (
                     <DropdownMenuItem

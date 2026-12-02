@@ -3,6 +3,7 @@
 import {
   AppWindowIcon,
   ArchiveIcon,
+  FileCodeIcon,
   FolderInputIcon,
   MailCheckIcon,
   MailIcon,
@@ -23,6 +24,7 @@ import {
 import type { MessageActionInput } from "@/lib/actions";
 import type { MessageSummary } from "@/lib/api";
 import { actionTargets, useMailboxes } from "@/lib/mailboxes";
+import { openMessageSource } from "@/lib/message-source";
 import {
   type ActionHandler,
   type ActionOptions,
@@ -108,6 +110,16 @@ export function MessageMenuItems({
           </ContextMenuSubContent>
         </ContextMenuSub>
       )}
+      <ContextMenuSeparator />
+      {/* 一覧の行に出しているメールのソース。 */}
+      <ContextMenuItem
+        onClick={() =>
+          openMessageSource({ id: message.id, subject: message.subject })
+        }
+      >
+        <FileCodeIcon />
+        ソースを表示
+      </ContextMenuItem>
       {/* 迷惑メールと削除は、押し間違えにくいよう最後にまとめる。 */}
       {(junk || notJunk || trash || inTrash) && <ContextMenuSeparator />}
       {junk && (

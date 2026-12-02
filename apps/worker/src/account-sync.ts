@@ -189,6 +189,11 @@ export class AccountSync {
     if (!this.stopped) this.attachmentRequests.request(attachmentId);
   }
 
+  /** メール全体の原文 (ソース) を取得してほしい。添付ファイルと同じ別の接続で取得する。 */
+  notifySource(messageId: string) {
+    if (!this.stopped) this.attachmentRequests.requestSource(messageId);
+  }
+
   /**
    * 利用者が見ているメールの本文を、取り込みの順番を待たずに取得してほしい。
    * 同期用の接続は一覧の取り込みで長く塞がることがあるので、別の接続で 1 通ずつ取得する。
