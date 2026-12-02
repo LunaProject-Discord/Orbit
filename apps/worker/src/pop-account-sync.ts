@@ -163,6 +163,10 @@ export function popAttachmentDownloader(db: Database): AttachmentDownloader {
       .from(messageSources)
       .where(eq(messageSources.messageId, target.messageId));
     if (!source) return false;
+    if (target.whole) {
+      await sink(Readable.from([source.raw]));
+      return true;
+    }
     const file = await extractAttachment(source.raw, target.partId);
     if (!file) return false;
     await sink(Readable.from([file.content]));
@@ -227,6 +231,11 @@ export class PopAccountSync {
   /** 添付ファイルを、保存しておいた原文から取り出す。 */
   notifyAttachment(attachmentId: string) {
     if (!this.stopped) this.attachmentRequests.request(attachmentId);
+  }
+
+  /** メールのソースとして、保存しておいた原文を置き場に写す。 */
+  notifySource(messageId: string) {
+    if (!this.stopped) this.attachmentRequests.requestSource(messageId);
   }
 
   /** 送信待ちキューに操作が積まれた (手動の同期の依頼もここに来る)。すぐに受信も確かめる。 */

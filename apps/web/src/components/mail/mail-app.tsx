@@ -45,6 +45,7 @@ import {
   MessageList,
   type MessageListHandle,
 } from "@/components/mail/message-list";
+import { MessageSourceHost } from "@/components/mail/message-source-dialog";
 import { MessageView } from "@/components/mail/message-view";
 import { MoveDialog } from "@/components/mail/move-dialog";
 import {
@@ -658,6 +659,8 @@ const MailView = memo(function MailView({
   const [searchScreen, setSearchScreen] = useState(false);
   /** 値が増えると、表示中のメールを印刷する (デスクトップ版の Ctrl+P)。 */
   const [printRequest, setPrintRequest] = useState(0);
+  /** 値が増えると、表示しているメールのソースを開く (デスクトップ版の Ctrl+U)。 */
+  const [sourceRequest, setSourceRequest] = useState(0);
   /** 開いているメールの中の検索を開く要求 (検索欄の候補やショートカットキーから)。 */
   const [findRequest, setFindRequest] = useState<{
     text: string;
@@ -3458,6 +3461,9 @@ const MailView = memo(function MailView({
         // 印刷できるのは、メールを表示しているときだけ。
         if (showingMessage) setPrintRequest((count) => count + 1);
         break;
+      case "viewSource":
+        if (showingMessage) setSourceRequest((count) => count + 1);
+        break;
       case "findInMessage":
         findInMessage();
         break;
@@ -4656,6 +4662,7 @@ const MailView = memo(function MailView({
                 }
                 findRequest={findRequest}
                 printRequest={printRequest}
+                sourceRequest={sourceRequest}
               />
             ) : (
               <>
@@ -4788,6 +4795,7 @@ const MailView = memo(function MailView({
           void loadMailboxes();
         }}
       />
+      <MessageSourceHost />
       <PermanentDeleteDialog
         request={deleteConfirm}
         onClose={() => setDeleteConfirm(null)}

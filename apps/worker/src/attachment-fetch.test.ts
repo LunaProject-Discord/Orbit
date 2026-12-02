@@ -53,6 +53,22 @@ describe("graphAttachmentDownloader", () => {
     ]);
   });
 
+  it("メール全体の原文 (ソース) は、メッセージの $value から読む", async () => {
+    const { client, urls } = setup([new Response("Subject: a\r\n\r\nbody")]);
+    let received = "";
+    const found = await graphAttachmentDownloader(client)(
+      { ...target, partId: "", whole: true },
+      async (body) => {
+        received = await read(body);
+      },
+    );
+    expect(found).toBe(true);
+    expect(received).toBe("Subject: a\r\n\r\nbody");
+    expect(urls).toEqual([
+      "https://graph.microsoft.com/v1.0/me/messages/MSG%2F1%3D/$value",
+    ]);
+  });
+
   it("サーバーから無くなっていたら false を返す", async () => {
     const { client } = setup([
       Response.json({ error: { code: "ErrorItemNotFound" } }, { status: 404 }),
