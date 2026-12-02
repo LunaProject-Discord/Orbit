@@ -1,3 +1,5 @@
+import { WheelGestures } from "wheel-gestures";
+
 /**
  * マウスのホイールやタッチパッドの動きで、前後の期間へ移るための判定。
  *
@@ -19,6 +21,11 @@ export const WHEEL_GAP_MS = 40;
  * 直後だけは、次の 1 目盛りを受け付ける。
  */
 export const WHEEL_HOLD_MS = 250;
+/**
+ * 指を離したところ (慣性に変わった、入力が止まった) で動きを終えたあとの、同じ待ち時間 (ms)。
+ * 指はもう離れているので、短くてよい。
+ */
+export const WHEEL_RELEASE_HOLD_MS = 100;
 export const WHEEL_NOTCH_PX = 50;
 /**
  * 勢い (この間 (ms) に動いた量の合計) で、慣性の続きか新しい動きかを見分ける。1 つずつの
@@ -101,6 +108,8 @@ export function createWheelGate() {
   let lastSign = 0;
   let lastTime = Number.NEGATIVE_INFINITY;
   let closedAt = Number.NEGATIVE_INFINITY;
+  /** 閉じた直後の、新しい動きを受け付けない時間 (ms)。 */
+  let holdMs = WHEEL_HOLD_MS;
   /** 閉じたときの向き。 */
   let closedSign = 0;
   /** 閉じたあと、逆向きの入力が続いた数。 */
@@ -119,8 +128,10 @@ export function createWheelGate() {
     /**
      * 期間を移したときに呼ぶ。次の動きが始まるまで、入力を受け付けない。
      * 閉じている間にもう一度呼ぶと、待つ時間をそこから数え直す。
+     * hold: 閉じた直後の、新しい動きを受け付けない時間 (ms)。
      */
-    close() {
+    close(hold = WHEEL_HOLD_MS) {
+      holdMs = hold;
       if (!closed) {
         closedByNotch = lastIsolated;
         closedSign = lastSign;
@@ -144,7 +155,7 @@ export function createWheelGate() {
       const abs = Math.abs(sample.delta);
       const sign = Math.sign(sample.delta);
       const gap = sample.time - lastTime > WHEEL_GAP_MS;
-      const held = sample.time - closedAt <= WHEEL_HOLD_MS;
+      const held = sample.time - closedAt <= holdMs;
       if (gap || stalled) {
         // 途切れたら、勢いを測り直す。まとまって届いた入力は量が大きいので、数に入れない。
         recent = [];
@@ -179,6 +190,48 @@ export function createWheelGate() {
       if (!fresh) return false;
       closed = false;
       return true;
+    },
+  };
+}
+
+/**
+ * 指を離したときの入力か。Windows の Chromium (WebView2 も) は、タッチパッドから指を離すと、
+ * 動いた量が 0 で deltaX が -0 の入力を 1 つ送る (wheel-gestures が見ているのと同じ印)。
+ */
+export function isFingerUp(
+  event: Pick<WheelEvent, "deltaX" | "deltaY">,
+): boolean {
+  return event.deltaY === 0 && Object.is(event.deltaX, -0);
+}
+
+/**
+ * タッチパッドの 1 回の動きを追って、指を離したあとの慣性に変わったかと、いまの速さを見る
+ * (wheel-gestures に任せる)。動きごとに作り直す。
+ */
+export function createWheelMotion(axis: "x" | "y") {
+  const index = axis === "x" ? 0 : 1;
+  let momentum = false;
+  let velocity = 0;
+  const gestures = WheelGestures({
+    preventWheelAction: false,
+    reverseSign: false,
+  });
+  gestures.on("wheel", (state) => {
+    // 入力が途切れたあとの知らせ (isEnding) では、速さを変えない。
+    if (state.isEnding) return;
+    momentum = state.isMomentum;
+    velocity = state.axisVelocity[index];
+  });
+  return {
+    /** 入力を足す。momentum: 慣性に変わったか。velocity: いまの速さ (px/ms。下・右が正)。 */
+    push(sample: WheelSample): { momentum: boolean; velocity: number } {
+      gestures.feedWheel({
+        deltaMode: 0,
+        deltaX: index === 0 ? sample.delta : 0,
+        deltaY: index === 1 ? sample.delta : 0,
+        timeStamp: sample.time,
+      });
+      return { momentum, velocity };
     },
   };
 }
