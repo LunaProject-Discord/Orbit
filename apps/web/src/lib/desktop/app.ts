@@ -67,6 +67,26 @@ export async function saveFileDesktop(
   }
 }
 
+/** カレンダーのウィンドウの名前 (apps/desktop の launch.rs の CALENDAR_WINDOW)。 */
+export const CALENDAR_WINDOW_LABEL = "calendar";
+
+/**
+ * デスクトップ版で、この画面が入っているウィンドウの名前 ("main"、"calendar"、"window-1" など)。
+ * ブラウザーや、読み取れないときは null。
+ */
+export function desktopWindowLabel(): string | null {
+  if (!isDesktopApp()) return null;
+  const internals = (
+    window as unknown as {
+      __TAURI_INTERNALS__?: {
+        metadata?: { currentWebview?: { label?: unknown } };
+      };
+    }
+  ).__TAURI_INTERNALS__;
+  const label = internals?.metadata?.currentWebview?.label;
+  return typeof label === "string" ? label : null;
+}
+
 /**
  * アプリ側からのイベントを受け取る。戻り値の関数で解除する。
  *

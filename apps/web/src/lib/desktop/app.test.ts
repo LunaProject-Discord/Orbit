@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: globalListen }));
 
 import {
   desktopPlatform,
+  desktopWindowLabel,
   invokeDesktop,
   isDesktopApp,
   listenDesktop,
@@ -82,5 +83,18 @@ describe("アプリ内でのイベントの登録", () => {
     handler?.({ payload: { messageId: null } });
     expect(received).toEqual([{ messageId: null }]);
     stop();
+  });
+});
+
+describe("desktopWindowLabel", () => {
+  it("ブラウザーでは null", () => {
+    expect(desktopWindowLabel()).toBeNull();
+  });
+
+  it("アプリの中では、今のウィンドウの名前", () => {
+    (window as unknown as TauriWindow).__TAURI_INTERNALS__ = {
+      metadata: { currentWebview: { label: "calendar" } },
+    };
+    expect(desktopWindowLabel()).toBe("calendar");
   });
 });

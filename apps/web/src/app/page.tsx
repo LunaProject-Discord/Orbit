@@ -4,9 +4,14 @@ import { useEffect } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { CalendarApp } from "@/components/calendar/calendar-app";
 import { MailApp } from "@/components/mail/mail-app";
-import { navigateApp, usePathnameStore } from "@/lib/app-navigation";
+import {
+  navigateApp,
+  notifyNavigation,
+  usePathnameStore,
+} from "@/lib/app-navigation";
 import { onOpenAppUpdateSettings } from "@/lib/app-update";
-import { isCalendarPath } from "@/lib/calendar/route";
+import { CALENDAR_PATH, isCalendarPath } from "@/lib/calendar/route";
+import { CALENDAR_WINDOW_LABEL, desktopWindowLabel } from "@/lib/desktop/app";
 import { onNotificationOpen } from "@/lib/notifications";
 import { usePageBrand } from "@/lib/page-title";
 import { buildRoute, canonicalAppUrl, emptyRoute } from "@/lib/route";
@@ -50,10 +55,21 @@ export default function Home() {
   const pathname = usePathnameStore();
   const settings = parseSettingsRoute(pathname);
   // 設定を開いている間は、開いた元 (履歴に覚えておいた URL) のアプリを後ろに出す。
+  // デスクトップ版のカレンダーのウィンドウは、カレンダー (とその上の設定) だけを出す。
+  // メールの通知やアプリ専用の URL、更新の前の画面の復元などでメールの URL になっても、
+  // メールはメールのウィンドウ (メイン) が受け持つので、ここではカレンダーへ戻す。
+  const calendarWindow = desktopWindowLabel() === CALENDAR_WINDOW_LABEL;
   const background = settings ? settingsBackground() : pathname;
-  const surface = isCalendarPath(background.split("?")[0] ?? "")
-    ? "calendar"
-    : "mail";
+  const surface =
+    calendarWindow || isCalendarPath(background.split("?")[0] ?? "")
+      ? "calendar"
+      : "mail";
+
+  useEffect(() => {
+    if (!calendarWindow || settings || isCalendarPath(pathname)) return;
+    window.history.replaceState(null, "", CALENDAR_PATH);
+    notifyNavigation();
+  }, [calendarWindow, settings, pathname]);
 
   // トレイの「更新を確認」と、アプリ本体の更新の知らせの「詳細」で、設定の「バージョン情報」を開く。
   useEffect(
@@ -70,13 +86,14 @@ export default function Home() {
   // タブの題名とファビコンのアプリ (設定のダイアログでは、開いた元のアプリ)。
   usePageBrand(signedIn ? surface : null);
   useEffect(() => {
-    if (!signedIn || surface === "mail") return;
+    // カレンダーのウィンドウはメールへ移らない (メールの通知はメールのウィンドウへ届く)。
+    if (!signedIn || surface === "mail" || calendarWindow) return;
     return onNotificationOpen((messageId) => {
       const path = buildRoute({ ...emptyRoute, messageId });
       if (parseSettingsRoute(window.location.pathname)) leaveSettings(path);
       else navigateApp(path);
     });
-  }, [signedIn, surface]);
+  }, [signedIn, surface, calendarWindow]);
 
   // 未ログインの間は AuthGate がログイン画面へ移すので、ここには来ない。
   if (!signedIn) return null;
@@ -92,7 +109,14 @@ export default function Home() {
           user={auth.user}
           settings={settings}
           host={surface !== "mail"}
-          initialUrl={settings ? background : undefined}
+          initialUrl={
+            settings
+              ? calendarWindow &&
+                !isCalendarPath(background.split("?")[0] ?? "")
+                ? CALENDAR_PATH
+                : background
+              : undefined
+          }
         />
       )}
     </>
