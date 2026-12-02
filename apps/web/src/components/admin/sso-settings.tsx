@@ -594,7 +594,7 @@ function ProviderDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-[560px]">
+      <DialogContent className="gap-5 sm:max-w-[560px]">
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>

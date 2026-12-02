@@ -292,7 +292,7 @@ export function EventEditor({
       <DialogContent
         showCloseButton={false}
         className={cn(
-          "flex flex-col gap-4 sm:max-w-[560px]",
+          "flex flex-col gap-4 [--dialog-edge:0px] [--dialog-pad:0px] sm:max-w-[560px]",
           "max-sm:inset-0 max-sm:top-(--titlebar-height) max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:gap-0 max-sm:rounded-none max-sm:p-0 max-sm:ring-0 max-sm:data-closed:animate-none max-sm:data-open:animate-none",
         )}
       >

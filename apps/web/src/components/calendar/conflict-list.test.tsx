@@ -59,7 +59,12 @@ describe("反映されなかった変更の一覧", () => {
     ...document.body.querySelectorAll<HTMLButtonElement>("button"),
   ];
   const byText = (text: string) =>
-    buttons().find((button) => button.textContent?.trim() === text);
+    // ダイアログの右上の × (見出しの中にある) は除く。
+    buttons().find(
+      (button) =>
+        button.dataset.slot !== "dialog-close" &&
+        button.textContent?.trim() === text,
+    );
 
   function renderList(
     items: ConflictItem[],
