@@ -368,7 +368,7 @@ export function MessageAttachments({
         {opened && (
           <DialogContent
             // スマホ幅では、画面いっぱいに広げて中身 (PDF など) を少しでも大きく見せる。
-            className="flex h-[min(90dvh,56rem)] w-[min(96vw,72rem)] max-w-none flex-col gap-3 max-sm:h-dvh max-sm:w-full max-sm:rounded-none max-sm:px-3 max-sm:pt-[max(0.75rem,env(safe-area-inset-top))] max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-w-none"
+            className="[--dialog-edge:0px] [--dialog-pad:0px] flex h-[min(90dvh,56rem)] w-[min(96vw,72rem)] max-w-none flex-col gap-3 max-sm:h-dvh max-sm:w-full max-sm:rounded-none max-sm:px-3 max-sm:pt-[max(0.75rem,env(safe-area-inset-top))] max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-w-none"
           >
             <DialogHeader className="pr-10">
               <DialogTitle className="truncate leading-normal">
