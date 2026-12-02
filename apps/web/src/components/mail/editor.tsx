@@ -1,5 +1,6 @@
 "use client";
 
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
 import {
   ALargeSmallIcon,
@@ -29,6 +30,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -49,6 +51,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { sanitizeHtml } from "@/lib/compose";
+import { popupCollisionPadding } from "@/lib/desktop/title-bar-height";
 import {
   consumeLineMarker,
   editorRange,
@@ -60,6 +63,12 @@ import {
   toggleQuote,
 } from "@/lib/editor-format";
 import { insertIntoField } from "@/lib/emoji/insert";
+import { isNativeApp } from "@/lib/native/app";
+import {
+  keyClearsSuppression,
+  type SelectionInput,
+  shouldShowSelectionBar,
+} from "@/lib/selection-format-bar";
 
 /** 書式のボタンで実行する操作。 */
 export type FormatCommand =
@@ -173,6 +182,18 @@ const blockFormats: ButtonFormat[] = [
   },
 ];
 
+const clearFormat: ButtonFormat = {
+  command: "removeFormat",
+  label: "書式をクリア",
+  icon: <RemoveFormattingIcon />,
+  shortcut: () => keys("mod", "\\"),
+};
+
+/** 選んだ文字の近くのバーに並べる、段落の書式 (インデントは書式バーだけ)。 */
+const miniBlockFormats = blockFormats.filter(
+  (format) => format.command !== "indent" && format.command !== "outdent",
+);
+
 const aligns: { command: FormatCommand; label: string; icon: ReactNode }[] = [
   { command: "justifyLeft", label: "左揃え", icon: <TextAlignStartIcon /> },
   {
@@ -285,7 +306,8 @@ export function Editor({
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [formatBar, setFormatBar] = useState(loadFormatBar);
-  const [colorOpen, setColorOpen] = useState(false);
+  /** 文字の色の選択を開いている場所 (書式バーか、選んだ文字の近くのバーか)。 */
+  const [colorOpen, setColorOpen] = useState<"bar" | "mini" | null>(null);
   /** リンクや絵文字、色を入れる範囲。ほかの入力欄やメニューへ移る前の選択を覚えておく。 */
   const savedRange = useRef<Range | null>(null);
   const linkRef = useRef<HTMLInputElement>(null);
@@ -319,6 +341,129 @@ export function Editor({
     document.addEventListener("selectionchange", refreshActive);
     return () => document.removeEventListener("selectionchange", refreshActive);
   }, [refreshActive]);
+
+  // 選んだ文字の近くに出す書式のバー (Word のミニツールバーに近いもの)。判定は lib/selection-format-bar.ts。
+  const [miniOpen, setMiniOpen] = useState(false);
+  const mini = useRef({
+    open: false,
+    pointerDown: false,
+    input: null as SelectionInput | null,
+    suppressed: false,
+    childOpen: false,
+  });
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+
+  const updateMini = useCallback(() => {
+    const editor = editorRef.current;
+    const state = mini.current;
+    const range = editor ? editorRange(editor) : null;
+    const next = shouldShowSelectionBar({
+      // スマホアプリでは OS の選択メニューに任せる。
+      enabled: !!editor && !disabledRef.current && !isNativeApp(),
+      focused: !!editor && editor.contains(document.activeElement),
+      selected: !!range && !range.collapsed,
+      pointerDown: state.pointerDown,
+      input: state.input,
+      suppressed: state.suppressed,
+      childOpen: state.childOpen,
+      open: state.open,
+    });
+    if (next === state.open) return;
+    state.open = next;
+    setMiniOpen(next);
+  }, [editorRef]);
+
+  /** バーを閉じ、次に文字を選び直すまで出さない (右クリック・Esc)。 */
+  const suppressMini = useCallback(() => {
+    mini.current.suppressed = true;
+    updateMini();
+  }, [updateMini]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const onSelection = () => updateMini();
+    const onPointerDown = (event: PointerEvent) => {
+      const state = mini.current;
+      state.input =
+        event.pointerType === "touch" || event.pointerType === "pen"
+          ? event.pointerType
+          : "mouse";
+      if (event.button !== 0) {
+        // 右クリックのメニュー (デスクトップ版の独自メニューやブラウザーのメニュー) と重ねない。
+        state.suppressed = true;
+      } else {
+        state.suppressed = false;
+        state.pointerDown = true;
+      }
+      updateMini();
+    };
+    const onPointerUp = () => {
+      if (!mini.current.pointerDown) return;
+      mini.current.pointerDown = false;
+      updateMini();
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!keyClearsSuppression(event.key)) return;
+      mini.current.input = "keyboard";
+      mini.current.suppressed = false;
+    };
+    const onContextMenu = () => suppressMini();
+    document.addEventListener("selectionchange", onSelection);
+    // ボタンを離すのは入力欄の外のこともある。
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerUp);
+    editor.addEventListener("pointerdown", onPointerDown);
+    editor.addEventListener("keydown", onKeyDown, true);
+    editor.addEventListener("keyup", onSelection);
+    editor.addEventListener("focusout", onSelection);
+    // メニューを閉じてフォーカスが戻ったとき (選択は変わらないので selectionchange は来ない)。
+    editor.addEventListener("focusin", onSelection);
+    editor.addEventListener("contextmenu", onContextMenu, true);
+    return () => {
+      document.removeEventListener("selectionchange", onSelection);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
+      editor.removeEventListener("pointerdown", onPointerDown);
+      editor.removeEventListener("keydown", onKeyDown, true);
+      editor.removeEventListener("keyup", onSelection);
+      editor.removeEventListener("focusout", onSelection);
+      editor.removeEventListener("focusin", onSelection);
+      editor.removeEventListener("contextmenu", onContextMenu, true);
+    };
+  }, [editorRef, updateMini, suppressMini]);
+
+  // 使えなくなったら (送信中など) 閉じる。
+  useEffect(() => {
+    void disabled;
+    updateMini();
+  }, [disabled, updateMini]);
+
+  /** バーの中のメニュー (文字の大きさ・色) の開閉。開いている間はバーを閉じない。 */
+  const setMiniChild = useCallback(
+    (open: boolean) => {
+      mini.current.childOpen = open;
+      if (!open) requestAnimationFrame(updateMini);
+    },
+    [updateMini],
+  );
+
+  /** バーを置く位置の基準 (選んでいる範囲)。スクロールに合わせて位置を直す。 */
+  const miniAnchor = useMemo(() => {
+    let last = new DOMRect();
+    return {
+      getBoundingClientRect: () => {
+        const editor = editorRef.current;
+        const range = editor ? editorRange(editor) : null;
+        if (range && !range.collapsed) last = range.getBoundingClientRect();
+        return last;
+      },
+      get contextElement() {
+        return editorRef.current ?? undefined;
+      },
+    };
+  }, [editorRef]);
 
   const emit = () => onChange(editorRef.current?.innerHTML ?? "");
 
@@ -400,7 +545,7 @@ export function Editor({
   }
 
   function applyColor(kind: "text" | "highlight", value: string | null) {
-    setColorOpen(false);
+    setColorOpen(null);
     const editor = focusEditor();
     if (!editor) return;
     const sentinel = kind === "text" ? SENTINEL_TEXT : SENTINEL_HIGHLIGHT;
@@ -580,6 +725,104 @@ export function Editor({
     </Hint>
   );
 
+  /** 文字の大きさのメニュー。onOpenChange は選んだ文字の近くのバーで使う。 */
+  const sizeMenu = (onOpenChange?: (open: boolean) => void) => (
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <Hint label="文字の大きさ" side="top">
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="文字の大きさ"
+              disabled={disabled}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                saveRange();
+              }}
+              className="shrink-0 gap-0.5 px-1.5"
+            />
+          }
+        >
+          <ALargeSmallIcon />
+          <ChevronDownIcon className="size-3 text-muted-foreground" />
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent
+        align="start"
+        side="top"
+        // 選んだあとは本文へフォーカスを戻す (メニューが閉じるとフォーカスが外れ、選択中のバーも閉じてしまう)。
+        finalFocus={editorRef}
+        className="w-auto min-w-28"
+      >
+        {sizes.map((size) => (
+          <DropdownMenuItem
+            key={size.label}
+            onClick={() => applySize(size.value)}
+            className={size.className}
+          >
+            {size.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  /** 文字の色とマーカーの選択。 */
+  const colorMenu = (place: "bar" | "mini") => (
+    <Popover
+      open={colorOpen === place}
+      onOpenChange={(open) => {
+        setColorOpen(open ? place : null);
+        if (place === "mini") setMiniChild(open);
+      }}
+    >
+      <Hint label="文字の色とマーカー" side="top">
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="文字の色とマーカー"
+              disabled={disabled}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                saveRange();
+              }}
+              className="shrink-0 gap-0.5 px-1.5"
+            />
+          }
+        >
+          <BaselineIcon />
+          <ChevronDownIcon className="size-3 text-muted-foreground" />
+        </PopoverTrigger>
+      </Hint>
+      <PopoverContent
+        align="start"
+        side="top"
+        finalFocus={false}
+        initialFocus={false}
+        className="w-auto gap-3"
+      >
+        <PopoverTitle className="sr-only">文字の色とマーカー</PopoverTitle>
+        <ColorChoices
+          title="文字の色"
+          colors={TEXT_COLORS}
+          kind="text"
+          onSelect={(value) => applyColor("text", value)}
+        />
+        <ColorChoices
+          title="マーカー"
+          colors={HIGHLIGHT_COLORS}
+          kind="highlight"
+          onSelect={(value) => applyColor("highlight", value)}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+
   const separator = (
     <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
   );
@@ -610,6 +853,63 @@ export function Editor({
         }}
         className="min-h-40 flex-1 overflow-y-auto break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td]:pr-3 [&_td]:align-top [&_th]:pr-3 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900"
       />
+      <PopoverPrimitive.Root
+        open={miniOpen}
+        modal={false}
+        onOpenChange={(open, details) => {
+          if (open) return;
+          // Esc で閉じたら、選び直すまで出さない。入力欄の中を押したときは、離したときに改めて判定する。
+          if (details.reason === "escape-key") suppressMini();
+          else if (!mini.current.childOpen) {
+            mini.current.open = false;
+            setMiniOpen(false);
+          }
+        }}
+      >
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Positioner
+            anchor={miniAnchor}
+            side="top"
+            align="center"
+            sideOffset={8}
+            collisionPadding={popupCollisionPadding()}
+            positionMethod="fixed"
+            // デスクトップ版のタイトルバー (z-[60]) より手前に出す。選んだ範囲がスクロールで隠れたら隠す。
+            className="isolate z-[70] data-anchor-hidden:invisible"
+          >
+            <PopoverPrimitive.Popup
+              role="toolbar"
+              aria-label="選んだ文字の書式"
+              // 本文の入力を続けられるよう、フォーカスは入力欄に残す。
+              initialFocus={false}
+              finalFocus={false}
+              className="flex origin-(--transform-origin) items-center gap-0.5 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            >
+              {sizeMenu(setMiniChild)}
+              {separator}
+              {inlineFormats.map(formatButton)}
+              {colorMenu("mini")}
+              {separator}
+              <Hint label="リンク" shortcut={keys("mod", "K")} side="top">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="リンク"
+                  disabled={disabled}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={openLink}
+                >
+                  <LinkIcon />
+                </Button>
+              </Hint>
+              {miniBlockFormats.map(formatButton)}
+              {separator}
+              {formatButton(clearFormat)}
+            </PopoverPrimitive.Popup>
+          </PopoverPrimitive.Positioner>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
       {children}
       {linkOpen && (
         <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">
@@ -646,93 +946,10 @@ export function Editor({
           aria-label="書式"
           className="flex [scrollbar-width:none] shrink-0 items-center gap-0.5 overflow-x-auto border-t px-2 py-1"
         >
-          <DropdownMenu>
-            <Hint label="文字の大きさ" side="top">
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="文字の大きさ"
-                    disabled={disabled}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      saveRange();
-                    }}
-                    className="shrink-0 gap-0.5 px-1.5"
-                  />
-                }
-              >
-                <ALargeSmallIcon />
-                <ChevronDownIcon className="size-3 text-muted-foreground" />
-              </DropdownMenuTrigger>
-            </Hint>
-            <DropdownMenuContent
-              align="start"
-              side="top"
-              finalFocus={false}
-              className="w-auto min-w-28"
-            >
-              {sizes.map((size) => (
-                <DropdownMenuItem
-                  key={size.label}
-                  onClick={() => applySize(size.value)}
-                  className={size.className}
-                >
-                  {size.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {sizeMenu()}
           {separator}
           {inlineFormats.map(formatButton)}
-          <Popover open={colorOpen} onOpenChange={setColorOpen}>
-            <Hint label="文字の色とマーカー" side="top">
-              <PopoverTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="文字の色とマーカー"
-                    disabled={disabled}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      saveRange();
-                    }}
-                    className="shrink-0 gap-0.5 px-1.5"
-                  />
-                }
-              >
-                <BaselineIcon />
-                <ChevronDownIcon className="size-3 text-muted-foreground" />
-              </PopoverTrigger>
-            </Hint>
-            <PopoverContent
-              align="start"
-              side="top"
-              finalFocus={false}
-              initialFocus={false}
-              className="w-auto gap-3"
-            >
-              <PopoverTitle className="sr-only">
-                文字の色とマーカー
-              </PopoverTitle>
-              <ColorChoices
-                title="文字の色"
-                colors={TEXT_COLORS}
-                kind="text"
-                onSelect={(value) => applyColor("text", value)}
-              />
-              <ColorChoices
-                title="マーカー"
-                colors={HIGHLIGHT_COLORS}
-                kind="highlight"
-                onSelect={(value) => applyColor("highlight", value)}
-              />
-            </PopoverContent>
-          </Popover>
+          {colorMenu("bar")}
           {separator}
           <DropdownMenu>
             <Hint label="配置" side="top">
@@ -759,7 +976,7 @@ export function Editor({
             <DropdownMenuContent
               align="start"
               side="top"
-              finalFocus={false}
+              finalFocus={editorRef}
               className="w-auto min-w-32"
             >
               {aligns.map((align) => (
@@ -775,12 +992,7 @@ export function Editor({
           </DropdownMenu>
           {blockFormats.map(formatButton)}
           {separator}
-          {formatButton({
-            command: "removeFormat",
-            label: "書式をクリア",
-            icon: <RemoveFormattingIcon />,
-            shortcut: () => keys("mod", "\\"),
-          })}
+          {formatButton(clearFormat)}
         </div>
       )}
       {toolbar(
