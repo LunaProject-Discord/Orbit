@@ -4,6 +4,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageSwipe } from "@/components/mail/message-swipe";
+import recording from "@/lib/calendar/wheel-recording.fixture.json";
 
 const WIDTH = 400;
 
@@ -141,6 +142,17 @@ function wheel(deltaX: number) {
   act(() => vi.advanceTimersByTime(16));
 }
 
+/**
+ * タッチパッドから指を離した印 (Windows の Chromium は、動いた量が 0 で deltaX が -0 の入力を送る)。
+ * 時刻は直前の入力と同じコマ。
+ */
+function fingerUp() {
+  const event = wheelEvent(-0, eventClock - 8);
+  act(() => {
+    surface().dispatchEvent(event);
+  });
+}
+
 /** 指を離して、次に払い始めるまで待つ。 */
 function pause(ms: number) {
   eventClock += ms;
@@ -161,6 +173,7 @@ function inertia(frames: number, from = 22): number[] {
 /** 2 本指で左へ払う。指を離したあとも、弱まりながら慣性の動きが続く。 */
 function trackpadSwipeLeft(frames: number) {
   for (const delta of [2, 6, 14, 24, 30, 30, 26]) wheel(delta);
+  fingerUp();
   for (const delta of inertia(frames)) wheel(delta);
 }
 
@@ -192,6 +205,32 @@ function trackpadSwipeLeftWithFreeze(moved: () => boolean) {
     }
     wheel(tail[index] ?? 1);
   }
+}
+
+/** 実機 (Windows の Edge) のタッチパッドの横の動きの記録 (calendar/wheel-recording.fixture.json)。 */
+const swipeRecords = recording.records.filter(
+  (record) =>
+    record.axis === "x" && record.events.some((event) => event[3] === 1),
+);
+type RecordedEvent = (typeof swipeRecords)[number]["events"][number];
+
+/**
+ * 記録した入力を、記録の時刻どおりに送る (左右を逆にするときは flip を -1 に)。指を離した印は
+ * deltaX が -0 の入力。記録の始まりは、いまの時刻の 1 秒後にする。
+ */
+function replay(events: RecordedEvent[], flip = 1) {
+  const start = eventClock + 1000;
+  let previous = start - 1000;
+  for (const [time, deltaX, , up] of events) {
+    const at = start + time;
+    act(() => vi.advanceTimersByTime(at - previous));
+    previous = at;
+    const event = wheelEvent(up ? -0 : deltaX * flip, at);
+    act(() => {
+      surface().dispatchEvent(event);
+    });
+  }
+  eventClock = previous + 16;
 }
 
 beforeEach(() => {
@@ -396,8 +435,67 @@ describe("MessageSwipe", () => {
     stroke.forEach((delta, index) => {
       wheel(delta + (tail[index] ?? 0));
     });
+    fingerUp();
     for (const delta of inertia(40)) wheel(delta);
     act(() => vi.advanceTimersByTime(1000));
     expect(shown).toBe(2);
+  });
+
+  it.each(
+    swipeRecords.map((record) => [record.task, record] as const),
+  )("実機の記録 (%s) で、払った回数だけ移る", (_task, record) => {
+    let shown = -1;
+    act(() =>
+      root.render(
+        <Viewer count={8} wheel onShow={(index) => (shown = index)} />,
+      ),
+    );
+    replay(record.events);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(shown).toBe(record.shifts);
+  });
+
+  it("実機の記録で、払ったあとの慣性の途中で続けて払っても、2 回移る", () => {
+    // 1 回目の指を離してから after ms で慣性を打ち切り (指を置くと慣性は止まる)、33ms あとに
+    // 2 回目を払う。2 回目は払う動きだけ (強い慣性の途中で、ゆっくり動かして止めてから離す
+    // 動きは、慣性と見分けられないことがある)。
+    const singles = swipeRecords.filter((record) => record.shifts === 1);
+    const flicks = singles.filter((record) => record.task.includes("払う"));
+    const misses: string[] = [];
+    for (const first of singles) {
+      const lifted = Math.max(
+        ...first.events
+          .filter((event) => event[3] === 1)
+          .map((event) => event[0]),
+      );
+      for (const second of flicks) {
+        for (const after of [150, 300, 600, 900]) {
+          let shown = -1;
+          act(() =>
+            root.render(
+              <Viewer
+                key={`${first.task}-${second.task}-${after}`}
+                count={8}
+                wheel
+                onShow={(index) => (shown = index)}
+              />,
+            ),
+          );
+          const cut = lifted + after;
+          const events = first.events.filter((event) => event[0] < cut);
+          for (const event of second.events) {
+            events.push([cut + 33 + event[0], event[1], event[2], event[3]]);
+          }
+          replay(events);
+          act(() => vi.advanceTimersByTime(1000));
+          if (shown !== 2) {
+            misses.push(
+              `${first.task} → ${second.task} (${after}ms): ${shown}`,
+            );
+          }
+        }
+      }
+    }
+    expect(misses).toEqual([]);
   });
 });

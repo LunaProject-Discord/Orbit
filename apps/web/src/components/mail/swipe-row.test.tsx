@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SwipeRow } from "@/components/mail/swipe-row";
+import recording from "@/lib/calendar/wheel-recording.fixture.json";
 import type { SwipeOutcome } from "@/lib/swipe";
 
 const ROW_WIDTH = 360;
@@ -25,9 +26,11 @@ const markRead = {
 function List({
   initial,
   onCommit,
+  wheel = false,
 }: {
   initial: string[];
   onCommit: (id: string, outcome: SwipeOutcome) => void;
+  wheel?: boolean;
 }) {
   const [ids, setIds] = useState(initial);
   return (
@@ -35,6 +38,7 @@ function List({
       {ids.map((id) => (
         <li key={id} data-id={id}>
           <SwipeRow
+            wheel={wheel}
             left={trash}
             right={markRead}
             onCommit={(outcome) => {
@@ -104,6 +108,42 @@ function swipeLeft(pointerId: number, down: () => Element) {
   // 指を止めてから離す (払った速さではなく、ずらした量で決める)。
   now += 200;
   pointer(down(), "pointerup", pointerId, x);
+}
+
+/** 実機 (Windows の Edge) のタッチパッドの横の動きの記録 (calendar/wheel-recording.fixture.json)。 */
+const swipeRecords = recording.records.filter(
+  (record) =>
+    record.axis === "x" && record.events.some((event) => event[3] === 1),
+);
+
+/** 入力の時刻 (event.timeStamp)。行どうしで 1 つの流れを見るので、テストをまたいで進め続ける。 */
+let wheelClock = 100_000;
+
+/**
+ * 記録した入力を、記録の時刻どおりに、いちばん上に見えている行へ送る (操作した行が一覧から
+ * 外れると、続く動きは指の下に来た次の行に届く)。指を離した印は deltaX が -0 の入力。
+ */
+function replay(events: number[][]) {
+  const start = wheelClock + 1000;
+  let previous = wheelClock;
+  for (const [time, deltaX, , up] of events) {
+    const at = start + time;
+    act(() => vi.advanceTimersByTime(at - previous));
+    previous = at;
+    const event = new Event("wheel", { bubbles: true, cancelable: true });
+    Object.defineProperties(event, {
+      deltaX: { value: up ? -0 : deltaX },
+      deltaY: { value: 0 },
+      deltaMode: { value: 0 },
+      ctrlKey: { value: false },
+      timeStamp: { value: at },
+    });
+    const row = container.querySelector("[data-swipe-row]");
+    act(() => {
+      row?.dispatchEvent(event);
+    });
+  }
+  wheelClock = previous + 16;
 }
 
 beforeEach(() => {
@@ -253,5 +293,23 @@ describe("SwipeRow", () => {
     pointer(b, "pointerup", 3, x);
     act(() => vi.advanceTimersByTime(200));
     expect(committed).toEqual([]);
+  });
+
+  it.each(
+    swipeRecords.map((record) => [record.task, record] as const),
+  )("タッチパッドの実機の記録 (%s) で、払った回数だけ操作する", (_task, record) => {
+    const done: string[] = [];
+    act(() =>
+      root.render(
+        <List
+          wheel
+          initial={["a", "b", "c", "d", "e"]}
+          onCommit={(id) => done.push(id)}
+        />,
+      ),
+    );
+    replay(record.events);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(done).toEqual(["a", "b", "c"].slice(0, record.shifts));
   });
 });

@@ -20,6 +20,11 @@ import {
   swipeThreshold,
 } from "@/lib/swipe";
 import { eventTime, WheelStream } from "@/lib/wheel-gesture";
+import {
+  createWheelInertia,
+  isFingerUp,
+  settledHoldMs,
+} from "@/lib/wheel-inertia";
 import { logWheel } from "@/lib/wheel-log";
 
 /** 開いているメールを、ある向きへスワイプしたときに行うこと。 */
@@ -159,10 +164,12 @@ export function MessageSwipe({
   const wheelState = useRef({
     active: false,
     endTimer: null as ReturnType<typeof setTimeout> | null,
-    /** 操作のあと、慣性の残りを無視しているか。 */
-    cooling: false,
-    /** 届いた横の動きの流れ (慣性と新しいスワイプを見分ける)。 */
+    /** いまの操作の途中で、指を離した印が届いたか (続く動きは慣性)。 */
+    lifted: false,
+    /** 届いた横の動きの速さ (指を離して慣性に移ったかを見る)。 */
     stream: new WheelStream(),
+    /** 操作のあとに続く慣性を捨て、次に払った動きは受け付ける。 */
+    inertia: createWheelInertia(),
     /** 最後に、横の動きを枠のスクロールに任せた時刻。 */
     scrolledAt: 0,
   });
@@ -406,8 +413,14 @@ export function MessageSwipe({
       wheeling.endTimer = null;
       if (!wheeling.active) return "idle";
       wheeling.active = false;
-      wheeling.cooling = true;
       const offset = offsetRef.current;
+      // 続く慣性は、次に払うまで捨てる (offset が負なら、動きは右向き = deltaX が正)。
+      wheeling.inertia.block(
+        wheeling.inertia.lastTime(),
+        -Math.sign(offset),
+        wheeling.lifted,
+        settledHoldMs(wheeling.lifted),
+      );
       const direction: Direction = offset < 0 ? "left" : "right";
       if (latest.current[direction] && shouldCommit(offset, width())) {
         commit(direction);
@@ -416,20 +429,44 @@ export function MessageSwipe({
       settle();
       return "settle";
     };
+    if (isFingerUp(event)) {
+      if (wheeling.active) {
+        wheeling.lifted = true;
+        // 操作を行う位置まで来ていれば、続く慣性を待たずにここで決める (慣性の途中で次に
+        // 払った動きを、次のスワイプとして受け付けられるように)。
+        if (Math.abs(offsetRef.current) >= swipeThreshold(width())) {
+          return finish();
+        }
+        return "finger-up";
+      }
+      // 慣性を捨てている間に、軽く払って離した (強い慣性の途中の軽い払いは、動きの強まりでは
+      // 見つからない。createWheelInertia の fingerUp)。隣のメールへ移る。
+      const sign = wheeling.inertia.fingerUp(eventTime(event));
+      if (sign === 0) return "finger-up";
+      const direction: Direction = sign > 0 ? "left" : "right";
+      if (!state[direction]) return "finger-up";
+      interrupt();
+      commit(direction);
+      return "lift-commit";
+    }
     const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) * 1.5;
+    let accepted = true;
     if (horizontal && event.deltaX !== 0) {
-      wheeling.stream.add(eventTime(event), event.deltaX);
+      const time = eventTime(event);
+      wheeling.stream.add(time, event.deltaX);
+      accepted = wheeling.inertia.accept({
+        delta: event.deltaX,
+        time,
+        notch: false,
+      });
     }
     if (!wheeling.active) {
       if (!horizontal || Math.abs(event.deltaX) < 2) return "small";
       // 操作の直後に続く慣性の分は、次の操作を始めない。新しく払い始めた動き
-      // (途切れのあと、速さが続けて上がった、向きが変わった) なら受け付ける。
-      if (wheeling.cooling) {
-        if (!wheeling.stream.restarted()) {
-          event.preventDefault();
-          return "momentum";
-        }
-        wheeling.cooling = false;
+      // (途切れのあと、動きがはっきり強まった、向きが変わった) なら受け付ける。
+      if (!accepted) {
+        event.preventDefault();
+        return "momentum";
       }
       // その向きに行うことが無ければ、ブラウザーの動作 (戻る / 進むなど) に任せる。
       if (!(event.deltaX > 0 ? state.left : state.right)) return "no-action";
@@ -453,6 +490,7 @@ export function MessageSwipe({
       interrupt();
       preparePeeks();
       wheeling.active = true;
+      wheeling.lifted = false;
       wheeling.stream.begin();
     }
     event.preventDefault();

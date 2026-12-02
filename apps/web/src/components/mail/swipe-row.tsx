@@ -22,6 +22,12 @@ import {
   swipeAxis,
   swipeThreshold,
 } from "@/lib/swipe";
+import { eventTime } from "@/lib/wheel-gesture";
+import {
+  createWheelInertia,
+  isFingerUp,
+  settledHoldMs,
+} from "@/lib/wheel-inertia";
 
 /** 操作ごとの、行の後ろに出すアイコンと色。 */
 export const swipeLooks: Record<
@@ -44,8 +50,11 @@ export const swipeLooks: Record<
 const SETTLE_MS = 180;
 /** トラックパッドの横スクロールが止まったとみなすまでの時間 (ms)。 */
 const WHEEL_END_MS = 110;
-/** 操作のあと、指を離したあとも続く慣性のスクロールを無視する時間 (ms)。 */
-const WHEEL_COOLDOWN_MS = 250;
+/**
+ * トラックパッドの横の動きの流れ。操作のあとに続く慣性を捨て、次に払った動きは受け付ける。
+ * 操作した行が一覧から外れると、続く慣性は指の下に来た別の行に届くので、すべての行で 1 つを使う。
+ */
+const listInertia = createWheelInertia();
 
 type Direction = "left" | "right";
 
@@ -251,15 +260,22 @@ export function SwipeRow({
     if (!root || !wheel) return;
     let active = false;
     let endTimer: ReturnType<typeof setTimeout> | null = null;
-    let coolUntil = 0;
+    /** いまの操作の途中で、指を離した印が届いたか (続く動きは慣性)。 */
+    let lifted = false;
 
     const finish = () => {
       if (endTimer) clearTimeout(endTimer);
       endTimer = null;
       if (!active) return;
       active = false;
-      coolUntil = Date.now() + WHEEL_COOLDOWN_MS;
       const offset = offsetRef.current;
+      // 続く慣性は、次に払うまで捨てる (offset が負なら、動きは右向き = deltaX が正)。
+      listInertia.block(
+        listInertia.lastTime(),
+        -Math.sign(offset),
+        lifted,
+        settledHoldMs(lifted),
+      );
       if (shouldCommit(offset, root.offsetWidth)) {
         commit(offset < 0 ? "left" : "right");
       } else {
@@ -270,19 +286,42 @@ export function SwipeRow({
     const onWheel = (event: WheelEvent) => {
       const state = latest.current;
       if (state.disabled || event.ctrlKey || event.deltaMode !== 0) return;
+      if (isFingerUp(event)) {
+        if (active) {
+          lifted = true;
+          // 操作を行う位置まで来ていれば、続く慣性を待たずにここで決める (慣性の途中で次に
+          // 払った動きを、次の操作として受け付けられるように)。
+          if (Math.abs(offsetRef.current) >= swipeThreshold(root.offsetWidth)) {
+            finish();
+          }
+          return;
+        }
+        // 続く動きは慣性。行の操作 (削除など) は見えるようにずらしてから行うので、慣性の途中の
+        // 軽い払いを拾って (createWheelInertia の fingerUp が向きを返しても) 操作することはしない。
+        listInertia.fingerUp(eventTime(event));
+        return;
+      }
       const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) * 1.5;
+      const accepted =
+        !horizontal ||
+        event.deltaX === 0 ||
+        listInertia.accept({
+          delta: event.deltaX,
+          time: eventTime(event),
+          notch: false,
+        });
       if (!active) {
         if (!horizontal || Math.abs(event.deltaX) < 2) return;
         // 操作の直後に続く慣性の分は、次の操作を始めない。
-        if (Date.now() < coolUntil) {
+        if (!accepted) {
           event.preventDefault();
-          coolUntil = Date.now() + WHEEL_COOLDOWN_MS;
           return;
         }
         // その向きに操作が無ければ、ブラウザーの動作 (戻る / 進むなど) に任せる。
         if (!(event.deltaX > 0 ? state.left : state.right)) return;
         if (settleTimer.current) return;
         active = true;
+        lifted = false;
       }
       event.preventDefault();
       const rowWidth = root.offsetWidth;
