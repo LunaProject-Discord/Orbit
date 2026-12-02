@@ -1,26 +1,23 @@
 "use client";
 
 import { cn } from "cn";
-import { ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  ShieldCheckIcon,
+  TriangleAlertIcon,
+  UserRoundIcon,
+} from "lucide-react";
 import { useState } from "react";
 import {
   senderWarningLabel,
   severeWarning,
 } from "@/components/mail/sender-check";
 import type { Address, SenderCheck } from "@/lib/api";
-import { addressLabel } from "@/lib/format";
 import { useSenderIcon } from "@/lib/sender-icon";
-
-/** アバターに出す 1 文字 (名前の先頭。名前が無ければアドレスの先頭)。 */
-export function profileInitial(address: Address): string {
-  const first = Array.from(addressLabel(address).trim())[0];
-  return first ? first.toUpperCase() : "?";
-}
 
 /**
  * 差出人のアイコン。BIMI のロゴ、Gravatar、ドメインのファビコンの順に探し
- * (どれを使うかは lib/sender-icon.ts)、無ければ頭文字を出す。
- * 画像が届くまでは頭文字を出しておき、届いたら上に重ねる。
+ * (どれを使うかは lib/sender-icon.ts)、無ければ人のアイコン (UserRound) を出す。
+ * 画像が届くまでは人のアイコンを出しておき、届いたら上に重ねる。
  */
 export function SenderAvatar({
   address,
@@ -32,7 +29,7 @@ export function SenderAvatar({
 }: {
   address: Address | undefined;
   check: SenderCheck | null | undefined;
-  /** false なら画像を探さず、頭文字だけを出す。 */
+  /** false なら画像を探さず、人のアイコンだけを出す。 */
   enabled?: boolean;
   /** 差出人でない相手 (宛先、宛先の候補)。証明書で確かめた BIMI のロゴと Gravatar だけを使う。 */
   contact?: boolean;
@@ -57,7 +54,7 @@ export function SenderAvatar({
       className={cn("relative flex shrink-0 select-none", className)}
     >
       <span className="relative flex size-full items-center justify-center overflow-hidden rounded-full bg-muted font-medium">
-        {address ? profileInitial(address) : "?"}
+        <UserRoundIcon className="size-[55%] text-muted-foreground" />
         {shown && (
           // biome-ignore lint/performance/noImgElement: 取得済みの blob を表示するだけなので、画像の最適化は要らない
           <img

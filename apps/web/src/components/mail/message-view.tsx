@@ -1234,7 +1234,7 @@ function ThreadItem({
           </span>
           <SenderWarningMark
             check={message.senderCheck}
-            // アイコン (頭文字のときも) の右下に同じ印を重ねているので、読み上げだけにする。
+            // アイコン (人のアイコンのときも) の右下に同じ印を重ねているので、読み上げだけにする。
             srOnly
           />
           {message.flagged && (

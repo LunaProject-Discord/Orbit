@@ -39,8 +39,6 @@ export type ProfileActions = {
   hasSignature?: (address: Address) => boolean;
 };
 
-export { profileInitial } from "@/components/mail/sender-avatar";
-
 /**
  * メールの相手 (差出人や宛先) の名前。カーソルを合わせるか、押す (タッチではタップ) と、
  * プロフィールカード (名前、アドレス、コピー、検索、メールの作成) を出す。

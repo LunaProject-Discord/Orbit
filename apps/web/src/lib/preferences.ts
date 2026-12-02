@@ -47,7 +47,7 @@ export type Preferences = {
   /** メール一覧に、添付・スター・返信済みのマークを出す。 */
   showListIcons: boolean;
   /**
-   * 差出人のアイコン (BIMI のロゴ、ドメインのファビコンなど、無ければ頭文字) を
+   * 差出人のアイコン (BIMI のロゴ、ドメインのファビコンなど、無ければ人のアイコン) を
    * メール一覧 (カード表示) に出す。
    */
   senderIconInList: boolean;
