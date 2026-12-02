@@ -300,7 +300,8 @@ export function MobileMonth({
           items={items}
           count={chipCount}
           movingKey={movingKey}
-          onSelectDay={tapDay}
+          selectedKey={selectedKey}
+          onSelect={onSelect}
         />
       )}
     </div>
@@ -466,7 +467,8 @@ const CHIPS_TOP = 34;
 /**
  * 広げた表示の、週の予定の題名。日をまたぐ予定は 1 本の帯にし、同じ予定は週の中で同じ段に
  * そろえる (PC の月の表示と同じ)。前後の週へ続く帯は、その側の角を丸めずに端まで伸ばし、
- * 矢印を付ける。入りきらない日は、最後の段に「+n」。
+ * 矢印を付ける。入りきらない日は、最後の段に「+n」。題名の帯を押すと、その予定を開く
+ * (帯の外の日の部分を押すと、日を選ぶ)。
  */
 function WeekChips({
   sunday,
@@ -474,14 +476,16 @@ function WeekChips({
   items,
   count,
   movingKey,
-  onSelectDay,
+  selectedKey,
+  onSelect,
 }: {
   sunday: Temporal.PlainDate;
   month: Temporal.PlainDate;
   items: DisplayItem[];
   count: number;
   movingKey: string | null;
-  onSelectDay: (day: Temporal.PlainDate) => void;
+  selectedKey: string | null;
+  onSelect: SelectHandler;
 }) {
   const bars: { id: string; from: number; to: number }[] = [];
   const singles: { id: string; day: number; item: DisplayItem }[] = [];
@@ -551,33 +555,21 @@ function WeekChips({
         const right = continuesAfter && segment.to === 6 ? 0 : 1;
         const faded = outside(first) && outside(last);
         return (
-          // biome-ignore lint/a11y/noStaticElementInteractions: 押した日を選ぶのは日のボタンと同じ (キーボードでは日のボタンを使う)
-          // biome-ignore lint/a11y/useKeyWithClickEvents: 同上
-          <span
+          <button
             key={`${segment.id}:${segment.from}`}
-            // 長押しで予定のメニュー、長押しのあと動かすと別の日へ動かせる。
+            type="button"
+            // 押すと予定を開く。長押しで予定のメニュー、長押しのあと動かすと別の日へ動かせる。
             data-calendar-item={item.key}
-            onClick={(event) => {
-              const box =
-                event.currentTarget.parentElement?.getBoundingClientRect();
-              if (!box) return;
-              const index = Math.min(
-                6,
-                Math.max(
-                  0,
-                  Math.floor(((event.clientX - box.left) / box.width) * 7),
-                ),
-              );
-              onSelectDay(sunday.add({ days: index }));
-            }}
+            onClick={(event) => onSelect(item, event.currentTarget)}
             className={cn(
-              "pointer-events-auto absolute flex items-center gap-px overflow-hidden rounded-[3px] px-0.5 text-[10px] leading-[15px]",
+              "pointer-events-auto absolute flex items-center gap-px overflow-hidden rounded-[3px] px-0.5 text-left text-[10px] leading-[15px]",
               !solid && "text-foreground",
               continuesBefore && segment.from === 0 && "rounded-l-none",
               continuesAfter && segment.to === 6 && "rounded-r-none",
               faded && "opacity-50",
               item.declined && "opacity-60",
               movingKey === item.key && "shadow-md ring-1 ring-ring",
+              selectedKey === item.key && "ring-2 ring-ring",
             )}
             style={{
               top: segment.lane * CHIP_ROW,
@@ -608,7 +600,7 @@ function WeekChips({
             {continuesAfter && segment.to === 6 && (
               <ChevronRightIcon className="ml-auto size-2.5 shrink-0" />
             )}
-          </span>
+          </button>
         );
       })}
       {limits.map(({ limit, hidden }, day) =>
