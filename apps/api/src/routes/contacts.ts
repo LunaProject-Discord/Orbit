@@ -30,6 +30,8 @@ export type ContactRow = {
   receivedCount: number;
   lastAt: string | null;
   score: number;
+  /** 自分のアカウントのアドレス。候補では他の相手より後ろに並べる。 */
+  own: boolean;
 };
 
 /**
@@ -38,7 +40,7 @@ export type ContactRow = {
  * - 受け取ったメールの差出人 (迷惑メール・ごみ箱だけにあるもの、メーリングリスト、
  *   返信を受け付けないアドレスは除く)
  * - 自分のアカウントのアドレス (自分宛てに送る・自分が差出人のメールを探すこともあるので、
- *   やり取りが無くても必ず含める。limit の範囲に必ず入れ、並びはやり取りの多さに従う)
+ *   やり取りが無くても必ず含める。limit の範囲に必ず入れ、他の相手より後ろに並べる)
  * 名前は、いちばん新しいメールで使われていたもの。自分のアカウントはアカウントの表示名を優先する。
  */
 export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
@@ -56,6 +58,7 @@ export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
       received_count: string;
       last_at: Date | null;
       score: number;
+      own: boolean;
     }>(sql`
       with acc as (
         select id, lower(email) as email,
@@ -124,7 +127,7 @@ export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
         where address like '%_@_%'
         group by address
       )
-      select address, name, sent_count, received_count, last_at, score
+      select address, name, sent_count, received_count, last_at, score, own
       from (
         select * from contacts
         where (own or sent_count > 0 or address !~ ${NO_REPLY_PATTERN})
@@ -133,7 +136,8 @@ export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
         order by own desc, score desc, last_at desc nulls last, address
         limit ${limit}
       ) picked
-      order by score desc, last_at desc nulls last, address
+      -- 自分のアカウントは、他の相手より後ろに並べる。
+      order by own, score desc, last_at desc nulls last, address
     `);
 
     const contacts: ContactRow[] = result.rows.map((row) => ({
@@ -143,6 +147,7 @@ export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
       receivedCount: Number(row.received_count),
       lastAt: row.last_at ? new Date(row.last_at).toISOString() : null,
       score: Math.round(Number(row.score) * 1000) / 1000,
+      own: Boolean(row.own),
     }));
     return c.json({ contacts });
   });
