@@ -7,6 +7,7 @@ import {
   LinkIcon,
   Redo2Icon,
   ScissorsIcon,
+  SearchIcon,
   SmilePlusIcon,
   TextSelectIcon,
   Undo2Icon,
@@ -29,13 +30,18 @@ import { Popover, PopoverContent, PopoverTitle } from "@/components/ui/popover";
 import { desktopPlatform, isDesktopApp } from "@/lib/desktop/app";
 import {
   attachTextMenu,
+  googleSearchUrl,
   needsSelection,
   setTextMenuOpener,
   type TextMenuItem,
   type TextMenuTarget,
   textMenuItems,
 } from "@/lib/desktop/text-menu";
-import { externalLinkOf, openExternally } from "@/lib/external-links";
+import {
+  externalLinkOf,
+  externalUrl,
+  openExternally,
+} from "@/lib/external-links";
 
 const LABELS: Record<TextMenuItem, string> = {
   undo: "元に戻す",
@@ -47,6 +53,7 @@ const LABELS: Record<TextMenuItem, string> = {
   emoji: "絵文字を入力…",
   openLink: "リンクを開く",
   copyLink: "リンクのアドレスをコピー",
+  searchWeb: "Google で検索",
 };
 
 const ICONS: Record<TextMenuItem, typeof CopyIcon> = {
@@ -59,6 +66,7 @@ const ICONS: Record<TextMenuItem, typeof CopyIcon> = {
   emoji: SmilePlusIcon,
   openLink: ExternalLinkIcon,
   copyLink: LinkIcon,
+  searchWeb: SearchIcon,
 };
 
 const KEYS: Partial<Record<TextMenuItem, string>> = {
@@ -123,6 +131,10 @@ async function run(item: TextMenuItem, target: TextMenuTarget): Promise<void> {
       return;
     case "openLink":
       if (target.linkUrl) openExternally(target.linkUrl);
+      return;
+    case "searchWeb":
+      // 既定のブラウザーで開く (リンクを開くのと同じ道筋)。
+      openExternally(googleSearchUrl(target.selectedText));
       return;
     case "selectAll":
       if (target.editable) {
@@ -194,8 +206,11 @@ export function DesktopTextContextMenu() {
         }),
       );
     });
-    const detach = attachTextMenu(document, (node) =>
-      externalLinkOf(node, window.location.origin),
+    const detach = attachTextMenu(
+      document,
+      (node) => externalLinkOf(node, window.location.origin),
+      undefined,
+      (href) => externalUrl(href, window.location.origin),
     );
     return () => {
       detach();
