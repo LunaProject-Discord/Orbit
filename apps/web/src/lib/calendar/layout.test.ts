@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { layoutBars, layoutTimed, layoutWeekRows } from "@/lib/calendar/layout";
+import {
+  layoutBars,
+  layoutTimed,
+  layoutWeekRows,
+  monthCellRows,
+  monthDayRows,
+} from "@/lib/calendar/layout";
 
 describe("layoutTimed", () => {
   it("重ならない予定は 1 列", () => {
@@ -75,5 +81,50 @@ describe("layoutWeekRows", () => {
       lane("b"),
       lane("c"),
     ]).toEqual([0, 1, 1, 2, 2]);
+  });
+});
+
+describe("monthCellRows", () => {
+  it("枠が高いほど、並べられる行が増える", () => {
+    expect(monthCellRows(121, 30, 3, 22)).toBe(4);
+    expect(monthCellRows(200, 30, 3, 22)).toBe(7);
+    expect(monthCellRows(99, 30, 3, 22)).toBe(3);
+  });
+
+  it("どんなに低くても 1 行は出す", () => {
+    expect(monthCellRows(40, 30, 3, 22)).toBe(1);
+    expect(monthCellRows(0, 30, 3, 22)).toBe(1);
+  });
+});
+
+describe("monthDayRows", () => {
+  it("入るかぎり、すべて出す", () => {
+    expect(monthDayRows([0, 1], 3, 5)).toEqual({
+      lanes: 2,
+      timed: 3,
+      hidden: 0,
+    });
+    expect(monthDayRows([0, 1, 2, 3], 0, 4)).toEqual({
+      lanes: 4,
+      timed: 0,
+      hidden: 0,
+    });
+    expect(monthDayRows([], 6, 6)).toEqual({ lanes: 0, timed: 6, hidden: 0 });
+  });
+
+  it("入りきらないときだけ、最後の 1 行を「ほか n 件」に使う", () => {
+    expect(monthDayRows([0], 5, 4)).toEqual({ lanes: 1, timed: 2, hidden: 3 });
+    expect(monthDayRows([0, 1, 2, 3, 4], 2, 4)).toEqual({
+      lanes: 3,
+      timed: 0,
+      hidden: 4,
+    });
+    expect(monthDayRows([], 3, 1)).toEqual({ lanes: 0, timed: 0, hidden: 3 });
+  });
+
+  it("上の段が空いていても、帯の段の下から時刻付きの予定を並べる", () => {
+    // 2 段目にだけ帯がかかる日。帯の段は 3 つ分の高さを使う。
+    expect(monthDayRows([2], 2, 4)).toEqual({ lanes: 3, timed: 0, hidden: 2 });
+    expect(monthDayRows([2], 1, 4)).toEqual({ lanes: 3, timed: 1, hidden: 0 });
   });
 });

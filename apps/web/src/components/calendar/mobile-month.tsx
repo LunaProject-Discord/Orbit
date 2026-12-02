@@ -36,6 +36,8 @@ const CHIP_ROW = 16;
 const CELL_HEAD = 30;
 /** 広げた表示にしているかを端末に覚えておく key。 */
 const EXPANDED_KEY = "calendar.month-expanded";
+/** 同じ日をこの時間のうちにもう一度押したら、2 度押し (ダブルタップ) とみなす (ms)。 */
+const DOUBLE_TAP_MS = 350;
 
 function readExpanded(): boolean {
   try {
@@ -79,7 +81,11 @@ function weeksBetween(
  *
  * 間のつまみを押す (または下へずらす) と、一覧を隠して月の格子を画面いっぱいに広げ、日ごとに
  * 予定の題名を出す。もう一度押す (または上へずらす) と元に戻る。
- * 広げた表示で日を押すと、その日を選んで元の表示に戻る (選んだ日の予定を一覧で見られるように)。
+ * 広げた表示で日を 1 度押すと、その日を選ぶだけ。同じ日を続けて 2 度押すと、元の表示に戻って
+ * その日の予定を一覧で見られる。
+ *
+ * 下の予定の一覧は、横に払うと前後の日へ移る (左へ払うと次の日)。前後の日の一覧も横に並べて
+ * 描いておき、払っている途中も途切れずに見えるようにする。
  */
 export function MobileMonth({
   month,
@@ -90,6 +96,7 @@ export function MobileMonth({
   selectedKey,
   onSelect,
   onSelectDay,
+  onShiftDay,
   onShiftMonth,
   movingKey = null,
 }: {
@@ -103,6 +110,8 @@ export function MobileMonth({
   selectedKey: string | null;
   onSelect: SelectHandler;
   onSelectDay: (day: Temporal.PlainDate) => void;
+  /** 下の一覧を横に払って、前後の日へ移る。 */
+  onShiftDay: (day: Temporal.PlainDate) => void;
   onShiftMonth: (direction: 1 | -1) => void;
   /** ドラッグで動かしている予定。 */
   movingKey?: string | null;
@@ -140,6 +149,21 @@ export function MobileMonth({
   const changeExpanded = (next: boolean) => {
     setExpanded(next);
     storeExpanded(next);
+  };
+  /** 直前に押した日と、その時刻 (2 度押しを見分ける)。 */
+  const lastTap = useRef<{ key: string; time: number } | null>(null);
+  /** 日を押した。1 度目は選ぶだけ、同じ日の 2 度目で予定の一覧を出す。 */
+  const tapDay = (day: Temporal.PlainDate) => {
+    const key = day.toString();
+    const now = performance.now();
+    const last = lastTap.current;
+    if (last && last.key === key && now - last.time < DOUBLE_TAP_MS) {
+      lastTap.current = null;
+      if (expanded) changeExpanded(false);
+      return;
+    }
+    lastTap.current = { key, time: now };
+    onSelectDay(day);
   };
   // 広げた表示では、使える高さを週の数で分ける。
   const areaRef = useRef<HTMLDivElement>(null);
@@ -228,10 +252,7 @@ export function MobileMonth({
             key={key}
             type="button"
             data-calendar-day={key}
-            onClick={() => {
-              onSelectDay(day);
-              if (expanded) changeExpanded(false);
-            }}
+            onClick={() => tapDay(day)}
             aria-label={`${day.month}月${day.day}日`}
             className={cn(
               "flex min-w-0 flex-col items-center gap-1 overflow-hidden pt-1",
@@ -253,19 +274,20 @@ export function MobileMonth({
               {day.day}
             </span>
             {chips ? null : (
-              <span className="flex gap-0.5">
-                {!outside &&
-                  (dots.get(key) ?? []).slice(0, 3).map((dot, index) => (
-                    <span
-                      // biome-ignore lint/suspicious/noArrayIndexKey: 同じ色が並ぶので位置で見分ける
-                      key={index}
-                      className={cn(
-                        "h-1.5 rounded-full",
-                        dot.long ? "w-3" : "w-1.5",
-                      )}
-                      style={{ background: dot.color }}
-                    />
-                  ))}
+              // 前後の月の日にも点を出す (日付の数字と同じく薄くする)。
+              <span className={cn("flex gap-0.5", outside && "opacity-50")}>
+                {(dots.get(key) ?? []).slice(0, 3).map((dot, index) => (
+                  <span
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 同じ色が並ぶので位置で見分ける
+                    key={index}
+                    data-calendar-dot=""
+                    className={cn(
+                      "h-1.5 rounded-full",
+                      dot.long ? "w-3" : "w-1.5",
+                    )}
+                    style={{ background: dot.color }}
+                  />
+                ))}
               </span>
             )}
           </button>
@@ -278,10 +300,7 @@ export function MobileMonth({
           items={items}
           count={chipCount}
           movingKey={movingKey}
-          onSelectDay={(day) => {
-            onSelectDay(day);
-            if (expanded) changeExpanded(false);
-          }}
+          onSelectDay={tapDay}
         />
       )}
     </div>
@@ -382,23 +401,53 @@ export function MobileMonth({
           aria-hidden={expanded || undefined}
           inert={expanded}
           className={cn(
-            "min-h-0 flex-1 overflow-y-auto border-t",
+            "flex min-h-0 flex-1 flex-col border-t",
             expanded && !dragging && "invisible",
           )}
         >
-          <AgendaList
-            compact
-            items={items}
-            from={selected}
-            to={selected.add({ days: 1 })}
-            today={today}
-            holidays={holidays}
-            selectedKey={selectedKey}
-            emptyLabel="予定はありません。"
-            emptyAtTop
-            monthHeaders={false}
-            onSelect={onSelect}
-          />
+          {/* 横に払うと前後の日へ移る。前後の日の一覧も左右に並べて描いておく。 */}
+          <PeriodSwipe
+            axis="x"
+            className="flex-1"
+            resetKey={selected.toString()}
+            onShift={(direction) =>
+              onShiftDay(selected.add({ days: direction }))
+            }
+          >
+            <div
+              className={cn("relative min-h-0 flex-1", PAN_TRANSITION)}
+              style={{ transform: "translateX(var(--pan, 0px))" }}
+            >
+              {([-1, 0, 1] as const).map((offset) => {
+                const day = selected.add({ days: offset });
+                return (
+                  <div
+                    key={day.toString()}
+                    data-pan-current={offset === 0 ? "" : undefined}
+                    data-agenda-day={day.toString()}
+                    aria-hidden={offset !== 0 || undefined}
+                    inert={offset !== 0}
+                    className="absolute inset-y-0 w-full overflow-y-auto"
+                    style={{ left: `${offset * 100}%` }}
+                  >
+                    <AgendaList
+                      compact
+                      items={items}
+                      from={day}
+                      to={day.add({ days: 1 })}
+                      today={today}
+                      holidays={holidays}
+                      selectedKey={selectedKey}
+                      emptyLabel="予定はありません。"
+                      emptyAtTop
+                      monthHeaders={false}
+                      onSelect={onSelect}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </PeriodSwipe>
         </div>
       </div>
     </div>
