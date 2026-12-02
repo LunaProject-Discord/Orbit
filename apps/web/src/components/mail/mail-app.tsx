@@ -3566,7 +3566,7 @@ const MailView = memo(function MailView({
         findInMessage();
         break;
       case "focusSearch":
-        // メールだけのウィンドウには検索欄が無いので、メールの中を探す。
+        // メールだけのウィンドウの検索欄は、メールの中を探す。
         if (standaloneMessage) findInMessage();
         else if (!standaloneCompose) focusSearch();
         break;
@@ -3636,6 +3636,15 @@ const MailView = memo(function MailView({
       return;
     }
     if (command === "search") {
+      // メールだけのウィンドウでは、右上のメールの中の検索欄へ移る。
+      if (standaloneMessage) {
+        event.preventDefault();
+        setFindRequest((current) => ({
+          text: "",
+          nonce: (current?.nonce ?? 0) + 1,
+        }));
+        return;
+      }
       if (focusSearch()) event.preventDefault();
       return;
     }

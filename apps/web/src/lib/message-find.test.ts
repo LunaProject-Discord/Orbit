@@ -8,6 +8,17 @@ describe("findOffsets", () => {
     ]);
   });
 
+  it("caseSensitive では大文字と小文字を区別する (全角と半角は区別しない)", () => {
+    expect(
+      findOffsets("Orbit と ＯＲＢＩＴ と orbit と Ｏｒｂｉｔ", "Orbit", {
+        caseSensitive: true,
+      }),
+    ).toEqual([0, 24]);
+    expect(
+      findOffsets("Orbit と ＯＲＢＩＴ", "ORBIT", { caseSensitive: true }),
+    ).toEqual([8]);
+  });
+
   it("重ならないように探す", () => {
     expect(findOffsets("aaaa", "aa")).toEqual([0, 2]);
   });
