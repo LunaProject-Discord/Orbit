@@ -37,7 +37,9 @@ export type ContactRow = {
  * - 送ったメール (差出人が自分のアカウント、または送信済みフォルダにあるもの) の宛先・Cc・Bcc
  * - 受け取ったメールの差出人 (迷惑メール・ごみ箱だけにあるもの、メーリングリスト、
  *   返信を受け付けないアドレスは除く)
- * 自分のアカウントのアドレスは含めない。名前は、いちばん新しいメールで使われていたもの。
+ * - 自分のアカウントのアドレス (自分宛てに送る・自分が差出人のメールを探すこともあるので、
+ *   やり取りが無くても必ず含める。limit の範囲に必ず入れ、並びはやり取りの多さに従う)
+ * 名前は、いちばん新しいメールで使われていたもの。自分のアカウントはアカウントの表示名を優先する。
  */
 export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
   const app = new Hono<AppEnv>();
@@ -56,7 +58,11 @@ export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
       score: number;
     }>(sql`
       with acc as (
-        select id, lower(email) as email from accounts where user_id = ${userId}
+        select id, lower(email) as email,
+          -- 表示名がアドレスそのままなら、名前が無いものとして扱う。
+          case when lower(trim(display_name)) = lower(email) then null
+            else nullif(trim(display_name), '') end as name
+        from accounts where user_id = ${userId}
       ),
       m as (
         select
@@ -95,29 +101,39 @@ export function contactRoutes({ db }: Pick<RouteDeps, "db">) {
             where mm.message_id = m.id
               and (b.special_use is null or b.special_use not in ('junk', 'trash'))
           )
+        union all
+        -- 自分のアカウントは、やり取りが無くても候補に出す (重みは 0)。
+        select acc.email, acc.name, null::timestamptz, null::boolean from acc
       ),
       contacts as (
         select
           address,
-          (array_agg(name order by at desc nulls last) filter (where name is not null))[1] as name,
+          coalesce(
+            (array_agg(name) filter (where sent is null and name is not null))[1],
+            (array_agg(name order by at desc nulls last) filter (where name is not null))[1]
+          ) as name,
           count(*) filter (where sent) as sent_count,
           count(*) filter (where not sent) as received_count,
           max(at) as last_at,
-          sum(
+          coalesce(sum(
             (case when sent then ${SENT_WEIGHT}::float8 else ${RECEIVED_WEIGHT}::float8 end)
             * power(0.5, greatest(extract(epoch from (now() - coalesce(at, now()))), 0) / 86400.0 / ${HALF_LIFE_DAYS}::float8)
-          )::float8 as score
+          ) filter (where sent is not null), 0)::float8 as score,
+          bool_or(sent is null) as own
         from entries
         where address like '%_@_%'
-          and address not in (select email from acc)
         group by address
       )
       select address, name, sent_count, received_count, last_at, score
-      from contacts
-      where (sent_count > 0 or address !~ ${NO_REPLY_PATTERN})
-        and (${q}::text = '' or address like ${pattern} or lower(coalesce(name, '')) like ${pattern})
+      from (
+        select * from contacts
+        where (own or sent_count > 0 or address !~ ${NO_REPLY_PATTERN})
+          and (${q}::text = '' or address like ${pattern} or lower(coalesce(name, '')) like ${pattern})
+        -- 自分のアカウントは、やり取りが少なくても limit の範囲に必ず入れる。
+        order by own desc, score desc, last_at desc nulls last, address
+        limit ${limit}
+      ) picked
       order by score desc, last_at desc nulls last, address
-      limit ${limit}
     `);
 
     const contacts: ContactRow[] = result.rows.map((row) => ({

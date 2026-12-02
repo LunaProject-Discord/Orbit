@@ -66,13 +66,17 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
       .returning({ id: users.id });
     if (!user || !other) throw new Error("利用者を作れませんでした。");
 
-    const addAccount = async (userId: string, email: string) => {
+    const addAccount = async (
+      userId: string,
+      email: string,
+      displayName = email,
+    ) => {
       const [account] = await db
         .insert(accounts)
         .values({
           userId,
           email,
-          displayName: email,
+          displayName,
           provider: "generic",
           authType: "password",
           imapHost: "imap.example.com",
@@ -103,6 +107,8 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
     };
     const mine = await addAccount(user.id, "Me@Example.com");
     const theirs = await addAccount(other.id, "them@example.com");
+    // やり取りの無い自分のアカウント。
+    await addAccount(user.id, "work@example.org", "仕事用");
 
     let uid = 0n;
     const add = async (
@@ -196,13 +202,15 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
     await admin?.end();
   });
 
-  it("送受信の相手を、送った回数と新しさの順に返す", async () => {
+  it("送受信の相手と自分のアカウントを、送った回数と新しさの順に返す", async () => {
     const contacts = await list("?limit=100");
     expect(contacts.map((entry) => entry.address)).toEqual([
       "alice@example.com",
       "carol@example.com",
+      "me@example.com",
       "bob@example.com",
       "dave@example.com",
+      "work@example.org",
     ]);
     const [alice] = contacts;
     expect(alice).toMatchObject({
@@ -210,7 +218,9 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
       sentCount: 4,
       receivedCount: 0,
     });
-    expect(contacts[2]).toMatchObject({ sentCount: 0, receivedCount: 1 });
+    expect(contacts[3]).toMatchObject({ sentCount: 0, receivedCount: 1 });
+    // 自分宛てに送ったメール (Bcc) は、自分への送信として数える。
+    expect(contacts[2]).toMatchObject({ sentCount: 1, receivedCount: 0 });
   });
 
   it("名前かアドレスの一部で絞り込める", async () => {
@@ -224,7 +234,19 @@ describe.skipIf(!adminUrl)("宛先の候補", () => {
     expect(await list("?q=%25")).toEqual([]);
   });
 
-  it("件数を絞れる", async () => {
+  it("自分のアカウントは、やり取りが無くても表示名とアドレスで見つかる", async () => {
+    expect(await list("?q=仕事")).toMatchObject([
+      { address: "work@example.org", name: "仕事用", sentCount: 0, score: 0 },
+    ]);
+    expect((await list("?q=me@")).map((entry) => entry.address)).toEqual([
+      "me@example.com",
+    ]);
+  });
+
+  it("件数を絞っても、自分のアカウントは必ず含める", async () => {
+    expect(
+      (await list("?limit=2")).map((entry) => entry.address).sort(),
+    ).toEqual(["me@example.com", "work@example.org"]);
     expect(await list("?limit=1")).toHaveLength(1);
   });
 });
