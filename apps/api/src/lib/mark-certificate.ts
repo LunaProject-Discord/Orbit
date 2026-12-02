@@ -1,5 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { registrableDomain } from "@orbit/core";
 import { collectStrings, readElement } from "./der.js";
 import { crlDistributionPoints, revocationStatus } from "./mark-crl.js";
 import { MARK_CERTIFICATE_ROOTS } from "./mark-roots.js";
@@ -129,6 +130,22 @@ function decodeLogoUrl(value: string): string | null {
   return data.toString("utf8");
 }
 
+/**
+ * BIMI のレコードを置いたドメインについて、証明書の名前 (subjectAltName) として認めるもの。
+ * - レコードを置いたドメインそのもの。
+ * - その登録ドメイン。証明書は組織のドメイン (jcb.co.jp) で発行し、メールを送るサブドメイン
+ *   (cj.jcb.co.jp) にも同じレコードを置く使い方が多い (ドコモメールや Gmail も認める)。
+ *   github.io のように下の名前を貸し出すサービスでは、借りた人が貸し主の証明書を
+ *   指せてしまうので、貸し主のドメインは認めない (registrableDomain)。
+ * - それぞれに「default._bimi.」を付けた形 (レコードの名前そのものを書く証明書がある)。
+ */
+export function markCertificateNames(domain: string): string[] {
+  const lower = domain.toLowerCase().replace(/\.$/, "");
+  const names = new Set([lower, registrableDomain(lower)]);
+  for (const name of [...names]) names.add(`default._bimi.${name}`);
+  return [...names];
+}
+
 /** 署名の連なりの 1 段 (証明書と、それに署名した発行元)。失効を確かめるのに使う。 */
 export type ChainLink = {
   certificate: X509Certificate;
@@ -138,7 +155,8 @@ export type ChainLink = {
 /**
  * BIMI の証明書を、通信せずに確かめられる範囲で確かめる。確かめられなければ null。
  * - 本人の証明書の用途が BIMI のロゴで、期限内であること。
- * - 証明書の名前 (subjectAltName) に、BIMI のレコードを置いたドメインがあること。
+ * - 証明書の名前 (subjectAltName) に、BIMI のレコードを置いたドメインか、その登録ドメインが
+ *   あること (markCertificateNames)。
  * - 信頼する発行元 (mark-roots.ts) まで、署名をたどれること。
  * 返す links は本人から発行元へ向かう順の連なりで、失効の確認 (verifyMarkCertificate) に使う。
  */
@@ -154,7 +172,8 @@ export function checkMarkCertificate(
   if (!leaf || leaf.ca) return null;
   if (!(leaf.keyUsage ?? []).includes(BIMI_EKU)) return null;
   if (!validAt(leaf, now)) return null;
-  if (!dnsNames(leaf).includes(domain.toLowerCase())) return null;
+  const accepted = markCertificateNames(domain);
+  if (!dnsNames(leaf).some((name) => accepted.includes(name))) return null;
 
   const links: ChainLink[] = [];
   let current = leaf;
