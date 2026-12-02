@@ -2,7 +2,7 @@
 
 import { cn } from "cn";
 import { ArrowLeftIcon, SearchIcon, XIcon } from "lucide-react";
-import { useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
  *
  * - "popup": ツールバーの右端に置く欄。高さ 32px、幅 176px (フォーカスで左へ広がる)。
  *   置き場所の枠 (@container/pane) が 48rem より狭いときは虫めがねだけを出し、押すと広がる。
+ *   ヘッダー (data-titlebar) の左側に、広がった後の幅 (24rem) を置いても余裕があるときは、
+ *   最初から広がった幅で出す (useSearchRoom)。
  * - "screen": スマホの検索画面のアプリバー。左端に「←」、枠なし・高さ 40px の欄。
  */
 export type SearchFieldVariant = "popup" | "screen";
@@ -25,14 +27,103 @@ export function searchRootClass(screen: boolean, className?: string): string {
   );
 }
 
-/** 「←」と欄を並べる枠。popup では、フォーカスで左へ広がる部分。 */
-export function searchWrapperClass(screen: boolean): string {
+/** 広がった後の検索欄の幅 (px。24rem。rem は 16px で数える)。 */
+const SEARCH_WIDE_PX = 384;
+/** 広がった検索欄と、その左の内容との最小の隙間 (px)。 */
+const SEARCH_GAP_PX = 8;
+
+/**
+ * 「←」と欄を並べる枠。popup では、フォーカスで左へ広がる部分。room が true のときは、
+ * 広がらなくても最初から広がった幅で出す (フォーカスしても幅は変わらない)。
+ */
+export function searchWrapperClass(screen: boolean, room = false): string {
   return cn(
     "group/search flex min-w-0 items-center",
     screen
       ? "h-full gap-1"
-      : "absolute inset-y-0 right-0 z-10 w-full rounded-md bg-background transition-[width] duration-200 focus-within:w-[min(24rem,calc(100cqw-2rem))]",
+      : cn(
+          "absolute inset-y-0 right-0 z-10 w-full rounded-md bg-background transition-[width] duration-200",
+          room ? "w-96" : "focus-within:w-[min(24rem,calc(100cqw-2rem))]",
+        ),
   );
+}
+
+/**
+ * ヘッダーの左側に、広がった後の検索欄 (24rem) を重ねずに置ける余裕があるか。
+ * 検索欄の幅 (root) は変えず、広がる部分 (左へ重なる分) が空いているかを測るので、
+ * 広げたかどうかで結果は変わらない (行ったり来たりしない)。
+ *
+ * 左側の内容の右端は、ヘッダー (data-titlebar) の中の要素の右端の最大値。
+ * 幅いっぱいに伸びる要素 (data-search-fill) は、枠ではなく中身の右端で測る。
+ */
+export function useSearchRoom(
+  rootRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+): boolean {
+  const [room, setRoom] = useState(false);
+  // 描く前に測る (最初の表示で広がる動きを見せない)。
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const bar = root?.closest<HTMLElement>("[data-titlebar]");
+    if (!enabled || !root || !bar) {
+      setRoom(false);
+      return;
+    }
+    const measure = () => setRoom(hasRoomForWideSearch(root, bar));
+    measure();
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(schedule);
+    resize?.observe(bar);
+    resize?.observe(root);
+    // 題名の変化やボタンの増減など、ヘッダーの大きさが変わらない変化も拾う。
+    const mutation = new MutationObserver(schedule);
+    mutation.observe(bar, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden"],
+    });
+    // フォントの読み込み後は文字の幅が変わる。
+    void document.fonts?.ready.then(schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize?.disconnect();
+      mutation.disconnect();
+    };
+  }, [rootRef, enabled]);
+  return room;
+}
+
+function hasRoomForWideSearch(root: HTMLElement, bar: HTMLElement): boolean {
+  const rootRect = root.getBoundingClientRect();
+  if (rootRect.width === 0) return false;
+  const need = SEARCH_WIDE_PX - rootRect.width;
+  if (need <= 0) return true;
+  let right = bar.getBoundingClientRect().left;
+  const range = document.createRange();
+  for (const element of bar.querySelectorAll<HTMLElement>("*")) {
+    if (root.contains(element) || element.contains(root)) continue;
+    let rect: DOMRect;
+    if (element.hasAttribute("data-search-fill")) {
+      range.selectNodeContents(element);
+      rect = range.getBoundingClientRect();
+    } else {
+      rect = element.getBoundingClientRect();
+    }
+    if (rect.width === 0 && rect.height === 0) continue;
+    // 検索欄より右にある物は、広がる部分 (左側) には関係しない。
+    if (rect.left >= rootRect.left) continue;
+    right = Math.max(right, rect.right);
+  }
+  return rootRect.left - SEARCH_GAP_PX - right >= need;
 }
 
 /** 欄の枠 (虫めがね・入力・クリアのボタンを並べる)。 */
@@ -47,7 +138,7 @@ export function searchFrameClass(screen: boolean): string {
 
 /** 虫めがねだけの狭い表示で、広げている間だけ出す部品に付ける指定。 */
 export const SEARCH_EXPANDED_ONLY =
-  "hidden group-focus-within/search:inline-flex @3xl/pane:inline-flex";
+  "hidden group-focus-within/search:inline-flex group-data-[room]/search:inline-flex @3xl/pane:inline-flex";
 
 /** スマホの検索画面の左端の「←」。 */
 export function SearchBackButton({ onClick }: { onClick?: () => void }) {
@@ -114,10 +205,13 @@ export function SearchField({
 }) {
   const screen = variant === "screen";
   const inputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const room = useSearchRoom(rootRef, !screen);
   return (
-    <search className={searchRootClass(screen, className)}>
+    <search ref={rootRef} className={searchRootClass(screen, className)}>
       <form
-        className={searchWrapperClass(screen)}
+        data-room={room ? "" : undefined}
+        className={searchWrapperClass(screen, room)}
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit(value);

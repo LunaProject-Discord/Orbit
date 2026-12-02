@@ -1417,6 +1417,8 @@ function MessageToolbar({
       <div
         role="toolbar"
         aria-label="メールの操作"
+        // 検索欄が広がる余裕を測るとき、枠ではなく中身の右端で見る (components/search-field.tsx)。
+        data-search-fill=""
         // タッチ操作ではボタンの押せる範囲 (after) がボタンの外へ 2px 広がる。その分の余白を
         // 持たせないと、はみ出しとして扱われてスクロールバーが出る。
         className="-m-0.5 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto p-0.5 pointer-coarse:[scrollbar-width:none]"
