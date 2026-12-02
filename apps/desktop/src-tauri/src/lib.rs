@@ -190,6 +190,22 @@ fn open_external(app: &AppHandle, url: &Url) {
     }
 }
 
+/// 画面から頼まれた外部の URL を、OS の既定のブラウザーやメールソフトで開く。
+/// WebView の画面を移動させて on_navigation で止める道筋だと、http:// の URL は WebView2 が
+/// 先に https:// へ切り替えようとし、相手が対応していないとウィンドウの上に
+/// 「このサイトでは、安全な接続がサポートされていません」の警告を出してしまう。
+/// ここでは WebView を通さずに直接渡すので、http:// でも警告は出ない。
+/// 画面側は、呼べなかったとき (null、古いアプリ) と見分けるために true を受け取る。
+#[tauri::command]
+fn open_external_url(app: AppHandle, url: String) -> Result<bool, String> {
+    let url = Url::parse(&url).map_err(|_| "開けない URL です。".to_string())?;
+    if !matches!(url.scheme(), "http" | "https" | "mailto") || is_app_url(&url) {
+        return Err("開けない URL です。".into());
+    }
+    open_external(&app, &url);
+    Ok(true)
+}
+
 fn platform_name() -> &'static str {
     if cfg!(target_os = "macos") {
         "macos"
@@ -395,6 +411,7 @@ pub fn run() {
             launch::open_app_window,
             set_unread_count,
             open_window,
+            open_external_url,
             browser::force_reload,
             browser::save_file,
             fonts::list_fonts,

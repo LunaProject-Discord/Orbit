@@ -14,7 +14,7 @@
  * 既定のブラウザーやメールソフトへ渡す (Google / Microsoft のログイン画面を開くのと同じ道筋)。
  */
 
-import { isDesktopApp } from "@/lib/desktop/app";
+import { invokeDesktop, isDesktopApp } from "@/lib/desktop/app";
 import { isNativeApp } from "@/lib/native/app";
 
 /** リンクのクリックをアプリの側で受け取って、外のブラウザーへ渡す必要があるか。 */
@@ -77,7 +77,25 @@ export function interceptExternalLinks(
   return () => doc.removeEventListener("click", onClick);
 }
 
-/** いちばん外側の画面から外部の URL へ移動する。アプリ側が止めて、既定のブラウザーで開く。 */
-export function openExternally(url: string): void {
-  window.location.assign(url);
+/**
+ * 外部の URL を既定のブラウザーで開く。
+ *
+ * デスクトップ版では、アプリ側のコマンド (open_external_url) に直接渡す。画面を移動させて
+ * on_navigation で止める道筋だと、http:// の URL は WebView2 が先に https:// へ切り替えようとし、
+ * 相手が対応していないと「このサイトでは、安全な接続がサポートされていません」の警告を出すため。
+ * コマンドが無い古いアプリと、スマホアプリでは、いちばん外側の画面から外部の URL へ移動する
+ * (アプリ側が止めて、既定のブラウザーで開く)。
+ */
+export function openExternally(
+  url: string,
+  invoke: typeof invokeDesktop = invokeDesktop,
+  navigate: (url: string) => void = (to) => window.location.assign(to),
+): void {
+  if (!isDesktopApp()) {
+    navigate(url);
+    return;
+  }
+  void invoke<boolean>("open_external_url", { url }).then((opened) => {
+    if (opened !== true) navigate(url);
+  });
 }
