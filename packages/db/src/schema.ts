@@ -1292,6 +1292,11 @@ export type StoredCalendarNotificationSettings = {
   invites?: boolean;
   changes?: boolean;
   replies?: boolean;
+  /** 終日の予定の既定の通知 (複数)。 */
+  allDayMinutes?: number[];
+  /** 時刻のある予定の既定の通知 (複数)。 */
+  timedMinutes?: number[];
+  /** 古い形の終日の既定 (allDayMinutes の前の版。古い画面のために、いちばん早い 1 つを添える)。 */
   allDay?: { minutes: number } | null;
   detail?: "full" | "private";
 };
@@ -1556,7 +1561,16 @@ export const calendars = pgTable(
     /** 変更通知 (Google の watch、Graph の subscription) の ID と期限。 */
     pushChannelId: text(),
     pushExpiresAt: timestamp({ withTimezone: true }),
+    /**
+     * 時刻のある予定の既定のリマインダー。Google は相手側の値。Orbit 内・購読は利用者が選んだ値で、
+     * null は利用者ごとの既定 (user_settings.calendar_notifications.timedMinutes) に従う。
+     */
     defaultReminders: jsonb().$type<CalendarReminder[]>(),
+    /**
+     * 終日の予定の既定のリマインダー (minutes は開始日の 0:00 の何分前か。負は当日)。
+     * null は利用者ごとの既定 (calendar_notifications.allDayMinutes) に従う。Orbit だけが持つ。
+     */
+    defaultAllDayReminders: jsonb().$type<CalendarReminder[]>(),
     /**
      * プロバイダが自由に使う欄 (Google の watch の resourceId、CalDAV が sync-collection に
      * 対応しているか、など)。
@@ -1577,7 +1591,7 @@ export const calendars = pgTable(
      */
     notify: boolean(),
     /**
-     * 通知に関わる値 (notify、visible、defaultReminders、timeZone) をつないだもの
+     * 通知に関わる値 (notify、defaultReminders、defaultAllDayReminders、timeZone) をつないだもの
      * (@orbit/core の calendarRemindersFingerprint)。ReminderIndexer が、変わったときだけ作り直す。
      */
     remindersHash: text(),

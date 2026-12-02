@@ -1,7 +1,10 @@
 "use client";
 
 import type { InviteRole } from "@orbit/core/event-invite";
-import { clampReminderMinutes } from "@orbit/core/reminders";
+import {
+  clampReminderMinutes,
+  TIMED_DEFAULT_CHOICES,
+} from "@orbit/core/reminders";
 import { cn } from "cn";
 import {
   BellIcon,
@@ -50,8 +53,9 @@ import {
   ALL_DAY_REMINDER_NEW,
   allDayDaysLabel,
   allDayReminderParts,
-  allDayReminderText,
   allDayReminderValue,
+  calendarDefaultMinutes,
+  defaultMinutesText,
   parseTimeInput,
   refreshCalendarNotificationSettings,
   timeInputValue,
@@ -59,7 +63,7 @@ import {
 } from "@/lib/calendar/notification-settings";
 import { describeRule } from "@/lib/calendar/recurrence-label";
 
-export const REMINDER_MINUTES = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080];
+export const REMINDER_MINUTES: readonly number[] = TIMED_DEFAULT_CHOICES;
 
 function timeZoneLabel(timeZone: string): string {
   const offset = new Intl.DateTimeFormat("ja-JP", {
@@ -245,12 +249,22 @@ export function EventEditor({
   }));
   // 予定の通知に対応したサーバーだけが、終日の予定の「当日 ○時」(負の分) を受け付ける。
   const notificationsReady = notificationSettings.status === "ready";
-  const allDayDefault = notificationsReady
-    ? notificationSettings.value.calendarNotifications.allDay
+  // 既定の通知: カレンダーの既定 (終日・時刻ありそれぞれ) か、無ければ利用者ごとの既定。
+  const defaultMinutes = notificationsReady
+    ? calendarDefaultMinutes(
+        selectedCalendar,
+        form.allDay,
+        notificationSettings,
+      )
     : null;
-  // 終日に切り替えたときの通知の値: 終日の予定の既定 (オフなら当日 9:00)。古いサーバーは前日 9:00。
+  // 終日に切り替えたときの通知の値: 終日の既定のうち当日にいちばん近いもの (無ければ当日 9:00)。
+  // 古いサーバーは前日 9:00。
   const switchedAllDayMinutes = notificationsReady
-    ? (allDayDefault?.minutes ?? ALL_DAY_REMINDER_NEW)
+    ? (calendarDefaultMinutes(
+        selectedCalendar,
+        true,
+        notificationSettings,
+      )[0] ?? ALL_DAY_REMINDER_NEW)
     : 900;
   // Google・Microsoft には当日の時刻 (負の分) を書けないので、Orbit の中だけで鳴らす (A2)。
   const providerName =
@@ -548,16 +562,12 @@ export function EventEditor({
                   set("useDefaultReminders", checked === true)
                 }
               />
-              {form.allDay && notificationsReady
-                ? "終日の予定の既定の通知を使う"
+              {defaultMinutes
+                ? "既定の通知を使う"
                 : "カレンダーの既定の通知を使う"}
-              {form.allDay && notificationsReady && (
+              {defaultMinutes && (
                 <span className="text-muted-foreground">
-                  (
-                  {allDayDefault
-                    ? allDayReminderText(allDayDefault.minutes)
-                    : "通知しない"}
-                  )
+                  ({defaultMinutesText(defaultMinutes, form.allDay)})
                 </span>
               )}
             </label>

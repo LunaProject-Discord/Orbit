@@ -27,7 +27,10 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { Temporal } from "temporal-polyfill";
 import { AppSwitcher } from "@/components/brand/app-switcher";
-import { DefaultRemindersDialog } from "@/components/calendar/default-reminders-dialog";
+import {
+  type DefaultRemindersChanges,
+  DefaultRemindersDialog,
+} from "@/components/calendar/default-reminders-dialog";
 import { MiniMonth } from "@/components/calendar/mini-month";
 import { Hint } from "@/components/hint";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
@@ -57,7 +60,6 @@ import {
   type Calendar,
   calendarDefaultRemindersEditable,
   calendarNotifySupported,
-  type Reminder,
 } from "@/lib/calendar/api";
 import type { CalendarGroup } from "@/lib/calendar/groups";
 import { imipConfigurable } from "@/lib/calendar/imip";
@@ -796,12 +798,12 @@ function useCalendarNotifyState(
       setDefaults(calendar);
     },
     closeDefaults: () => setDefaults(null),
-    saveDefaults: (reminders: Reminder[]) => {
+    saveDefaults: (changes: DefaultRemindersChanges) => {
       const target = defaults;
       if (!target) return;
       setDefaultsBusy(true);
       setDefaultsError(null);
-      saveCalendarNotify(target, { defaultReminders: reminders })
+      saveCalendarNotify(target, changes)
         .then((calendar) => {
           remember(calendar);
           setDefaults(null);

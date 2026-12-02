@@ -9,6 +9,7 @@ import {
   readCalendarNotificationSettings,
   readHolidaySettings,
   readNotificationActions,
+  storedCalendarNotificationSettings,
 } from "@orbit/core";
 import {
   calendars,
@@ -84,8 +85,9 @@ export function settingsRoutes({
       senderIconGravatar: row?.senderIconGravatar ?? false,
       composeFormat: row?.composeFormat ?? "html",
       // 予定の通知 (段取り 9)。保存していなければ標準の値。timeZone は未設定なら null。
-      calendarNotifications: readCalendarNotificationSettings(
-        row?.calendarNotifications,
+      // 古い画面のために、古い形の allDay も添える。
+      calendarNotifications: storedCalendarNotificationSettings(
+        readCalendarNotificationSettings(row?.calendarNotifications),
       ),
       timeZone: row?.timeZone ?? null,
       // 祝日のカレンダーの国や地域と祝日名の言語。保存していなければ日本、日本語。
@@ -137,7 +139,7 @@ export function settingsRoutes({
 
   /**
    * 予定の通知の設定と利用者のタイムゾーンを保存する (段取り 9、設計 6.2・6.3)。
-   * 省いた項目は今の値を残す。鳴らす時刻に関わる値 (終日の通知、タイムゾーン) が変わったときだけ、
+   * 省いた項目は今の値を残す。鳴らす時刻に関わる値 (既定の通知、タイムゾーン) が変わったときだけ、
    * worker に作り直しを頼み (変わらない PUT の連打で作り直しを積ませない。レビュー M8)、
    * 利用者のカレンダーの変更を記録して changes の位置を進める (端末が新しい設定で予約し直すまで、
    * 作り直した job を「予約済み」と見なさないため。レビュー M2)。
@@ -164,22 +166,34 @@ export function settingsRoutes({
         const previous = readCalendarNotificationSettings(
           current?.calendarNotifications,
         );
+        const { allDay: legacyAllDay, ...patch } =
+          body.calendarNotifications ?? {};
         const calendarNotifications = readCalendarNotificationSettings({
           ...previous,
-          ...body.calendarNotifications,
+          ...patch,
+          // 古い画面が送る終日の既定 (1 つ) は、今の形が無いときだけ使う。
+          ...(legacyAllDay !== undefined && patch.allDayMinutes === undefined
+            ? { allDayMinutes: legacyAllDay ? [legacyAllDay.minutes] : [] }
+            : {}),
         });
+        const stored = storedCalendarNotificationSettings(
+          calendarNotifications,
+        );
         const timeZone =
           body.timeZone === undefined
             ? (current?.timeZone ?? null)
             : body.timeZone;
         await tx
           .update(userSettings)
-          .set({ calendarNotifications, timeZone })
+          .set({ calendarNotifications: stored, timeZone })
           .where(eq(userSettings.userId, userId));
         const timingChanged =
           timeZone !== (current?.timeZone ?? null) ||
-          JSON.stringify(calendarNotifications.allDay) !==
-            JSON.stringify(previous.allDay);
+          JSON.stringify([
+            calendarNotifications.allDayMinutes,
+            calendarNotifications.timedMinutes,
+          ]) !==
+            JSON.stringify([previous.allDayMinutes, previous.timedMinutes]);
         if (timingChanged) {
           const owned = await tx
             .select({ id: calendars.id })
@@ -198,7 +212,7 @@ export function settingsRoutes({
             sql`select pg_notify(${CHANNEL_CALENDAR_NOTIFICATION_SETTINGS}, ${JSON.stringify(notification)})`,
           );
         }
-        return { calendarNotifications, timeZone };
+        return { calendarNotifications: stored, timeZone };
       });
       await announce(db, userId);
       return c.json(saved satisfies CalendarNotificationSettingsBody);

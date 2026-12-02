@@ -258,13 +258,13 @@ describe("編集画面の終日の予定の通知", () => {
     resetCalendarNotificationSettingsForTest();
   });
 
-  const ready = (allDay: { minutes: number } | null = { minutes: -540 }) =>
+  const ready = (allDayMinutes: number[] = [-540]) =>
     resetCalendarNotificationSettingsForTest({
       status: "ready",
       value: {
         calendarNotifications: {
           ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-          allDay,
+          allDayMinutes,
         },
         timeZone: "Asia/Tokyo",
       },
@@ -311,7 +311,7 @@ describe("編集画面の終日の予定の通知", () => {
   ];
 
   it("時刻あり → 終日に切り替えると、10 分前は終日の既定に置き換わる (L10)", () => {
-    ready({ minutes: 900 });
+    ready([900, 2340]);
     renderAllDay({
       allDay: false,
       useDefaultReminders: false,
@@ -332,11 +332,23 @@ describe("編集画面の終日の予定の通知", () => {
     expect(times().map((element) => element.value)).toEqual(["09:00"]);
   });
 
-  it("既定の通知は、利用者ごとの終日の既定を指す", () => {
-    ready({ minutes: 900 });
+  it("既定の通知は、利用者ごとの終日の既定 (複数) を指す", () => {
+    ready([900, -540]);
     renderAllDay({ useDefaultReminders: true, reminders: [] });
-    expect(text()).toContain("終日の予定の既定の通知を使う");
-    expect(text()).toContain("(1 日前 9:00)");
+    expect(text()).toContain("既定の通知を使う");
+    expect(text()).toContain("(当日 9:00、1 日前 9:00)");
+  });
+
+  it("カレンダーに終日の既定があれば、そちらを指す", () => {
+    ready([900]);
+    renderAllDay(
+      { useDefaultReminders: true, reminders: [] },
+      vi.fn(),
+      calendar({
+        defaultAllDayReminders: [{ method: "display", minutes: 420 }],
+      }),
+    );
+    expect(text()).toContain("(1 日前 17:00)");
   });
 
   it("予定ごとの通知は、何日前と時刻で選び、分に直して保存する", () => {

@@ -14,6 +14,7 @@ import {
   readCalendarNotificationSettings,
   reminderText,
   rsvpFailedText,
+  storedCalendarNotificationSettings,
   toCalendarFcmData,
   toReminderMessage,
   updateText,
@@ -415,12 +416,45 @@ describe("その他", () => {
       invites: false,
       changes: true,
       replies: false,
-      allDay: null,
+      allDayMinutes: [],
+      timedMinutes: [],
       detail: "private",
     });
+    // 古い形 (終日の既定が 1 つ) も読む。
     expect(
-      readCalendarNotificationSettings({ allDay: { minutes: 900 } }).allDay,
+      readCalendarNotificationSettings({ allDay: { minutes: 900 } })
+        .allDayMinutes,
+    ).toEqual([900]);
+    // 今の形があれば古い形より先に使う。重なりを除き、範囲に丸め、小さい順に並べる。
+    expect(
+      readCalendarNotificationSettings({
+        allDay: { minutes: 900 },
+        allDayMinutes: [900, -540, 900, -5000, 1.5, "x"],
+        timedMinutes: [60, -10, 10],
+      }),
+    ).toMatchObject({
+      allDayMinutes: [-1439, -540, 900],
+      timedMinutes: [0, 10, 60],
+    });
+    expect(
+      readCalendarNotificationSettings({ timedMinutes: [1, 2, 3, 4, 5, 6] })
+        .timedMinutes,
+    ).toHaveLength(5);
+  });
+
+  it("保存する形には、古い画面のための allDay (いちばん早い通知) を添える", () => {
+    expect(
+      storedCalendarNotificationSettings({
+        ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+        allDayMinutes: [-540, 900],
+      }).allDay,
     ).toEqual({ minutes: 900 });
+    expect(
+      storedCalendarNotificationSettings({
+        ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+        allDayMinutes: [],
+      }).allDay,
+    ).toBeNull();
   });
 
   it("預かり時間はリマインダーは終了まで (60 秒〜24 時間)、ほかは 24 時間", () => {

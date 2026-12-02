@@ -15,7 +15,8 @@ import { calendar, event } from "@/lib/calendar/offline/test-support";
 const NOW = Date.parse("2026-03-02T00:00:00.000Z"); // 東京 9:00
 const SETTINGS: ReminderAgentSettings = {
   timeZone: "Asia/Tokyo",
-  allDay: { minutes: -540 },
+  allDayMinutes: [-540],
+  timedMinutes: [],
   detail: "full",
 };
 
