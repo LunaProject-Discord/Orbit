@@ -17,6 +17,7 @@ import {
   ImageIcon,
   ImageOffIcon,
   InfoIcon,
+  Link2OffIcon,
   MailCheckIcon,
   MailIcon,
   MailOpenIcon,
@@ -68,7 +69,7 @@ import {
   VerifiedSenderMark,
 } from "@/components/mail/sender-check";
 import { swipeLooks } from "@/components/mail/swipe-row";
-import { showNotice } from "@/components/mail/toasts";
+import { showDisabledLink, showNotice } from "@/components/mail/toasts";
 import {
   ToolbarButton,
   ToolbarSeparator,
@@ -111,6 +112,11 @@ import { type ComposeMode, senderAccount } from "@/lib/compose";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { attachTextMenu } from "@/lib/desktop/text-menu";
+import {
+  DISABLED_LINK_STYLE,
+  disabledLinkOf,
+  disableLinks,
+} from "@/lib/disabled-links";
 import {
   externalLinkOf,
   handlesExternalLinks,
@@ -1652,6 +1658,8 @@ function BodyFrame({
   const measured = useRef<Document | null>(null);
   /** リンクのクリックを受け取るようにした文書 (読み込み直すと別の文書になる)。 */
   const linked = useRef<Document | null>(null);
+  /** 無効にしたリンクのクリックを受け取るようにした文書。 */
+  const disabledLinked = useRef<Document | null>(null);
   const refit = useRef<(() => void) | null>(null);
   const urls = useRef(embeddedUrls);
   urls.current = embeddedUrls;
@@ -1819,6 +1827,16 @@ function BodyFrame({
     const element = frame.current;
     const doc = element?.contentDocument;
     if (!element || !doc) return;
+    // 無効にしたリンク (迷惑メール) を押したら、開かずに URL を知らせる。
+    if (disabledLinked.current !== doc) {
+      disabledLinked.current = doc;
+      doc.addEventListener("click", (event) => {
+        const url = disabledLinkOf(event.target);
+        if (!url) return;
+        event.preventDefault();
+        showDisabledLink(url);
+      });
+    }
     // アプリの中では、本文のリンクを既定のブラウザーで開く (枠の中からは新しいウィンドウを開けない)。
     if (handlesExternalLinks() && linked.current !== doc) {
       linked.current = doc;
@@ -1881,6 +1899,8 @@ function MessageContent({
     id: string;
     level: ImageLevel;
   } | null>(null);
+  /** 迷惑メールで、利用者がリンクを有効にしたメールの ID。別のメールを開くと元に戻る。 */
+  const [linksEnabledFor, setLinksEnabledFor] = useState<string | null>(null);
   /** 「今後も画像を表示しますか?」を聞いているメールの ID。 */
   const [askingFor, setAskingFor] = useState<string | null>(null);
   const preferences = usePreferences();
@@ -1946,20 +1966,37 @@ function MessageContent({
   // 組み立てた時点で届いている分だけを入れ、後から届いた分は BodyFrame が差し込む。
   const embeddedUrlsRef = useRef(embeddedUrls);
   embeddedUrlsRef.current = embeddedUrls;
-  const srcDoc = useMemo(
-    () =>
-      shownHtml
-        ? buildSrcDoc(
-            replaceCidReferences(shownHtml, embeddedUrlsRef.current),
-            showImages,
-            frameStyle,
-            frameCss,
-            fontSrc,
-            webFonts,
-          )
-        : null,
-    [shownHtml, showImages, frameStyle, frameCss, fontSrc, webFonts],
-  );
+  // 迷惑メールのリンクは、本文を組み立てる最後に無効にする (本文に手を加えた後のリンクも含めるため)。
+  const linksDisabled = junk && linksEnabledFor !== message.id;
+  const { srcDoc, disabledLinks } = useMemo(() => {
+    if (!shownHtml) return { srcDoc: null, disabledLinks: 0 };
+    let html = replaceCidReferences(shownHtml, embeddedUrlsRef.current);
+    let disabled = 0;
+    if (linksDisabled) {
+      const result = disableLinks(html);
+      html = result.html;
+      disabled = result.disabled;
+    }
+    return {
+      srcDoc: buildSrcDoc(
+        html,
+        showImages,
+        frameStyle,
+        linksDisabled ? frameCss + DISABLED_LINK_STYLE : frameCss,
+        fontSrc,
+        webFonts,
+      ),
+      disabledLinks: disabled,
+    };
+  }, [
+    shownHtml,
+    showImages,
+    frameStyle,
+    frameCss,
+    fontSrc,
+    webFonts,
+    linksDisabled,
+  ]);
   const remoteImages =
     message.bodyHtml !== null && hasRemoteImages(message.bodyHtml);
   const removedImages = tracking?.removed ?? 0;
@@ -2304,6 +2341,20 @@ function MessageContent({
               </Button>
             </ImageBanner>
           ) : null}
+          {linksDisabled && disabledLinks > 0 && (
+            <ImageBanner
+              icon={Link2OffIcon}
+              text="迷惑メールのフォルダにあるため、リンクを無効にしています。リンクを押すと URL を確認できます。"
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLinksEnabledFor(message.id)}
+              >
+                リンクを有効にする
+              </Button>
+            </ImageBanner>
+          )}
           {/* スクリプトの実行もこのアプリのデータへのアクセスも禁止する。
               許可するのは、本文内のリンクを新しいタブで開くことだけ。 */}
           <BodyFrame

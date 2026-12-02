@@ -68,10 +68,12 @@ function setMessage({
   mailboxIds = ["inbox"],
   from = "news@shop.example",
   warnings = [],
+  body = BODY,
 }: {
   mailboxIds?: string[];
   from?: string;
   warnings?: string[];
+  body?: string;
 } = {}) {
   const thread: ThreadMessage = {
     id: "m1",
@@ -103,7 +105,7 @@ function setMessage({
     sentAt: null,
     size: 100,
     bodyText: null,
-    bodyHtml: BODY,
+    bodyHtml: body,
     bodyFetchedAt: "2026-12-01T00:00:00.000Z",
     attachments: [],
     imageCheck: null,
@@ -293,5 +295,29 @@ describe("本文の外部の画像", () => {
     render();
     expect(srcDoc()).toContain("img-src data: https:");
     expect(srcDoc()).not.toContain("https://example.com/pixel.gif");
+  });
+
+  const LINK_BODY =
+    '<p>本文</p><a href="https://evil.example/login">ログイン</a>';
+
+  it("迷惑メールのフォルダのメールはリンクを無効にし、「リンクを有効にする」で戻す", () => {
+    setMessage({ mailboxIds: ["spam"], body: LINK_BODY });
+    render();
+    expect(srcDoc()).not.toContain('href="https://evil.example/login"');
+    expect(srcDoc()).toContain('data-orbit-link="https://evil.example/login"');
+    expect(srcDoc()).toContain('title="https://evil.example/login"');
+    expect(container.textContent).toContain(
+      "迷惑メールのフォルダにあるため、リンクを無効にしています。",
+    );
+    click("リンクを有効にする");
+    expect(srcDoc()).toContain('href="https://evil.example/login"');
+    expect(container.textContent).not.toContain("リンクを無効にしています");
+  });
+
+  it("迷惑メールでなければリンクはそのままで、帯も出さない", () => {
+    setMessage({ body: LINK_BODY });
+    render();
+    expect(srcDoc()).toContain('href="https://evil.example/login"');
+    expect(container.textContent).not.toContain("リンクを無効にしています");
   });
 });
