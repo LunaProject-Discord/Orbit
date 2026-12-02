@@ -33,7 +33,7 @@ export function searchRootClass(
   return cn(
     "min-w-0",
     // 狭い枠では虫めがねだけを出し、押したら左へ広げてツールバーに重ねる (Discord と同じ動き)。
-    // 余裕があるときは、余白に合わせた幅 (最大 24rem。style の width) で最初から広げて置く。
+    // 余裕があるときは、広がった幅 (24rem。style の width) で最初から置く。
     !screen &&
       (room
         ? "relative h-8 shrink-0"
@@ -47,12 +47,8 @@ export function searchRootClass(
 
 /** 広がった後の検索欄の幅 (px。24rem。rem は 16px で数える)。 */
 const SEARCH_WIDE_PX = 384;
-/** 余白に合わせて縮めるときの、最小の幅 (px。通常の幅 w-44 と同じ)。これより狭くなるなら通常の表示にする。 */
-const SEARCH_MIN_PX = 176;
 /** 検索欄を広げたあとに残す空き (px)。 */
 const SEARCH_SLACK_PX = 8;
-/** 幅を何 px 刻みで決めるか (ウィンドウの大きさを変える間、描き直しを減らす)。 */
-const SEARCH_STEP_PX = 4;
 
 /**
  * 「←」と欄を並べる枠。popup では、フォーカスで左へ広がる部分。room が true のときは、
@@ -71,8 +67,8 @@ export function searchWrapperClass(screen: boolean, room = false): string {
 }
 
 /**
- * ヘッダー (data-titlebar) の余白に合わせた、検索欄の幅 (px)。ほかの内容を詰めずに置ける
- * 幅を、最大 24rem、最小 176px で返す。176px も置けないときは null (通常の表示)。
+ * ヘッダー (data-titlebar) に、ほかの内容を詰めずに広がった幅 (24rem) の検索欄を置けるとき、
+ * その幅 (px) を返す。置けないときは null (通常の表示。半端な長さにはしない)。
  * ヘッダーの幅から、検索欄を除く内容の長さ (文字は切り詰める前の長さ) を引いた残りで決める
  * ので、検索欄の今の幅で結果は変わらない (行ったり来たりしない)。
  *
@@ -250,12 +246,10 @@ function searchWidthFor(root: HTMLElement, bar: HTMLElement): number | null {
       (Number.parseFloat(mainStyle.borderLeftWidth) || 0) +
       (Number.parseFloat(mainStyle.marginLeft) || 0);
   }
-  const free = width - used - SEARCH_SLACK_PX;
-  if (free < SEARCH_MIN_PX) return null;
-  return Math.min(
-    SEARCH_WIDE_PX,
-    Math.floor(free / SEARCH_STEP_PX) * SEARCH_STEP_PX,
-  );
+  // 半端な長さにならないよう、広がった幅 (24rem) が置けるときだけ広げる。置けなければ通常の表示。
+  return width - used - SEARCH_SLACK_PX >= SEARCH_WIDE_PX
+    ? SEARCH_WIDE_PX
+    : null;
 }
 
 /** 欄の枠 (虫めがね・入力・クリアのボタンを並べる)。 */
