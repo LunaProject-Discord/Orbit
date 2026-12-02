@@ -34,6 +34,7 @@ import {
   searchFrameClass,
   searchRootClass,
   searchWrapperClass,
+  useSearchRoom,
 } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -188,6 +189,8 @@ export function SearchBox<T extends { text: string }>({
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const room = useSearchRoom(rootRef, variant === "popup");
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   // 条件の並びが左右に隠れているか (端を薄くするため)。
@@ -1034,8 +1037,12 @@ export function SearchBox<T extends { text: string }>({
       : null;
 
   return (
-    <search className={searchRootClass(screen, className)}>
-      <div ref={wrapperRef} className={searchWrapperClass(screen)}>
+    <search ref={rootRef} className={searchRootClass(screen, className)}>
+      <div
+        ref={wrapperRef}
+        data-room={room ? "" : undefined}
+        className={searchWrapperClass(screen, room)}
+      >
         {screen && <SearchBackButton onClick={onClose} />}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: 欄の余白 (チップの横など) を押しても入力できるようにするだけ */}
         <div
@@ -1082,7 +1089,7 @@ export function SearchBox<T extends { text: string }>({
                   "contents",
                   // 虫めがねだけの狭い表示では、広げている間だけ出す。
                   !screen &&
-                    "hidden group-focus-within/search:contents @3xl/pane:contents",
+                    "hidden group-focus-within/search:contents group-data-[room]/search:contents @3xl/pane:contents",
                 )}
               >
                 {chips.map((chip, index) => {
@@ -1180,7 +1187,7 @@ export function SearchBox<T extends { text: string }>({
                   "shrink-0 cursor-text whitespace-pre",
                   screen ? "text-base" : "text-sm",
                   !screen &&
-                    "hidden group-focus-within/search:inline @3xl/pane:inline",
+                    "hidden group-focus-within/search:inline group-data-[room]/search:inline @3xl/pane:inline",
                 )}
               >
                 {rest}
@@ -1193,7 +1200,7 @@ export function SearchBox<T extends { text: string }>({
                 className={cn(
                   "flex shrink-0 items-center gap-1",
                   !screen &&
-                    "hidden group-focus-within/search:flex @3xl/pane:flex",
+                    "hidden group-focus-within/search:flex group-data-[room]/search:flex @3xl/pane:flex",
                 )}
               >
                 <GroupItems
@@ -1212,7 +1219,7 @@ export function SearchBox<T extends { text: string }>({
                   ? cn(
                       chipClass(slot.negated, screen, true),
                       !screen &&
-                        "hidden group-focus-within/search:flex @3xl/pane:flex",
+                        "hidden group-focus-within/search:flex group-data-[room]/search:flex @3xl/pane:flex",
                     )
                   : "contents"
               }

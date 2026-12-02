@@ -4414,7 +4414,10 @@ const MailView = memo(function MailView({
                       <h1 className="min-w-0 shrink truncate font-semibold text-lg">
                         {heading}
                       </h1>
-                      <p className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+                      <p
+                        data-search-fill=""
+                        className="min-w-0 flex-1 truncate text-muted-foreground text-xs"
+                      >
                         {headingNote}
                       </p>
                       <SyncIndicator
