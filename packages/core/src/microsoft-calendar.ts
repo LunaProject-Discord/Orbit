@@ -918,6 +918,18 @@ function graphTime(
  * - master: 繰り返しの原本 (recurrence を送る)。例外では recurrence を送らない。
  * 表せない繰り返しは UnsupportedRecurrenceError を投げる。
  */
+/**
+ * Outlook (Graph) に書くリマインダーの分。Outlook は予定ごとに 1 つしか持てないので、
+ * 負の分 (Orbit の中だけ) を除いたうちのいちばん早いもの (分がいちばん大きいもの)。無ければ null。
+ */
+export function microsoftWrittenReminder(
+  reminders: readonly { minutes: number }[],
+): number | null {
+  const writable = nonNegativeReminders(reminders);
+  if (writable.length === 0) return null;
+  return Math.max(...writable.map((reminder) => reminder.minutes));
+}
+
 export function graphEventBody(
   input: MicrosoftEventWriteInput,
   fields: readonly string[],
@@ -1006,14 +1018,14 @@ export function graphEventBody(
       // reminderMinutesBeforeStart は「開始の何分前か」で、負の値は書けない (推測。公式資料は
       // 未確認)。終日の予定の負の分 (当日 9:00 など) は Orbit の中だけの通知にして書かない
       // (取り込みでは worker の mergeRemoteEvents が DB の値を残す。設計 13 章の 1 の B)。
-      const writable = nonNegativeReminders(input.reminders);
-      if (writable.length === 0) {
+      // Outlook の予定は通知を 1 つしか持てない。いちばん早い (開始から遠い) ものを書き、
+      // 2 回目以降はその時刻にワーカーが再通知 (snoozeReminder) で次の時刻へ送る。
+      const written = microsoftWrittenReminder(input.reminders);
+      if (written === null) {
         body.isReminderOn = false;
       } else {
         body.isReminderOn = true;
-        body.reminderMinutesBeforeStart = Math.min(
-          ...writable.map((reminder) => reminder.minutes),
-        );
+        body.reminderMinutesBeforeStart = written;
       }
     }
   }

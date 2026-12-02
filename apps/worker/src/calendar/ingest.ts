@@ -9,6 +9,7 @@ import {
   type EventUpdatePayload,
   eventFieldValues,
   mergeEventFields,
+  microsoftWrittenReminder,
   negativeReminders,
 } from "@orbit/core";
 import {
@@ -356,6 +357,37 @@ export function withOrbitOnlyReminders<T extends RemoteEvent>(
   };
 }
 
+/**
+ * Microsoft (Outlook) は予定ごとに通知を 1 つしか持てない (reminderMinutesBeforeStart)。Orbit で
+ * 複数の通知を付けた予定は、いちばん早いもの (microsoftWrittenReminder) だけを書き、2 回目以降は
+ * 再通知で送る。届いた予定の通知が、DB の行から書いたはずの値と同じなら、行の通知 (全部) を残す。
+ * 違えば (Outlook 側で変えた) 届いた値を使う。
+ */
+export function withMicrosoftExtraReminders<T extends RemoteEvent>(
+  remote: T,
+  row: EventWithExtras,
+): T {
+  if (remote.reminders === null || row.useDefaultReminders) return remote;
+  if (remote.allDay !== row.allDay) return remote;
+  if (row.reminders.length <= 1) return remote;
+  const written = microsoftWrittenReminder(row.reminders);
+  const received = remote.reminders
+    .filter((item) => item.minutes >= 0)
+    .map((item) => item.minutes);
+  const same =
+    written === null
+      ? received.length === 0
+      : received.length === 1 && received[0] === written;
+  if (!same) return remote;
+  return {
+    ...remote,
+    reminders: row.reminders.map((item) => ({
+      method: item.method,
+      minutes: item.minutes,
+    })),
+  };
+}
+
 export type LostLocal = {
   eventId: string;
   fields: EventFieldName[];
@@ -409,6 +441,14 @@ export async function mergeRemoteEvents(
     existing.map((row) => [keyOf(row.uid, row.recurrenceId), row]),
   );
   const keepNegative = NO_NEGATIVE_REMINDERS.has(provider.source);
+  const singleReminder = provider.source === "microsoft";
+  // 相手側が持てない通知 (負の分、Microsoft の 2 つめ以降) を、DB の行から足す。
+  const withKept = <T extends RemoteEvent>(event: T, row: EventWithExtras) => {
+    const multiple = singleReminder
+      ? withMicrosoftExtraReminders(event, row)
+      : event;
+    return keepNegative ? withOrbitOnlyReminders(multiple, row) : multiple;
+  };
   const parsedRaw = new Map<string, RemoteEvent[] | null>();
   const baseOf = (row: EventWithExtras): EventFieldValues | null => {
     if (row.raw === null) return null;
@@ -432,9 +472,7 @@ export async function mergeRemoteEvents(
       null;
     if (!match) return null;
     // 基準も届いた内容と同じく、Orbit の中だけの通知を足して比べる (負の分の差を変更と見ない)。
-    return eventFieldValues(
-      keepNegative ? withOrbitOnlyReminders(match, row) : match,
-    );
+    return eventFieldValues(withKept(match, row));
   };
 
   for (const received of remote) {
@@ -443,9 +481,7 @@ export async function mergeRemoteEvents(
       outcome.inputs.push(received);
       continue;
     }
-    const input = keepNegative
-      ? withOrbitOnlyReminders(received, row)
-      : received;
+    const input = withKept(received, row);
     // 前回から変わっていない (upsert でも触らない)。書き戻し待ちの項目でローカルが違うものは、
     // ローカルに残っているものとして知らせる (競合の解決で、書き戻しを続けるため)。
     if (

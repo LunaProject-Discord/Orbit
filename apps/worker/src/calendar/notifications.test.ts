@@ -411,6 +411,71 @@ describe.skipIf(!adminUrl)("予定の通知", () => {
       expect(web?.ttl).toBe(Math.floor((NOW + 2 * HOUR - now) / 1000));
     });
 
+    it("Outlook の予定は、鳴った通知のあとに残る通知の時刻まで相手側の通知を先送りする", async () => {
+      await db
+        .update(calendars)
+        .set({
+          source: "microsoft",
+          defaultReminders: [
+            { method: "display", minutes: 30 },
+            { method: "display", minutes: 10 },
+          ],
+        })
+        .where(eq(calendars.id, calendar.id));
+      const indexer = new ReminderIndexer(db, null, { now: () => NOW });
+      await indexer.processChanges();
+      const [row] = await db
+        .insert(events)
+        .values({
+          userId,
+          calendarId: calendar.id,
+          uid: crypto.randomUUID(),
+          remoteId: "outlook-1",
+          summary: "定例会議",
+          startAt: new Date(NOW + HOUR),
+          endAt: new Date(NOW + 2 * HOUR),
+        })
+        .returning();
+      await db.transaction((tx) =>
+        recordChanges(tx, userId, "event", "upsert", [row?.id as string]),
+      );
+      await indexer.processChanges();
+      const jobs = await db
+        .select()
+        .from(eventReminderJobs)
+        .orderBy(asc(eventReminderJobs.fireAt));
+      expect(jobs.map((job) => job.minutes)).toEqual([30, 10]);
+      const [first, second] = jobs;
+      if (!first || !second) throw new Error("job がありません。");
+      const requests: unknown[] = [];
+      const { push } = setup();
+      const dispatcher = (now: number) =>
+        new NotificationDispatcher(db, {
+          push,
+          now: () => now,
+          log: () => {},
+          snooze: async (request) => {
+            requests.push(request);
+          },
+        });
+      await dispatcher(first.fireAt.getTime() + MIN).dispatch();
+      expect(requests).toEqual([
+        {
+          accountId: account.id,
+          calendarId: calendar.id,
+          target: {
+            remoteId: "outlook-1",
+            parentRemoteId: null,
+            recurrenceId: null,
+          },
+          at: second.fireAt,
+        },
+      ]);
+      // 最後の通知のあとは、先送りしない。
+      await dispatcher(second.fireAt.getTime() + MIN).dispatch();
+      expect(requests).toHaveLength(1);
+    });
+
     it("15 分より遅れたリマインダーは送らずに済ませ、無効な送り先を消す", async () => {
       const job = await reminderJob();
       await subscribe("https://push.example/web");

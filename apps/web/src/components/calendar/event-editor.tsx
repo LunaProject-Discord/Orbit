@@ -54,6 +54,7 @@ import {
   defaultMinutesText,
   newEventDefaultMinutes,
   nextReminderMinutes,
+  OUTLOOK_SNOOZE_NOTE,
   refreshCalendarNotificationSettings,
   useCalendarNotificationSettings,
 } from "@/lib/calendar/notification-settings";
@@ -662,6 +663,15 @@ export function EventEditor({
                     通知を追加
                   </Button>
                 )}
+                {selectedCalendar?.source === "microsoft" &&
+                  form.reminders.length > 1 && (
+                    <p
+                      className="text-muted-foreground text-xs"
+                      data-outlook-snooze
+                    >
+                      {OUTLOOK_SNOOZE_NOTE}
+                    </p>
+                  )}
                 {orbitOnlyNote && (
                   <p
                     className="text-muted-foreground text-xs"
