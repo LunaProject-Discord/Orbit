@@ -3,7 +3,7 @@
 import { KeyRoundIcon, LogInIcon } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { LOGIN_NOTICE_KEY, useAuth } from "@/components/auth-provider";
 import { AuthShell } from "@/components/auth-shell";
 import {
   BackupCodeInput,
@@ -114,9 +114,21 @@ function ssoStartMessageOf(error: unknown): string {
   return "ログインを始められませんでした。時間をおいてもう一度お試しください。";
 }
 
-/** メールのリンクなどから戻ってきたときに、URL に付いている知らせ。 */
+/** アカウントの削除などのあとに、端末に控えた知らせ。読んだら消す。 */
+function takeLoginNotice(): string | null {
+  try {
+    const notice = window.sessionStorage.getItem(LOGIN_NOTICE_KEY);
+    if (notice) window.sessionStorage.removeItem(LOGIN_NOTICE_KEY);
+    return notice;
+  } catch {
+    return null;
+  }
+}
+
+/** メールのリンクなどから戻ってきたときに、URL に付いている知らせ (無ければ端末に控えた知らせ)。 */
 function noticeOf(search: string): { text: string; error: boolean } | null {
   const params = new URLSearchParams(search);
+  const stored = takeLoginNotice();
   const error = params.get("error");
   if (error === "TOKEN_EXPIRED") {
     return {
@@ -130,7 +142,12 @@ function noticeOf(search: string): { text: string; error: boolean } | null {
       error: true,
     };
   }
-  switch (params.get("notice")) {
+  switch (params.get("notice") ?? stored) {
+    case "account-deleted":
+      return {
+        text: "Orbit のアカウントを削除しました。ご利用いただき、ありがとうございました。",
+        error: false,
+      };
     case "email-changed":
       return {
         text: "メールアドレスを変更しました。新しいメールアドレスでログインしてください。",

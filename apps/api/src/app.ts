@@ -188,6 +188,9 @@ export function createApp({
   v1.all("/auth/change-email", (c) => c.json({ error: "not_found" }, 404));
   // ログインの方法 (パスワード、IdP の結び付け) を外すのは、最後の 1 つを残す /v1/security/sso からだけ。
   v1.all("/auth/unlink-account", (c) => c.json({ error: "not_found" }, 404));
+  // アカウントの削除は、本人を確かめて添付ファイルなども片付ける /v1/security/delete-account からだけ。
+  v1.all("/auth/delete-user", (c) => c.json({ error: "not_found" }, 404));
+  v1.all("/auth/delete-user/*", (c) => c.json({ error: "not_found" }, 404));
   // IdP (SSO) でのログイン。Better Auth の受け口 (/auth/*) より先に登録する。
   const ssoClients = createSsoClientResolver({
     encryptionKey,

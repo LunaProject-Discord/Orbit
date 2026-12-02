@@ -6,6 +6,7 @@ import {
   LogOutIcon,
   type LucideIcon,
   ShieldCheckIcon,
+  Trash2Icon,
   UserCogIcon,
   UserPlusIcon,
   UsersIcon,
@@ -42,6 +43,7 @@ import {
   changeAdminPassword,
   confirmAdminTwoFactor,
   deleteAdminPasskey,
+  deleteMember,
   disableAdminTwoFactor,
   disableMember,
   enableMember,
@@ -321,6 +323,8 @@ function MemberList() {
   const { items, error, reload } = useList<Member>(listMembers);
   /** 無効にする・戻す確認の相手。 */
   const [target, setTarget] = useState<Member | null>(null);
+  /** 削除の確認の相手。 */
+  const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function toggle(member: Member) {
@@ -342,6 +346,25 @@ function MemberList() {
           : cause instanceof NetworkError
             ? "サーバーに接続できませんでした。ネットワークの状態を確認してください。"
             : "変更できませんでした。時間をおいてもう一度お試しください。",
+      );
+    } finally {
+      setBusy(null);
+      void reload();
+    }
+  }
+
+  async function remove(member: Member) {
+    setBusy(member.id);
+    try {
+      await deleteMember(member.id);
+      showNotice(`${member.name} さんを削除しました。`, "info");
+    } catch (cause) {
+      showNotice(
+        cause instanceof ApiError && cause.status === 404
+          ? "この利用者は、すでに削除されています。"
+          : cause instanceof NetworkError
+            ? "サーバーに接続できませんでした。ネットワークの状態を確認してください。"
+            : "削除できませんでした。時間をおいてもう一度お試しください。",
       );
     } finally {
       setBusy(null);
@@ -397,6 +420,17 @@ function MemberList() {
                   {member.disabledAt ? "有効に戻す" : "無効にする"}
                 </Button>
               )}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 text-destructive hover:text-destructive"
+                aria-label={`${member.name} さんを削除`}
+                title="削除"
+                disabled={busy === member.id}
+                onClick={() => setDeleteTarget(member)}
+              >
+                <Trash2Icon />
+              </Button>
             </li>
           ))}
         </ul>
@@ -427,6 +461,37 @@ function MemberList() {
               }}
             >
               無効にする
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {deleteTarget?.name} さんを削除しますか？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget?.email} の Orbit
+              のアカウントと、追加したメールアカウント・カレンダー・連絡先・設定をすべて削除し、すべての端末からログアウトさせます。元に戻せません。メールサーバーなどにあるメールや予定は削除されません。データを残したまま止めるときは「無効にする」を使ってください。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>キャンセル</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const member = deleteTarget;
+                setDeleteTarget(null);
+                if (member) void remove(member);
+              }}
+            >
+              削除する
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

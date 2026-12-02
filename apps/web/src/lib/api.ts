@@ -1042,6 +1042,19 @@ export async function fetchSecurity(
   return apiJson<SecurityStatus>("/v1/security", { signal });
 }
 
+/**
+ * Orbit のアカウントを削除する。元に戻せない。
+ * パスワードを持たない利用者は password を省く (ログインし直した直後だけ受け付けられる)。
+ */
+export async function deleteOrbitAccount(
+  password: string | null,
+): Promise<void> {
+  await apiFetch("/v1/security/delete-account", {
+    method: "POST",
+    body: password === null ? {} : { password },
+  });
+}
+
 /** 自分の名前 (表示名) を変える。保存された名前 (前後の空白を除いたもの) が返る。 */
 export async function changeName(name: string): Promise<string> {
   const data = await apiJson<{ name: string }>("/v1/security/name", {

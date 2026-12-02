@@ -17,6 +17,7 @@ import {
   signIn as apiSignIn,
   signOut as apiSignOut,
   completeSsoLogin,
+  deleteOrbitAccount,
   fetchMe,
   getToken,
   onUnauthorized,
@@ -68,6 +69,17 @@ function rememberUser(user: User): void {
   void openCalendarOffline(user.id);
 }
 
+/** ログイン画面に一度だけ出す知らせ (app/login/page.tsx の takeLoginNotice が読む)。 */
+export const LOGIN_NOTICE_KEY = "orbit.login-notice.v1";
+
+function rememberLoginNotice(notice: string): void {
+  try {
+    window.sessionStorage.setItem(LOGIN_NOTICE_KEY, notice);
+  } catch {
+    // 出せなくても、ログイン画面は開ける。
+  }
+}
+
 /** ログアウトした利用者の、端末内に保存した内容を消す。 */
 function forgetUser(): void {
   const user = rememberedUser();
@@ -113,6 +125,11 @@ type AuthContextValue = AuthState & {
   /** 利用者の情報 (メールアドレスなど) をサーバーから取り直す。 */
   refreshUser: () => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Orbit のアカウントを削除し、この端末からもログアウトする。元に戻せない。
+   * パスワードを持たない利用者は null (ログインし直した直後だけ受け付けられる)。
+   */
+  deleteAccount: (password: string | null) => Promise<void>;
   retry: () => void;
   /** 接続先サーバーを替えたあと、未ログインの状態からやり直す。 */
   reset: () => void;
@@ -234,6 +251,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await clearCalendarReminders();
         await apiSignOut();
         forgetUser();
+        setState({ status: "signed-out", user: null });
+      },
+      deleteAccount: async (password) => {
+        // 失敗したとき (パスワードの間違いなど) は、この端末の状態を何も変えない。
+        await deleteOrbitAccount(password);
+        // サーバー側の通知の送り先はもう消えているので、端末の登録だけを外す。
+        await releasePush(false);
+        await clearCalendarReminders();
+        await apiSignOut();
+        forgetUser();
+        rememberLoginNotice("account-deleted");
         setState({ status: "signed-out", user: null });
       },
       retry: () => {
