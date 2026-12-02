@@ -367,7 +367,9 @@ export function CalendarSidebar({
                             onClick={toggle}
                             className={cn(
                               GROUP_LABEL,
-                              "select-none pr-9 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:pr-11",
+                              // 右端の目のボタンが見えている間だけ、その幅を空ける
+                              // (見えていないときは、アカウント名をその幅まで出す)。
+                              "select-none outline-none focus-visible:ring-3 focus-visible:ring-ring/50 group-focus-within/account:pr-9 group-hover/account:pr-9 pointer-coarse:pr-11 [@media(hover:none)]:pr-9",
                             )}
                           >
                             {label}
