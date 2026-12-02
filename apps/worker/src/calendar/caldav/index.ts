@@ -12,6 +12,7 @@ import {
   ICLOUD_CALDAV_URL,
   normalizeRecurrenceId,
   parseICalendar,
+  sameDavPath,
   writeICalendar,
 } from "@orbit/core";
 import {
@@ -71,7 +72,22 @@ type CaldavCalendarState = {
    * 書かない (保存は浅く重ねるので前の値が残る。初めてのカレンダーは none 扱い)。
    */
   autoSchedule?: boolean | null;
+  /**
+   * 利用者の既定のカレンダー (RFC 6638 の schedule-default-calendar-URL。iCloud の既定のカレンダーなど)。
+   * サーバーが知らせなければ false。一時的に調べられなかったときは鍵を書かない (前の値を残す)。
+   */
+  isDefault?: boolean;
 };
+
+/** 2 つのコレクションの URL が同じものを指すか (ホストと、末尾の / やエンコードを除いたパス)。 */
+function sameCollection(a: string, b: string): boolean {
+  const left = new URL(a);
+  const right = new URL(b);
+  return (
+    left.host.toLowerCase() === right.host.toLowerCase() &&
+    sameDavPath(left.pathname, right.pathname)
+  );
+}
 
 function startUrlOf(account: AccountRow): string {
   if (account.caldavUrl) return account.caldavUrl;
@@ -498,6 +514,10 @@ export function createCaldavProvider(
             ])
           : "unconfirmed";
         const autoSchedule = probe === "unconfirmed" ? null : probe;
+        // 既定のカレンダー。principal が分からない (起点がカレンダーそのもの) なら知らせていない扱い。
+        const defaultUrl = found.principalUrl
+          ? await client.defaultCalendarUrl(found.principalUrl)
+          : "none";
         const seen = new Set<string>();
         const result: RemoteCalendar[] = [];
         for (const collection of collections) {
@@ -518,6 +538,13 @@ export function createCaldavProvider(
             providerState: {
               syncCollection: collection.supportsSyncCollection,
               ...(probe === null ? {} : { autoSchedule }),
+              ...(defaultUrl === null
+                ? {}
+                : {
+                    isDefault:
+                      defaultUrl !== "none" &&
+                      sameCollection(defaultUrl, collection.url),
+                  }),
             } satisfies CaldavCalendarState,
           });
         }
