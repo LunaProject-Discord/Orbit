@@ -276,6 +276,13 @@ pub fn take(app: &AppHandle) -> Option<Session> {
     sanitize(session, now_ms())
 }
 
+/// カレンダーの画面のパス (/calendar、/calendar/…、/calendar?…) かどうか。
+fn is_calendar_path(path: &str) -> bool {
+    let calendar = OrbitApp::Calendar.path();
+    path.strip_prefix(calendar)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+}
+
 /// 書き残したウィンドウを作り直す。メールのウィンドウ (メイン) は、一覧に無くても必ず作る
 /// (新着メールと予定の通知を受け持つため。そのときは隠しておく)。
 /// どのウィンドウも見えていなかったとき (トレイから終了して更新したなど) は、メールのウィンドウを出す。
@@ -289,7 +296,9 @@ pub fn restore(app: &AppHandle, session: &Session) -> tauri::Result<()> {
     let window = create_window(
         app,
         MAIN_WINDOW,
-        main.and_then(|window| window.path.as_deref()),
+        // メインウィンドウはメール。カレンダーの画面を書き残していても、メールから始める。
+        main.and_then(|window| window.path.as_deref())
+            .filter(|path| !is_calendar_path(path)),
         false,
         OrbitApp::Mail,
         main_visible,
@@ -310,9 +319,12 @@ pub fn restore(app: &AppHandle, session: &Session) -> tauri::Result<()> {
         } else {
             (true, OrbitApp::Mail)
         };
+        // カレンダーのウィンドウはカレンダーだけを出す (以前の版で、メールの通知を押すと
+        // カレンダーのウィンドウもメールへ移っていた。そのときの画面を書き残していることがある)。
         let path = saved
             .path
             .as_deref()
+            .filter(|path| popup || is_calendar_path(path))
             .or_else(|| (!popup).then(|| product.path()));
         match create_window(
             app,
@@ -451,5 +463,15 @@ mod tests {
             })
         );
         assert_eq!(serde_json::from_value::<Session>(json).unwrap(), session);
+    }
+
+    #[test]
+    fn calendar_paths() {
+        assert!(is_calendar_path("/calendar"));
+        assert!(is_calendar_path("/calendar/week"));
+        assert!(is_calendar_path("/calendar?date=2026-12-02"));
+        assert!(!is_calendar_path("/calendars"));
+        assert!(!is_calendar_path("/mail/messages/abc"));
+        assert!(!is_calendar_path("/settings/common/about"));
     }
 }
