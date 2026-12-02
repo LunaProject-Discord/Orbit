@@ -114,12 +114,21 @@ function ssoStartMessageOf(error: unknown): string {
   return "ログインを始められませんでした。時間をおいてもう一度お試しください。";
 }
 
-/** アカウントの削除などのあとに、端末に控えた知らせ。読んだら消す。 */
-function takeLoginNotice(): string | null {
+/** アカウントの削除などのあとに、端末に控えた知らせ。控えてから 1 分の間だけ出す。 */
+function storedLoginNotice(): string | null {
   try {
-    const notice = window.sessionStorage.getItem(LOGIN_NOTICE_KEY);
-    if (notice) window.sessionStorage.removeItem(LOGIN_NOTICE_KEY);
-    return notice;
+    const raw = window.sessionStorage.getItem(LOGIN_NOTICE_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { notice?: unknown; expiresAt?: unknown };
+    if (
+      typeof value.notice !== "string" ||
+      typeof value.expiresAt !== "number" ||
+      value.expiresAt < Date.now()
+    ) {
+      window.sessionStorage.removeItem(LOGIN_NOTICE_KEY);
+      return null;
+    }
+    return value.notice;
   } catch {
     return null;
   }
@@ -128,7 +137,7 @@ function takeLoginNotice(): string | null {
 /** メールのリンクなどから戻ってきたときに、URL に付いている知らせ (無ければ端末に控えた知らせ)。 */
 function noticeOf(search: string): { text: string; error: boolean } | null {
   const params = new URLSearchParams(search);
-  const stored = takeLoginNotice();
+  const stored = storedLoginNotice();
   const error = params.get("error");
   if (error === "TOKEN_EXPIRED") {
     return {

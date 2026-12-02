@@ -74,7 +74,11 @@ export const LOGIN_NOTICE_KEY = "orbit.login-notice.v1";
 
 function rememberLoginNotice(notice: string): void {
   try {
-    window.sessionStorage.setItem(LOGIN_NOTICE_KEY, notice);
+    // 読む側では消さず、期限で無効にする (開発時の React の二重実行で 2 回目に消えないように)。
+    window.sessionStorage.setItem(
+      LOGIN_NOTICE_KEY,
+      JSON.stringify({ notice, expiresAt: Date.now() + 60_000 }),
+    );
   } catch {
     // 出せなくても、ログイン画面は開ける。
   }
