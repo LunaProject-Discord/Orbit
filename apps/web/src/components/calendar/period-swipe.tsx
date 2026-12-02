@@ -9,15 +9,10 @@ import {
   useRef,
 } from "react";
 import {
-  createWheelGate,
-  createWheelMotion,
-  createWheelStepper,
+  createWheelPan,
   insideVerticalScroller,
   isFingerUp,
-  WHEEL_GAP_MS,
-  WHEEL_NOTCH_PX,
-  WHEEL_RELEASE_HOLD_MS,
-  WHEEL_STALL_MS,
+  type WheelPanResult,
   wheelAxis,
   wheelSample,
 } from "@/lib/calendar/wheel-shift";
@@ -33,21 +28,12 @@ import {
 const SETTLE_MS = 180;
 /** 画面の右端から始めた横の動きは、端末の「戻る」などの操作に任せる (px)。 */
 const EDGE_PX = 20;
-/**
- * タッチパッドの指を離したとき、これ以上ずらしていれば隣の期間へ移る (px)。これより少なくても、
- * 勢いよく払っていれば移る (shouldCommit)。
- */
-const WHEEL_COMMIT_PX = 64;
 /** ホイールやタッチパッドの入力がこれだけ途切れたら、動きが止まったとみなす (ms)。 */
 const WHEEL_IDLE_MS = 120;
 /** 別の向きにスクロールした直後は、この向きの動きを期間の移動にしない (ms)。 */
 const WHEEL_AXIS_HOLD_MS = 150;
-/** 期間を移したあと、画面が固まっていないかを見ておく時間 (ms)。慣性の続く長さより長く。 */
-const FRAME_WATCH_MS = 4000;
-/** 固まっていた画面が動き出してから、たまっていた入力が届き終わるまでと見る時間 (ms)。 */
-const STALL_FLUSH_MS = 34;
-/** 入力の無いコマがこの数だけ続いたら、手を止めていたと見る。 */
-const QUIET_FRAMES = 3;
+/** これより少ないずれは、動かさずに元へ戻す (px)。 */
+const WHEEL_SNAP_PX = 4;
 
 /**
  * 中身の動く部分に付ける class。PeriodSwipe が離したあとに動かしている間だけ、transform を
@@ -77,11 +63,12 @@ function motionOff(): boolean {
  * 隣の期間までの距離は、中身の印から測る。次へは [data-pan-current] (今の期間) の大きさ、
  * 前へは [data-pan-prev] (前の期間) があればその大きさ、無ければ今の期間と同じ。
  *
- * タッチパッドでも同じように動かせる。決めた向きの動き (横の枠なら 2 本指の横の動き) は、
- * 動かした分だけ中身をずらし、指を離したところ (指を離した印の入力が届いた、慣性に変わった、
- * 入力が止まった) で、十分にずらしていたか勢いがあれば隣の期間へ移る (そうでなければ元へ戻す)。
- * 離したあとの慣性の続きでは動かさない。マウスのホイール (横の枠なら Shift + ホイール) は、
- * 1 目盛りで 1 つ移る。crossWheel が true の
+ * マウスのホイールやタッチパッドでも同じように動かせる。決めた向きの動き (横の枠なら、
+ * タッチパッドの 2 本指の横の動きや Shift + ホイール) は、動かした分だけ中身をずらし、十分に
+ * ずれたところで隣の期間へ 1 つだけ移る。そのあとに続く入力 (払いの残り、指を離したあとの慣性、
+ * ホイールの空回り) では動かさず、次の動きが始まったら、また受け付ける (判定は
+ * lib/calendar/wheel-shift.ts の createWheelPan)。少しだけ動かして止めたら元へ戻す。
+ * crossWheel が true の
  * 横の枠では、縦のホイールでも前後へ移る (中に縦にスクロールできる枠があれば、そちらに任せる)。
  */
 export function PeriodSwipe({
@@ -230,12 +217,7 @@ export function PeriodSwipe({
         return;
       }
       place(direction === 1 ? -distance(1) : distance(-1), true);
-      settleLater(() => {
-        // ここから中身を描き直す。画面が固まって慣性の入力がまとまって届いても見分けられるよう、
-        // コマの進み具合を見ておく。
-        watchFrames();
-        latest.current.onShift(direction);
-      });
+      settleLater(() => latest.current.onShift(direction));
     };
 
     /** 途中で取り消された (OS がジェスチャーを取ったなど) ときは、元の位置へ戻すだけ。 */
@@ -259,64 +241,47 @@ export function PeriodSwipe({
     };
 
     // マウスのホイール・タッチパッド。
-    const gate = createWheelGate();
-    const stepper = createWheelStepper();
-    /** タッチパッドでずらしている量 (px)。 */
-    let wheelOffset = 0;
-    /** タッチパッドでずらしている途中なら、その動き。 */
-    let motion: ReturnType<typeof createWheelMotion> | null = null;
-    /** ずらしている途中の、いまの速さ (px/ms。中身の動く向き)。 */
-    let wheelVelocity = 0;
-    /** この枠の向きの、前の入力の時刻。 */
-    let ownWheelTime = Number.NEGATIVE_INFINITY;
+    /** この枠の向きの動き (中身をずらす)。 */
+    const pan = createWheelPan();
+    /** 横の枠での縦のホイール (crossWheel。中身はずらさず、移るだけ)。 */
+    const crossPan = createWheelPan();
     let wheelIdle: ReturnType<typeof setTimeout> | null = null;
+    let crossIdle: ReturnType<typeof setTimeout> | null = null;
     let otherAxisTime = Number.NEGATIVE_INFINITY;
-    /**
-     * 期間を移したあとしばらく、コマが進んだ時刻を控える。描き直しなどで画面が固まると、その間の
-     * 入力が 1 つにまとまって届き、間を空けた大きな動きに見える。固まっていたかを見分けるため。
-     */
-    let lastFrame = 0;
-    /** 固まっていた画面が、最後に動き出した時刻。 */
-    let stallEndedAt = Number.NEGATIVE_INFINITY;
-    let watchUntil = 0;
-    let frameHandle: number | null = null;
-    /** 前の入力のあとに進んだコマの数。 */
-    let framesSinceWheel = 0;
-    const onFrame = () => {
-      const now = performance.now();
-      framesSinceWheel += 1;
-      if (now - lastFrame > WHEEL_STALL_MS) stallEndedAt = now;
-      lastFrame = now;
-      frameHandle = now < watchUntil ? requestAnimationFrame(onFrame) : null;
-    };
-    const watchFrames = () => {
-      const now = performance.now();
-      watchUntil = now + FRAME_WATCH_MS;
-      if (frameHandle !== null) return;
-      lastFrame = now;
-      frameHandle = requestAnimationFrame(onFrame);
-    };
-    /**
-     * この入力の直前に、画面が固まっていたか。固まっている間にたまった入力は、動き出してすぐ
-     * (コマより先のことも、コマのすぐあとのこともある) に届く。しばらく前に固まっていただけなら、
-     * この入力とは関係ない (手を止めていたあとの、新しい動きの最初の入力など)。
-     */
-    const stalled = () => {
-      if (frameHandle === null) return false;
-      const now = performance.now();
-      return (
-        now - lastFrame > WHEEL_STALL_MS || now - stallEndedAt < STALL_FLUSH_MS
-      );
+
+    /** この枠の向きの判定の結果どおりに、中身を動かす。 */
+    const applyPan = (result: WheelPanResult) => {
+      if (wheelIdle) clearTimeout(wheelIdle);
+      wheelIdle = null;
+      if (result.type === "move") {
+        place(result.offset, false);
+        wheelIdle = setTimeout(() => {
+          wheelIdle = null;
+          applyPan(pan.idle());
+        }, WHEEL_IDLE_MS);
+      } else if (result.type === "commit") {
+        shiftBy(result.direction);
+      } else if (result.type === "revert") {
+        if (Math.abs(result.from) < WHEEL_SNAP_PX) {
+          place(0, false);
+          return;
+        }
+        place(0, true);
+        settleLater(() => {});
+      }
     };
 
-    /**
-     * 前の入力のあと、入力の無いコマが続いていたか (手を止めていた)。入力ごとに 1 回だけ呼ぶ。
-     * 慣性の入力は 1 コマに 1 つ届くので、コマが遅いだけなら、間のコマは 1 つしか無い。
-     */
-    const quiet = () => {
-      const frames = framesSinceWheel;
-      framesSinceWheel = 0;
-      return frameHandle === null || frames >= QUIET_FRAMES;
+    const applyCross = (result: WheelPanResult) => {
+      if (crossIdle) clearTimeout(crossIdle);
+      crossIdle = null;
+      if (result.type === "move") {
+        crossIdle = setTimeout(() => {
+          crossIdle = null;
+          applyCross(crossPan.idle());
+        }, WHEEL_IDLE_MS);
+      } else if (result.type === "commit") {
+        shiftBy(result.direction);
+      }
     };
 
     const onWheel = (event: WheelEvent) => {
@@ -326,27 +291,38 @@ export function PeriodSwipe({
       }
       const own = latest.current.axis;
       if (event.deltaX === 0 && event.deltaY === 0) {
-        // 指を離した印。ずらしている途中なら、ここで終える。
-        if (motion && isFingerUp(event)) releaseWheel();
+        // 指を離した印。ずらしている途中なら、ここで終える (続く慣性では動かさない)。
+        if (isFingerUp(event)) {
+          applyPan(pan.fingerUp());
+          applyCross(crossPan.fingerUp());
+        }
         return;
       }
       const eventAxis = wheelAxis(event);
       const sample = wheelSample(event, eventAxis);
       if (!sample) return;
+      /** ほかの操作で動かしている途中 (離したあとの動き、指でずらしている) か。 */
+      const busy = timer.current !== null || gesture?.locked === true;
       if (eventAxis !== own) {
         otherAxisTime = sample.time;
         if (!latest.current.crossWheel || eventAxis !== "y") return;
         if (insideVerticalScroller(event.target, root)) return;
         event.preventDefault();
-        // 動かしている間の入力も数える (慣性の続きかどうかを見分けるため)。
-        const direction = stepper.push(sample, stalled(), quiet());
-        if (direction && !timer.current && !motion) {
-          watchFrames();
-          shiftBy(direction);
+        if (busy || pan.isTracking()) {
+          crossPan.observe(sample);
+          return;
         }
+        // 段階的に移るので、距離は気にしない。
+        applyCross(
+          crossPan.push(
+            sample,
+            Number.POSITIVE_INFINITY,
+            Number.POSITIVE_INFINITY,
+          ),
+        );
         return;
       }
-      if (!motion) {
+      if (!pan.isTracking()) {
         // 縦にスクロールしている途中の、わずかな横の動きでは移らない。
         if (sample.time - otherAxisTime < WHEEL_AXIS_HOLD_MS) return;
         if (
@@ -363,73 +339,11 @@ export function PeriodSwipe({
       }
       // ブラウザーの「戻る・進む」(横に払う) にもしない。
       event.preventDefault();
-      const isolated = sample.time - ownWheelTime > WHEEL_GAP_MS;
-      ownWheelTime = sample.time;
-      const accepted = gate.accepts(sample, stalled(), quiet());
-      if (timer.current || gesture?.locked || !accepted) return;
-      if (!motion) {
-        // マウスのホイールの 1 目盛り (間を空けて届く大きな入力) は、すぐに 1 つ移る。
-        if (
-          sample.notch ||
-          (isolated && Math.abs(sample.delta) >= WHEEL_NOTCH_PX)
-        ) {
-          gate.close();
-          watchFrames();
-          shiftBy(sample.delta > 0 ? 1 : -1);
-          return;
-        }
-        motion = createWheelMotion(own);
-        wheelVelocity = 0;
-      }
-      const next = distance(1);
-      const prev = distance(-1);
-      wheelOffset = Math.max(-next, Math.min(prev, wheelOffset - sample.delta));
-      if (wheelIdle) clearTimeout(wheelIdle);
-      wheelIdle = null;
-      place(wheelOffset, false);
-      if (wheelOffset <= -next || wheelOffset >= prev) {
-        // 隣の期間が収まるところまでずらしたら、指を離すのを待たずに移る (もう動かす分が無い)。
-        const direction = wheelOffset < 0 ? 1 : -1;
-        motion = null;
-        wheelOffset = 0;
-        gate.close();
-        watchFrames();
-        latest.current.onShift(direction);
+      if (busy) {
+        pan.observe(sample);
         return;
       }
-      const state = motion.push(sample);
-      wheelVelocity = -state.velocity;
-      if (state.momentum) {
-        releaseWheel();
-        return;
-      }
-      wheelIdle = setTimeout(releaseWheel, WHEEL_IDLE_MS);
-    };
-
-    /**
-     * タッチパッドの指を離した。十分にずらしていたか勢いがあれば隣の期間へ移り、そうでなければ
-     * 元の位置へ戻す。このあとに続く慣性の入力は、次の動きが始まるまで捨てる。
-     */
-    const releaseWheel = () => {
-      if (wheelIdle) clearTimeout(wheelIdle);
-      wheelIdle = null;
-      const offset = wheelOffset;
-      const velocity = wheelVelocity;
-      motion = null;
-      wheelOffset = 0;
-      gate.close(WHEEL_RELEASE_HOLD_MS);
-      if (offset === 0) return;
-      const direction = offset < 0 ? 1 : -1;
-      if (
-        Math.abs(offset) >= WHEEL_COMMIT_PX ||
-        shouldCommit(offset, distance(direction), velocity)
-      ) {
-        watchFrames();
-        shiftBy(direction);
-        return;
-      }
-      place(0, true);
-      settleLater(() => {});
+      applyPan(pan.push(sample, distance(1), distance(-1)));
     };
 
     root.addEventListener("wheel", onWheel, { passive: false });
@@ -439,7 +353,7 @@ export function PeriodSwipe({
     root.addEventListener("touchcancel", onCancel);
     return () => {
       if (wheelIdle) clearTimeout(wheelIdle);
-      if (frameHandle !== null) cancelAnimationFrame(frameHandle);
+      if (crossIdle) clearTimeout(crossIdle);
       root.removeEventListener("wheel", onWheel);
       root.removeEventListener("touchstart", onStart);
       root.removeEventListener("touchmove", onMove);
