@@ -221,6 +221,7 @@ export class AccountCalendarSync {
     calendarId: string,
     target: ReminderSnoozeTarget,
     at: Date,
+    minutes: number | null,
   ): Promise<void> {
     if (this.stopped || !this.provider.snoozeReminder) return;
     const [row] = await this.db
@@ -233,7 +234,13 @@ export class AccountCalendarSync {
         ),
       );
     if (!row) return;
-    await this.provider.snoozeReminder(this.context(), row, target, at);
+    await this.provider.snoozeReminder(
+      this.context(),
+      row,
+      target,
+      at,
+      minutes,
+    );
   }
 
   /**

@@ -469,6 +469,7 @@ describe.skipIf(!adminUrl)("予定の通知", () => {
             recurrenceId: null,
           },
           at: second.fireAt,
+          minutes: 10,
         },
       ]);
       // 最後の通知のあとは、先送りしない。

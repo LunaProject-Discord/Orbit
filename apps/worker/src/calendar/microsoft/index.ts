@@ -544,8 +544,21 @@ export function createMicrosoftProvider(
       return afterWrite(ctx, graph, id, extra);
     },
 
-    async snoozeReminder(ctx, _calendar, target, at) {
+    async snoozeReminder(ctx, _calendar, target, at, minutes) {
       const graph = new CalendarGraph(ctx);
+      // 繰り返しでない予定 (と例外) は、予定の通知の設定そのものを次の分に書き換える
+      // (Outlook の表記も変わり、Exchange が次の時刻に鳴らす)。繰り返しの回は書き換えると
+      // 例外になってしまうので、再通知 (snoozeReminder) で先送りする。
+      if (target.remoteId && minutes !== null && minutes >= 0) {
+        await graph.request(
+          "PATCH",
+          `/me/events/${encodeURIComponent(target.remoteId)}`,
+          {
+            body: { isReminderOn: true, reminderMinutesBeforeStart: minutes },
+          },
+        );
+        return;
+      }
       let id = target.remoteId;
       if (!id && target.parentRemoteId && target.recurrenceId) {
         id =

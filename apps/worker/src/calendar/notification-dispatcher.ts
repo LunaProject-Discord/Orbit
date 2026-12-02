@@ -496,7 +496,10 @@ export class NotificationDispatcher {
         const accountId = accountOf.get(occurrence.calendarId);
         if (!accountId) continue;
         const [next] = await this.db
-          .select({ fireAt: eventReminderJobs.fireAt })
+          .select({
+            fireAt: eventReminderJobs.fireAt,
+            minutes: eventReminderJobs.minutes,
+          })
           .from(eventReminderJobs)
           .where(
             and(
@@ -538,11 +541,18 @@ export class NotificationDispatcher {
           calendarId: occurrence.calendarId,
           target,
           at: next.fireAt,
-        }).catch((error: unknown) => {
-          this.log(
-            `Outlook の予定の通知を ${next.fireAt.toISOString()} まで先送りできませんでした: ${errorText(error)}`,
-          );
-        });
+          minutes: next.minutes >= 0 ? next.minutes : null,
+        })
+          .then(() => {
+            this.log(
+              `Outlook の予定の次の通知を ${next.fireAt.toISOString()} に先送りしました`,
+            );
+          })
+          .catch((error: unknown) => {
+            this.log(
+              `Outlook の予定の通知を ${next.fireAt.toISOString()} まで先送りできませんでした: ${errorText(error)}`,
+            );
+          });
       }
     } catch (error) {
       this.log(`Outlook の再通知を準備できませんでした: ${errorText(error)}`);
