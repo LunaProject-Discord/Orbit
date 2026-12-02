@@ -181,7 +181,6 @@ export function AdminLogin() {
   if (step === "two-factor") {
     return (
       <AuthShell
-        brand="orbit"
         lead={
           codeKind === "totp"
             ? "認証アプリに表示されている 6 桁のコードを入力してください。"
@@ -268,10 +267,7 @@ export function AdminLogin() {
   }
 
   return (
-    <AuthShell
-      brand="orbit"
-      lead="管理画面です。管理者のアカウントでログインしてください。"
-    >
+    <AuthShell lead="管理画面です。管理者のアカウントでログインしてください。">
       {notice && (
         <output className="mt-6 block rounded-lg border bg-muted/50 p-3 text-sm">
           {notice}
