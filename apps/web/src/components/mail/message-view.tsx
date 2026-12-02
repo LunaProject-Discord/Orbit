@@ -54,6 +54,7 @@ import {
   type MessageSwipeSide,
   SwipeSurfaceContext,
 } from "@/components/mail/message-swipe";
+import { PlainTextBody } from "@/components/mail/plain-text-body";
 import {
   type ProfileActions,
   ProfileName,
@@ -123,6 +124,7 @@ import {
   formatListDate,
 } from "@/lib/format";
 import { addImageSender, useImageSenders } from "@/lib/image-senders";
+import { linkifyHtml } from "@/lib/linkify";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
 import {
@@ -164,7 +166,7 @@ import { DESKTOP_SCROLLBARS_ATTRIBUTE } from "@/lib/scrollbar-hover";
 import { shortcutLabels } from "@/lib/shortcuts";
 import { findContactRule, findThreadRule } from "@/lib/signatures";
 import { resolveSwipe, useSwipeSettings } from "@/lib/swipe";
-import { filterTrackingImages } from "@/lib/tracking-images";
+import { filterTrackingImages, serializeForBody } from "@/lib/tracking-images";
 import { unsubscribeLinks } from "@/lib/unsubscribe";
 import {
   isWebFontStylesheet,
@@ -1950,7 +1952,11 @@ function MessageContent({
     () =>
       shownHtml
         ? buildSrcDoc(
-            replaceCidReferences(shownHtml, embeddedUrlsRef.current),
+            replaceCidReferences(
+              // <a> になっていない URL やメールアドレスをリンクにする。
+              linkifyHtml(shownHtml, serializeForBody),
+              embeddedUrlsRef.current,
+            ),
             showImages,
             frameStyle,
             frameCss,
@@ -2314,16 +2320,14 @@ function MessageContent({
         </>
       ) : message.bodyText ? (
         <div className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}>
-          <p
-            className="whitespace-pre-wrap break-words"
+          <PlainTextBody
+            text={message.bodyText}
             style={{
               fontFamily: bodyFontFamily(preferences),
               fontSize: preferences.bodyFontSize,
               lineHeight: preferences.bodyLineHeight,
             }}
-          >
-            {message.bodyText}
-          </p>
+          />
         </div>
       ) : (
         <p className="p-4 text-muted-foreground text-sm sm:p-6">
