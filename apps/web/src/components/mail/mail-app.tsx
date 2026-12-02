@@ -248,6 +248,7 @@ import {
   splitForDelete,
 } from "@/lib/permanent-delete";
 import { usePreferences } from "@/lib/preferences";
+import { RefreshGate } from "@/lib/refresh-gate";
 import {
   buildRoute,
   emptyRoute,
@@ -459,6 +460,9 @@ function handleWarm(message: MessageSummary) {
   // このアプリの下書きの控えは、作成画面で開くので用意しない。
   if (!message.draftId) warmConversation(message);
 }
+
+/** サーバーからの変更通知をまとめて反映する間隔。 */
+const EVENT_REFRESH_MS = 300;
 
 /** メールを開いてから、前後の行の準備を始めるまでの時間 (J / K で続けて移るときは用意しない)。 */
 const WARM_NEIGHBORS_MS = 300;
@@ -691,6 +695,8 @@ const MailView = memo(function MailView({
 
   /** 一覧の取得ごとに増やし、古い応答で新しい表示を上書きしないようにする。 */
   const listRequest = useRef(0);
+  /** 一覧の取り直しを 1 本にまとめる (変更通知が続いても、進行中の応答を捨てない)。 */
+  const listGate = useRef(new RefreshGate());
   /**
    * 条件で絞り込んだ一覧で既読やスターを変えた行。条件から外れてサーバーの一覧に出なくなっても、
    * フォルダを切り替える・検索を変える・引っ張って更新するまでは一覧に残す。
@@ -1092,9 +1098,16 @@ const MailView = memo(function MailView({
     [],
   );
 
+  /** loadFirstPage が、終わったあとに自分をもう一度呼ぶためのもの。 */
+  const loadFirstPageRef = useRef<
+    (selection: Selection, reset: boolean) => Promise<void>
+  >(async () => {});
   /** 先頭ページを取得する。reset が true なら一覧を空にしてから読み込む。 */
   const loadFirstPage = useCallback(
-    async (selection: Selection, reset: boolean) => {
+    async (selection: Selection, reset: boolean): Promise<void> => {
+      // 取り直しの途中なら、その応答を反映してからもう一度取り直す。ここで新しく始めて前の応答を
+      // 捨てると、変更通知が続く間 (メールが届いた直後など) はいつまでも一覧に反映されない。
+      if (!listGate.current.start(reset)) return listGate.current.wait();
       const request = ++listRequest.current;
       if (reset) {
         keptRowsRef.current = new Set();
@@ -1155,10 +1168,16 @@ const MailView = memo(function MailView({
               ? LIST_ERROR
               : OFFLINE_LIST_ERROR,
         );
+      } finally {
+        // 待っている間に次の取り直しを頼まれていたら、いまの表示でもう一度取り直す。
+        if (request === listRequest.current && listGate.current.finish()) {
+          void loadFirstPageRef.current(selectionRef.current, false);
+        }
       }
     },
     [fetchPage, overlayPending],
   );
+  loadFirstPageRef.current = loadFirstPage;
 
   // 端末に保存してあるアカウントとフォルダの一覧を、サーバーの応答より先に出す
   // (サイドバーをすぐ描く)。サーバーから先に届いていれば、そちらを使う。
@@ -2025,6 +2044,14 @@ const MailView = memo(function MailView({
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let first = true;
+    /** 一覧を最後に取り直し始めた時刻と、そのあとに変更通知が届いたか。 */
+    let listAt = 0;
+    let listDue = false;
+    const refreshList = () => {
+      listAt = Date.now();
+      listDue = false;
+      void loadFirstPage(selectionRef.current, false);
+    };
     const handleEvent = (event: ServerEvent) => {
       if (event.event === "devices") {
         try {
@@ -2051,7 +2078,11 @@ const MailView = memo(function MailView({
         return;
       }
       first = false;
-      // 同期中は通知が続けて届くので、少し待ってまとめて反映する。
+      // 表示中の一覧は、待たずにすぐ取り直す (新着の通知と同時に一覧へ出す)。画面を隠している間は
+      // タイマーが遅らされるので、タイマーを待つと反映が遅れる。続けて届いた分は下でまとめる。
+      if (Date.now() - listAt >= EVENT_REFRESH_MS) refreshList();
+      else listDue = true;
+      // 同期中は通知が続けて届くので、ほかは少し待ってまとめて反映する。
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
@@ -2068,9 +2099,9 @@ const MailView = memo(function MailView({
         void refreshSenderIconSettings();
         void refreshComposeFormat();
         void loadSignatureRules();
-        void loadFirstPage(selectionRef.current, false);
+        if (listDue) refreshList();
         setRefreshKey((key) => key + 1);
-      }, 300);
+      }, EVENT_REFRESH_MS);
     };
     const unsubscribe = subscribeEvents(handleEvent, {
       deviceId: deviceId(),
