@@ -193,6 +193,7 @@ import {
   isEditableTarget,
   resolveDesktopKey,
 } from "@/lib/desktop/browser-keys";
+import { onBeforeRestart } from "@/lib/desktop/restart";
 import { type DraftSaveResult, DraftSaver } from "@/lib/draft-saver";
 import { type ServerEvent, subscribeEvents } from "@/lib/events";
 import { formatScheduledDate } from "@/lib/format";
@@ -1426,9 +1427,16 @@ const MailView = memo(function MailView({
     const timer = setTimeout(keep, LOCAL_COPY_DELAY_MS);
     // 保存を待っている間にページを閉じたり再読み込みしたりしても、内容を失わない。
     window.addEventListener("pagehide", keep);
+    // 更新のための再起動 (デスクトップ版) の前には、入力が止まるのを待たずに保存する。
+    // 時間内に保存し終えなくても失わないよう、先に控えを置く (次に起動したときに保存し直す)。
+    const stopRestart = onBeforeRestart(async () => {
+      keep();
+      await saverRef.current?.flush();
+    });
     return () => {
       clearTimeout(timer);
       window.removeEventListener("pagehide", keep);
+      stopRestart();
     };
   }, [draft, draftDirty]);
 

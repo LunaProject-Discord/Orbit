@@ -8,6 +8,7 @@ mod fonts;
 mod launch;
 mod reminder_xml;
 mod reminders;
+mod session;
 mod settings;
 mod system_menu;
 mod taskbar;
@@ -37,9 +38,9 @@ use settings::Settings;
 
 pub(crate) const MAIN_WINDOW: &str = "main";
 /// 追加で開くウィンドウの名前の先頭 (後ろに番号が付く)。capabilities/default.json と合わせる。
-const EXTRA_WINDOW_PREFIX: &str = "window-";
+pub(crate) const EXTRA_WINDOW_PREFIX: &str = "window-";
 /// 追加で開けるウィンドウの数の上限。
-const MAX_EXTRA_WINDOWS: usize = 16;
+pub(crate) const MAX_EXTRA_WINDOWS: usize = 16;
 /// 通知が押されたときに画面へ送るイベント。
 pub(crate) const OPEN_MESSAGE_EVENT: &str = "desktop://open-message";
 /// アプリ専用の URL で開かれたときに画面へ送るイベント。
@@ -75,7 +76,16 @@ pub(crate) fn quit(app: &AppHandle) {
         .quitting
         .store(true, Ordering::SeqCst);
     // 取得済みのアプリ本体の更新があれば、ここで入れる (Windows はインストーラーが動き、終わると起動し直す)。
-    updater::install_pending(app);
+    // 入れる前に画面に下書きなどを保存してもらい、その返事を待つので、メインスレッド (トレイのメニューなど)
+    // を止めないよう別のスレッドで行う。
+    if updater::has_pending(app) {
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            updater::install_pending(&handle);
+            handle.exit(0);
+        });
+        return;
+    }
     app.exit(0);
 }
 
@@ -161,7 +171,7 @@ fn set_unread_count(app: AppHandle, count: u32) {
 }
 
 /// アプリの画面そのもの (同梱したファイル、開発時は dev サーバー) かどうか。
-fn is_app_url(url: &Url) -> bool {
+pub(crate) fn is_app_url(url: &Url) -> bool {
     match url.scheme() {
         "tauri" | "about" | "blob" | "data" => true,
         "http" | "https" => match url.host_str() {
@@ -193,7 +203,7 @@ fn platform_name() -> &'static str {
 /// 追加のウィンドウで開ける、アプリの画面のパスかどうか ("/mail/accounts/…/messages/…?window=message" など)。
 /// 以前の形 ("/accounts/…"、古い画面が渡すもの) も通す (画面が "/mail/…" に書き換える)。
 /// 画面から受け取った値をそのまま URL にしないよう、形を確かめる。
-fn is_app_path(path: &str) -> bool {
+pub(crate) fn is_app_path(path: &str) -> bool {
     path.len() <= 2048
         && path.starts_with('/')
         && !path.starts_with("//")
@@ -255,7 +265,7 @@ pub(crate) fn create_app_window(
 /// ウィンドウを作る。見た目と動きは、メインウィンドウの設定 (tauri.conf.json) にそろえる。
 /// path を渡すと、その画面を開く。popup は 1 つのことだけを出す追加のウィンドウ (メールや作成画面)
 /// で、少し小さく開く。product はタスクバーなどに出すアイコンのアプリ。
-fn create_window(
+pub(crate) fn create_window(
     app: &AppHandle,
     label: &str,
     path: Option<&str>,
@@ -398,7 +408,8 @@ pub fn run() {
             updater::native_update_configure,
             updater::native_update_status,
             updater::native_update_check,
-            updater::native_update_install_now
+            updater::native_update_install_now,
+            session::restart_prepared
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -415,12 +426,20 @@ pub fn run() {
             // メールのウィンドウ (メイン) は、新着メールと予定の通知を受け持つので、隠して作っておく
             // (トレイから出せる)。
             let requested = launch::requested_app(std::env::args());
-            match requested {
-                Some(launch::OrbitApp::Calendar) => {
+            // 更新のために再起動したのなら、再起動の前に開いていたウィンドウと画面を戻す (src/session.rs)。
+            let restored = session::take(&handle);
+            match (restored, requested) {
+                (Some(session), requested) => {
+                    session::restore(&handle, &session)?;
+                    if requested == Some(launch::OrbitApp::Calendar) {
+                        launch::open_app(&handle, launch::OrbitApp::Calendar);
+                    }
+                }
+                (None, Some(launch::OrbitApp::Calendar)) => {
                     create_app_window(&handle, launch::OrbitApp::Mail, false)?;
                     launch::open_app(&handle, launch::OrbitApp::Calendar);
                 }
-                _ => {
+                (None, _) => {
                     create_app_window(&handle, launch::OrbitApp::Mail, true)?;
                 }
             }

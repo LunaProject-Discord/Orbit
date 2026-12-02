@@ -482,9 +482,10 @@ pub fn app_update_ready(bundles: State<'_, WebBundles>) -> Result<(), String> {
 }
 
 /// 取得済みの版に切り替えるため、アプリを再起動する。
+/// 再起動の前に、開いているウィンドウと画面を書き残し、起動し直したら元どおりに開く (src/session.rs)。
 #[tauri::command]
-pub fn app_update_apply<R: Runtime>(
-    app: AppHandle<R>,
+pub async fn app_update_apply(
+    app: AppHandle,
     bundles: State<'_, WebBundles>,
 ) -> Result<(), String> {
     let pending = bundles
@@ -496,6 +497,7 @@ pub fn app_update_apply<R: Runtime>(
     if !pending {
         return Err("切り替える版がありません。".to_owned());
     }
+    crate::session::prepare_restart_async(&app).await;
     app.restart();
 }
 

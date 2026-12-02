@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::{show_main_window, MAIN_WINDOW};
+use crate::{session, show_main_window, MAIN_WINDOW};
 
 /// 状態が変わるたびに画面へ送るイベント (中身は NativeUpdateStatus)。
 pub const STATUS_EVENT: &str = "native-update://status";
@@ -282,7 +282,11 @@ pub async fn native_update_install_now(app: AppHandle) -> Result<(), String> {
                 version: update.version.clone(),
             },
         );
+        // 開いているウィンドウと画面を書き残し、起動し直したら元どおりに開く (src/session.rs)。
+        // Windows は install でインストーラーが動いてアプリが終わるので、その前に書き残す。
+        session::prepare_restart_async(&app).await;
         if let Err(error) = update.install(bytes) {
+            session::discard(&app);
             let message = format!("更新を入れられませんでした ({error})");
             set_phase(
                 &app,
@@ -296,6 +300,7 @@ pub async fn native_update_install_now(app: AppHandle) -> Result<(), String> {
     }
     let installed = state.installed.lock().ok().and_then(|value| value.clone());
     if installed.is_some() {
+        session::prepare_restart_async(&app).await;
         app.restart();
     }
     let available = state
@@ -329,7 +334,9 @@ pub async fn native_update_install_now(app: AppHandle) -> Result<(), String> {
             version: update.version.clone(),
         },
     );
+    session::prepare_restart_async(&app).await;
     if let Err(error) = update.install(bytes) {
+        session::discard(&app);
         let message = format!("更新を入れられませんでした ({error})");
         set_phase(
             &app,
@@ -342,11 +349,24 @@ pub async fn native_update_install_now(app: AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+/// 取得済みで、終了するときに入れる更新があるか。
+pub fn has_pending(app: &AppHandle) -> bool {
+    app.try_state::<UpdaterState>()
+        .and_then(|state| state.pending.lock().ok().map(|pending| pending.is_some()))
+        .unwrap_or(false)
+}
+
 /// 終了するときに呼ぶ。取得済みの更新があれば入れる (Windows はインストーラーが動き、終わると起動し直す)。
+/// 起動し直したときに元どおりに開けるよう、先に開いているウィンドウを書き残しておく (src/session.rs)。
+/// 画面の返事を待つので、メインスレッドでは呼ばない。
 pub fn install_pending(app: &AppHandle) {
     let Some(state) = app.try_state::<UpdaterState>() else {
         return;
     };
+    if !has_pending(app) {
+        return;
+    }
+    session::prepare_restart(app);
     let taken = state
         .pending
         .lock()
@@ -354,6 +374,7 @@ pub fn install_pending(app: &AppHandle) {
         .and_then(|mut pending| pending.take());
     if let Some((update, bytes)) = taken {
         if let Err(error) = update.install(bytes) {
+            session::discard(app);
             eprintln!("終了時の更新に失敗しました: {error}");
         }
     }
