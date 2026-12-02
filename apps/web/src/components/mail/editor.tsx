@@ -567,6 +567,20 @@ export function Editor({
     emit();
   }
 
+  // リンク先を入力している間も、リンクを付ける範囲が分かるよう、選んでいた範囲に色を残す
+  // (入力欄へフォーカスが移ると、本文の選択の色は消えてしまう)。本文を押したら消す。
+  useEffect(() => {
+    const editor = editorRef.current;
+    const range = savedRange.current;
+    if (!linkOpen || !editor || !range || range.collapsed) return;
+    const clear = keepSelectionMark(range);
+    editor.addEventListener("focusin", clear);
+    return () => {
+      editor.removeEventListener("focusin", clear);
+      clear();
+    };
+  }, [linkOpen, editorRef]);
+
   function openLink() {
     saveRange();
     setLinkUrl("");
@@ -930,7 +944,8 @@ export function Editor({
                 event.preventDefault();
                 event.stopPropagation();
                 setLinkOpen(false);
-                editorRef.current?.focus();
+                // 選んでいた範囲を選び直して本文へ戻る。
+                focusEditor();
               }
             }}
             className="h-8"
@@ -1035,6 +1050,24 @@ export function Editor({
       )}
     </>
   );
+}
+
+/** 選んでいた範囲に付ける色の名前 (globals.css の ::highlight)。 */
+const KEPT_SELECTION = "orbit-kept-selection";
+
+/**
+ * 範囲に、選択と同じ色を付ける (CSS Custom Highlight API)。本文の中身は変えない。
+ * 使えないブラウザーでは何もしない。戻り値で色を消す。
+ */
+function keepSelectionMark(range: Range): () => void {
+  if (typeof CSS === "undefined" || !("highlights" in CSS)) return () => {};
+  const highlight = new Highlight(range.cloneRange());
+  CSS.highlights.set(KEPT_SELECTION, highlight);
+  return () => {
+    if (CSS.highlights.get(KEPT_SELECTION) === highlight) {
+      CSS.highlights.delete(KEPT_SELECTION);
+    }
+  };
 }
 
 function ColorChoices({
