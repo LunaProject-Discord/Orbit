@@ -392,7 +392,7 @@ export function OutgoingList({
           const plain = row.actions.filter((action) => !action.remove);
           const removal = row.actions.filter((action) => action.remove);
           return (
-            <ContextMenu key={row.key}>
+            <ContextMenu lazy key={row.key}>
               <ContextMenuTrigger
                 render={
                   // biome-ignore lint/a11y/useKeyWithClickEvents: キーボードでは、行の先頭のチェックボックスで選ぶ

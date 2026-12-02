@@ -4,7 +4,21 @@ import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu
 import { cn } from "cn";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
-import { useMemo, useState } from "react";
+import {
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  type TriggerBridge,
+  TriggerCapture,
+  useBridgedElement,
+  useTriggerBridge,
+} from "@/components/ui/lazy-trigger";
 import {
   SheetCloseContext,
   SubSheetBackLabel,
@@ -16,20 +30,98 @@ import {
   useSubSheet,
 } from "@/components/ui/menu-sheet";
 
+/**
+ * lazy を付けた ContextMenu の内側で共有する値 (components/ui/lazy-trigger.tsx)。
+ * 行やフォルダのように数が多い場所では lazy を付け、初めて右クリック (長押し) されたときに
+ * Base UI のメニューを用意する。
+ */
+type LazyMenu = {
+  bridge: TriggerBridge;
+  signature: string | null;
+  setSignature: (signature: string | null) => void;
+  /** Base UI のメニューを用意したか (用意し始めたか)。 */
+  armed: boolean;
+  rootProps: Omit<ContextMenuPrimitive.Root.Props, "children" | "actionsRef">;
+  actionsRef: ContextMenuPrimitive.Root.Props["actionsRef"];
+  /** 用意する前に右クリックされた (指が触れた): メニューを用意して、その操作を送り直す。 */
+  request: (point: LazyMenuPoint) => void;
+  /** 送り直す操作を受け取る (1 度だけ)。 */
+  takePoint: () => LazyMenuPoint | null;
+};
+
+const LazyMenuContext = createContext<LazyMenu | null>(null);
+
+/** メニューを用意するきっかけになった操作 (右クリックか、指が触れた) と、その位置。 */
+type LazyMenuPoint = { kind: "mouse" | "touch"; x: number; y: number };
+
 function ContextMenu({
+  lazy = false,
+  ...props
+}: ContextMenuPrimitive.Root.Props & {
+  /**
+   * 初めて右クリック (長押し) されたときに、メニューを用意する。数が多い場所 (一覧の行、フォルダ) で使う。
+   * ContextMenuTrigger の render には要素を渡し、ContextMenuContent は ContextMenu の直下に置く。
+   */
+  lazy?: boolean;
+}) {
+  return lazy ? (
+    <LazyContextMenu {...props} />
+  ) : (
+    <EagerContextMenu {...props} />
+  );
+}
+
+function EagerContextMenu({
   actionsRef,
   ...props
 }: ContextMenuPrimitive.Root.Props) {
   // スマホ幅のシートを下へ払ったときに、メニュー全体を閉じられるようにする。
   const sheet = useSheetClose(actionsRef);
   return (
-    <SheetCloseContext.Provider value={sheet.value}>
-      <ContextMenuPrimitive.Root
-        data-slot="context-menu"
-        actionsRef={sheet.actionsRef}
-        {...props}
-      />
-    </SheetCloseContext.Provider>
+    // lazy なメニューの中に置いても、こちらはふつうに動かす。
+    <LazyMenuContext.Provider value={null}>
+      <SheetCloseContext.Provider value={sheet.value}>
+        <ContextMenuPrimitive.Root
+          data-slot="context-menu"
+          actionsRef={sheet.actionsRef}
+          {...props}
+        />
+      </SheetCloseContext.Provider>
+    </LazyMenuContext.Provider>
+  );
+}
+
+function LazyContextMenu({
+  children,
+  actionsRef,
+  ...rootProps
+}: ContextMenuPrimitive.Root.Props) {
+  const { bridge, signature, setSignature } = useTriggerBridge();
+  const [requested, setRequested] = useState(false);
+  const point = useRef<LazyMenuPoint | null>(null);
+  const value: LazyMenu = {
+    bridge,
+    signature,
+    setSignature,
+    // 外から開く指定 (open) があれば、最初から用意する。
+    armed:
+      requested || rootProps.open === true || rootProps.defaultOpen === true,
+    rootProps,
+    actionsRef,
+    request: (next) => {
+      point.current = next;
+      setRequested(true);
+    },
+    takePoint: () => {
+      const taken = point.current;
+      point.current = null;
+      return taken;
+    },
+  };
+  return (
+    <LazyMenuContext.Provider value={value}>
+      {children}
+    </LazyMenuContext.Provider>
   );
 }
 
@@ -43,6 +135,12 @@ function ContextMenuTrigger({
   className,
   ...props
 }: ContextMenuPrimitive.Trigger.Props) {
+  const lazy = useContext(LazyMenuContext);
+  if (lazy) {
+    return (
+      <LazyContextMenuTrigger lazy={lazy} className={className} {...props} />
+    );
+  }
   return (
     <ContextMenuPrimitive.Trigger
       data-slot="context-menu-trigger"
@@ -52,16 +150,99 @@ function ContextMenuTrigger({
   );
 }
 
-function ContextMenuContent({
+/**
+ * lazy な ContextMenu の受け口。要素は最初からいつも同じ場所に描き、メニューを用意したら、
+ * Base UI の Trigger が付けたい属性をこの要素へ移す (用意する前は、右クリックと長押しだけを見る)。
+ */
+function LazyContextMenuTrigger({
+  lazy,
+  render,
   className,
-  align = "start",
-  alignOffset = 4,
-  side = "right",
-  sideOffset = 0,
-  backdrop = true,
-  positionerClassName,
+  children,
+  ref,
   ...props
-}: ContextMenuPrimitive.Popup.Props &
+}: ContextMenuPrimitive.Trigger.Props & { lazy: LazyMenu }) {
+  const disabled = lazy.rootProps.disabled === true;
+  const { signature, request, takePoint, bridge } = lazy;
+  // 用意する前: 右クリック (Android の長押しも届く) と、指が触れたことを見る。
+  // 指が触れたら、その場でメニューを用意して、長押しの判定は Base UI に任せる。
+  const unarmed: Record<string, unknown> =
+    signature !== null
+      ? {}
+      : {
+          onContextMenu: (event: React.MouseEvent) => {
+            if (disabled) return;
+            event.preventDefault();
+            event.stopPropagation();
+            request({ kind: "mouse", x: event.clientX, y: event.clientY });
+          },
+          onTouchStart: (event: React.TouchEvent) => {
+            const touch = event.touches[0];
+            if (disabled || event.touches.length !== 1 || !touch) return;
+            event.stopPropagation();
+            request({ kind: "touch", x: touch.clientX, y: touch.clientY });
+          },
+          // 用意が終わる前に指が離れたら、長押しにしない。
+          onTouchEnd: () => void takePoint(),
+          onTouchCancel: () => void takePoint(),
+          style: { WebkitTouchCallout: "none" },
+        };
+  // メニューの用意ができたら、きっかけになった操作を送り直す (Base UI の処理が要素に付いた
+  // あとなので、ふつうの右クリックや、指が触れたところからの長押しと同じに扱われる)。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 用意ができたとき (signature が入ったとき) にだけ送り直す
+  useEffect(() => {
+    if (signature === null) return;
+    const point = takePoint();
+    const element = bridge.element;
+    if (!point || !element) return;
+    if (point.kind === "mouse") {
+      element.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: point.x,
+          clientY: point.y,
+          button: 2,
+        }),
+      );
+      return;
+    }
+    if (typeof Touch === "undefined" || typeof TouchEvent === "undefined") {
+      return;
+    }
+    const touch = new Touch({
+      identifier: Date.now(),
+      target: element,
+      clientX: point.x,
+      clientY: point.y,
+    });
+    element.dispatchEvent(
+      new TouchEvent("touchstart", {
+        bubbles: true,
+        cancelable: true,
+        touches: [touch],
+        targetTouches: [touch],
+        changedTouches: [touch],
+      }),
+    );
+  }, [signature]);
+  return useBridgedElement(
+    bridge,
+    isValidElement(render) ? render : <div />,
+    [
+      unarmed,
+      {
+        "data-slot": "context-menu-trigger",
+        ...props,
+        className: cn("select-none", className as string | undefined),
+      },
+    ],
+    ref as React.Ref<HTMLElement> | undefined,
+    children as React.ReactNode,
+  );
+}
+
+type ContextMenuContentProps = ContextMenuPrimitive.Popup.Props &
   Pick<
     ContextMenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
@@ -70,7 +251,67 @@ function ContextMenuContent({
     backdrop?: boolean;
     /** 重なりの順 (z-index) を変えるときなどに使う。 */
     positionerClassName?: string;
-  }) {
+  };
+
+function ContextMenuContent(props: ContextMenuContentProps) {
+  const lazy = useContext(LazyMenuContext);
+  if (!lazy) return <ContextMenuContentBody {...props} />;
+  // lazy なメニューは、初めて使われるまで何も用意しない。
+  if (!lazy.armed) return null;
+  return (
+    <ArmedContextMenu lazy={lazy}>
+      <ContextMenuContentBody {...props} />
+    </ArmedContextMenu>
+  );
+}
+
+/**
+ * lazy な ContextMenu が、使われてから用意する Base UI のメニュー。受け口 (Trigger) は何も描かず、
+ * 付けたい属性を LazyContextMenuTrigger の要素へ預ける。
+ */
+function ArmedContextMenu({
+  lazy,
+  children,
+}: {
+  lazy: LazyMenu;
+  children: React.ReactNode;
+}) {
+  const sheet = useSheetClose(lazy.actionsRef);
+  const { bridge, setSignature } = lazy;
+  return (
+    <LazyMenuContext.Provider value={null}>
+      <SheetCloseContext.Provider value={sheet.value}>
+        <ContextMenuPrimitive.Root
+          data-slot="context-menu"
+          actionsRef={sheet.actionsRef}
+          {...lazy.rootProps}
+        >
+          <ContextMenuPrimitive.Trigger
+            render={(props) => (
+              <TriggerCapture
+                props={props}
+                bridge={bridge}
+                onSignature={setSignature}
+              />
+            )}
+          />
+          {children}
+        </ContextMenuPrimitive.Root>
+      </SheetCloseContext.Provider>
+    </LazyMenuContext.Provider>
+  );
+}
+
+function ContextMenuContentBody({
+  className,
+  align = "start",
+  alignOffset = 4,
+  side = "right",
+  sideOffset = 0,
+  backdrop = true,
+  positionerClassName,
+  ...props
+}: ContextMenuContentProps) {
   const swipe = useSheetSwipe();
   return (
     <ContextMenuPrimitive.Portal>

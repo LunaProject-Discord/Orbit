@@ -902,7 +902,7 @@ function ViewItem({
       className={cn("relative", item.isDragging && "z-10 opacity-70")}
     >
       {dropLine}
-      <ContextMenu onOpenChange={onMenuOpenChange}>
+      <ContextMenu lazy onOpenChange={onMenuOpenChange}>
         <ContextMenuTrigger render={<div />}>
           <Hint label={label} side="right" whenClipped>
             <SidebarItem
@@ -998,7 +998,7 @@ function CategorySection({
         item.isDragging && "z-10 opacity-70",
       )}
     >
-      <ContextMenu onOpenChange={onMenuOpenChange}>
+      <ContextMenu lazy onOpenChange={onMenuOpenChange}>
         <ContextMenuTrigger render={<div ref={drop.setNodeRef} />}>
           <Hint label={category.name} side="right" whenClipped>
             <button
@@ -1153,7 +1153,7 @@ function AccountItem({
       )}
     >
       {dropLine}
-      <ContextMenu onOpenChange={onMenuOpenChange}>
+      <ContextMenu lazy onOpenChange={onMenuOpenChange}>
         <ContextMenuTrigger render={<div className="flex items-start" />}>
           <AccountToggle
             open={open}
@@ -1426,7 +1426,7 @@ function FolderItem({
       style={item.style}
       className={cn("relative", item.isDragging && "z-10 opacity-70")}
     >
-      <ContextMenu onOpenChange={props.onMenuOpenChange}>
+      <ContextMenu lazy onOpenChange={props.onMenuOpenChange}>
         <ContextMenuTrigger
           render={
             <div

@@ -156,7 +156,7 @@ export function DraftList({
           const firstRecipient =
             draft.to.list[0] ?? draft.cc.list[0] ?? draft.bcc.list[0];
           return (
-            <ContextMenu key={draft.id}>
+            <ContextMenu lazy key={draft.id}>
               <ContextMenuTrigger
                 render={
                   <li
