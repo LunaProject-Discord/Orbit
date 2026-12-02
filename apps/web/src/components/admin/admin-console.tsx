@@ -2,7 +2,11 @@
 
 import { cn } from "cn";
 import {
+  ArrowLeftIcon,
+  ChevronRightIcon,
+  GlobeIcon,
   KeyRoundIcon,
+  LockKeyholeIcon,
   LogOutIcon,
   type LucideIcon,
   ShieldCheckIcon,
@@ -10,11 +14,21 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { AdminAuthProvider, useAdminAuth } from "@/components/admin/admin-auth";
 import { AdminLogin } from "@/components/admin/admin-login";
 import { InvitationSettings } from "@/components/admin/invitation-settings";
-import { SsoSettings } from "@/components/admin/sso-settings";
+import { RegistrationSettings } from "@/components/admin/registration-settings";
+import {
+  PasswordLoginSettings,
+  SsoSettings,
+} from "@/components/admin/sso-settings";
 import { OrbitLogo } from "@/components/brand/orbit-logo";
 import {
   type SecurityClient,
@@ -54,58 +68,88 @@ import {
   renameAdminPasskey,
   startAdminTwoFactor,
 } from "@/lib/admin-api";
+import {
+  ADMIN_GROUPS,
+  ADMIN_PAGES,
+  type AdminGroup,
+  type AdminPage,
+  adminPagePath,
+  DEFAULT_ADMIN_PAGE,
+  parseAdminUrl,
+} from "@/lib/admin-route";
 import { ApiError, NetworkError } from "@/lib/api";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { formatShortDate } from "@/lib/format";
 import { registerPasskey } from "@/lib/passkey";
 import { isBundledApp } from "@/lib/server-url";
 
-/** 管理画面のページ。並びは画面に出す順。 */
-const SECTIONS = ["users", "invitations", "sso", "admins", "security"] as const;
-type Section = (typeof SECTIONS)[number];
+const GROUP_LABELS: Record<AdminGroup, string> = {
+  members: "利用者と登録",
+  login: "利用者のログイン",
+  admins: "管理者",
+};
 
-const SECTION_INFO: Record<
-  Section,
-  { label: string; description: string; icon: LucideIcon }
-> = {
+type PageInfo = {
+  label: string;
+  /** 狭い画面の一覧で、名前の下に出す短い説明。 */
+  summary: string;
+  /** ページの先頭に出す説明。 */
+  description: string;
+  icon: LucideIcon;
+};
+
+/** 管理画面のページの名前と説明。並びは ADMIN_PAGES の順。 */
+const PAGES: Record<AdminPage, PageInfo> = {
   users: {
     label: "利用者",
+    summary: "利用者の一覧と無効化",
     description:
-      "このサーバーで Orbit (メール・カレンダー・連絡先) を使っている人です。データは利用者ごとに分かれていて、管理画面からも中身は見えません。シングルサインオン先で消された人などは、無効にするとログインできなくなります。",
+      "このサーバーで Orbit (メール・カレンダー・連絡先) を使っている人です。データは利用者ごとに分かれていて、管理画面からも中身は見えません。退職した人やシングルサインオン先で削除された人は、無効にするとログインできなくなります。",
     icon: UsersIcon,
   },
   invitations: {
     label: "招待",
+    summary: "招待リンクの作成と使用状況",
     description:
-      "招待リンクを発行して、このサーバーの利用者を追加します。リンクを開いた人は、自分で名前・メールアドレス・パスワードを決めて登録できます。",
+      "招待リンクを作成して、このサーバーの利用者を増やします。リンクを開いた人は、自分で名前・メールアドレス・パスワードを決めて登録します。",
     icon: UserPlusIcon,
+  },
+  registration: {
+    label: "新規登録",
+    summary: "インスタンスの公開 (招待なしの登録)",
+    description:
+      "招待されていない人も、このサーバーで利用者を作れるようにするかを決めます。",
+    icon: GlobeIcon,
+  },
+  password: {
+    label: "パスワード",
+    summary: "パスワードでのログインの許可",
+    description:
+      "一般の利用者がパスワードでログインできるかを決めます。管理者のログインには影響しません。",
+    icon: LockKeyholeIcon,
   },
   sso: {
     label: "シングルサインオン",
+    summary: "ほかのサービスのアカウントでログイン",
     description:
-      "ほかのサービスのアカウント (OAuth 2.0 / OpenID Connect) で Orbit にログインできるようにします。管理者のログインには使えません。",
+      "ほかのサービスのアカウント (OAuth 2.0 / OpenID Connect) で、一般の利用者が Orbit にログインできるようにします。管理者のログインには使えません。",
     icon: KeyRoundIcon,
   },
   admins: {
     label: "管理者",
+    summary: "管理画面にログインできるアカウント",
     description:
-      "管理画面にログインできるアカウントです。管理者は Orbit のメール・カレンダー・連絡先は使えません。追加と削除は、サーバー上のコマンド (admin create / admin delete) で行います。",
+      "管理画面にログインできるアカウントです。管理者のアカウントでは、Orbit のメール・カレンダー・連絡先は使えません。追加と削除は、サーバー上のコマンド (admin create / admin delete) で行います。",
     icon: UserCogIcon,
   },
-  security: {
-    label: "ログインとセキュリティ",
+  account: {
+    label: "自分のアカウント",
+    summary: "パスワード・2 段階認証・パスキー",
     description:
-      "この管理者アカウントのパスワード、2 段階認証、パスキーを設定します。一般の利用者のアカウントとは別です。",
+      "ログイン中の管理者アカウントの名前、パスワード、2 段階認証、パスキーを設定します。一般の利用者のアカウントとは別です。",
     icon: ShieldCheckIcon,
   },
 };
-
-function sectionFromUrl(): Section {
-  const value = new URLSearchParams(window.location.search).get("section");
-  return (SECTIONS as readonly string[]).includes(value ?? "")
-    ? (value as Section)
-    : "users";
-}
 
 function loadMessageOf(error: unknown): string {
   if (error instanceof NetworkError) {
@@ -169,26 +213,53 @@ function AdminGate() {
   return <AdminShell admin={auth.admin} />;
 }
 
+/** 履歴の state に付ける印。一覧 (/admin) からページを開いたとき、戻るで一覧へ戻せるように。 */
+type HistoryState = { orbitAdminFromList?: boolean } | null;
+
+/** いまの URL のページ。以前の形 (?section=…) や知らないページなら、URL も書き換える。 */
+function pageFromLocation(): AdminPage | null {
+  const { page, canonical } = parseAdminUrl(
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+  if (canonical) window.history.replaceState(null, "", canonical);
+  return page;
+}
+
 function AdminShell({ admin }: { admin: Admin }) {
   const { signOut, refresh } = useAdminAuth();
-  const [section, setSection] = useState<Section>("users");
+  /** 選んでいるページ。null は選んでいない (/admin)。読み込み前は undefined。 */
+  const [page, setPage] = useState<AdminPage | null | undefined>(undefined);
   useEffect(() => {
-    setSection(sectionFromUrl());
-    const onPop = () => setSection(sectionFromUrl());
+    setPage(pageFromLocation());
+    const onPop = () => setPage(pageFromLocation());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const open = (next: Section) => {
-    setSection(next);
-    const url = next === "users" ? "/admin" : `/admin?section=${next}`;
-    window.history.pushState(null, "", url);
+  const open = (next: AdminPage) => {
+    if (next === page) return;
+    const state: HistoryState = { orbitAdminFromList: page === null };
+    window.history.pushState(state, "", adminPagePath(next));
+    setPage(next);
   };
 
-  const info = SECTION_INFO[section];
+  /** 狭い画面で、ページの一覧へ戻る。 */
+  const backToList = () => {
+    const state = window.history.state as HistoryState;
+    if (state?.orbitAdminFromList) {
+      window.history.back();
+      return;
+    }
+    window.history.pushState(null, "", adminPagePath(null));
+    setPage(null);
+  };
+
+  if (page === undefined) return null;
+  const shown = page ?? DEFAULT_ADMIN_PAGE;
+  const info = PAGES[shown];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="@container flex min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
         <OrbitLogo className="h-7" product="orbit" />
         <Badge variant="secondary">管理画面</Badge>
@@ -203,51 +274,104 @@ function AdminShell({ admin }: { admin: Admin }) {
           </Button>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="flex min-h-0 flex-1">
         <nav
           aria-label="管理画面のページ"
-          className="shrink-0 overflow-x-auto border-b p-2 md:w-56 md:border-r md:border-b-0"
+          className={cn(
+            "min-h-0 w-full overflow-y-auto p-2 @3xl:w-60 @3xl:shrink-0 @3xl:border-r",
+            page && "@max-3xl:hidden",
+          )}
         >
-          <ul className="flex gap-0.5 md:flex-col">
-            {SECTIONS.map((id) => {
-              const item = SECTION_INFO[id];
-              const Icon = item.icon;
-              return (
-                <li key={id} className="shrink-0">
-                  <button
-                    type="button"
-                    aria-current={section === id ? "page" : undefined}
-                    data-admin-section={id}
-                    onClick={() => open(id)}
-                    className={cn(
-                      "flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50",
-                      section === id && "bg-muted font-medium",
-                    )}
-                  >
-                    <Icon
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                    {item.label}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {ADMIN_GROUPS.map((group) => (
+            <section
+              key={group}
+              aria-labelledby={`admin-group-${group}`}
+              data-admin-group={group}
+              className="mb-2 last:mb-0"
+            >
+              <h2
+                id={`admin-group-${group}`}
+                className="px-3 pt-2 pb-1 font-medium text-muted-foreground text-xs"
+              >
+                {GROUP_LABELS[group]}
+              </h2>
+              <ul className="flex flex-col gap-0.5">
+                {ADMIN_PAGES[group].map((id: AdminPage) => {
+                  const item = PAGES[id];
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        aria-current={shown === id ? "page" : undefined}
+                        data-admin-page-link={id}
+                        onClick={() => open(id)}
+                        className={cn(
+                          "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 @3xl:py-1.5",
+                          page === id && "bg-muted font-medium",
+                          // ページを選んでいなくても、広い画面では最初のページが出ている。
+                          page === null &&
+                            id === DEFAULT_ADMIN_PAGE &&
+                            "@3xl:bg-muted @3xl:font-medium",
+                        )}
+                      >
+                        <item.icon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{item.label}</span>
+                          <span className="block truncate font-normal text-muted-foreground text-xs @3xl:hidden">
+                            {item.summary}
+                          </span>
+                        </span>
+                        <ChevronRightIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground @3xl:hidden"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </nav>
-        <main key={section} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main
+          // ページを切り替えたら、先頭から表示する。
+          key={shown}
+          data-admin-page={shown}
+          className={cn(
+            "min-h-0 min-w-0 flex-1 overflow-y-auto",
+            !page && "@max-3xl:hidden",
+          )}
+        >
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
             <div className="flex flex-col gap-1">
-              <h1 className="font-semibold text-lg">{info.label}</h1>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="管理画面のページの一覧へ戻る"
+                  onClick={backToList}
+                  className="-ml-2 @3xl:hidden"
+                >
+                  <ArrowLeftIcon />
+                </Button>
+                <h1 className="font-semibold text-lg">{info.label}</h1>
+              </div>
               <p className="text-muted-foreground text-sm">
                 {info.description}
               </p>
             </div>
-            {section === "users" && <MemberList />}
-            {section === "invitations" && <InvitationSettings />}
-            {section === "sso" && <SsoSettings />}
-            {section === "admins" && <AdminList self={admin} />}
-            {section === "security" && (
+            {shown === "users" && <MemberList onOpenPage={open} />}
+            {shown === "invitations" && <InvitationSettings />}
+            {shown === "registration" && (
+              <RegistrationSettings onOpenPage={open} />
+            )}
+            {shown === "password" && <PasswordLoginSettings />}
+            {shown === "sso" && <SsoSettings />}
+            {shown === "admins" && <AdminList self={admin} />}
+            {shown === "account" && (
               <AdminSecurity admin={admin} refresh={refresh} />
             )}
           </div>
@@ -286,7 +410,7 @@ function ListState(props: {
   error: string | null;
   loading: boolean;
   empty: boolean;
-  emptyText: string;
+  emptyText: ReactNode;
   onRetry: () => void;
 }) {
   if (props.error) {
@@ -316,7 +440,7 @@ function ListState(props: {
   return null;
 }
 
-function MemberList() {
+function MemberList({ onOpenPage }: { onOpenPage: (page: AdminPage) => void }) {
   const dateStyle = useDateStyle();
   const { items, error, reload } = useList<Member>(listMembers);
   /** 無効にする・戻す確認の相手。 */
@@ -355,7 +479,19 @@ function MemberList() {
         error={error}
         loading={items === null}
         empty={items?.length === 0}
-        emptyText="まだ利用者はいません。「招待」から招待リンクを発行してください。"
+        emptyText={
+          <>
+            まだ利用者はいません。
+            <button
+              type="button"
+              className="text-foreground underline underline-offset-4"
+              onClick={() => onOpenPage("invitations")}
+            >
+              招待リンクを作成
+            </button>
+            して、使う人に渡してください。
+          </>
+        }
         onRetry={() => void reload()}
       />
       {items && items.length > 0 && (

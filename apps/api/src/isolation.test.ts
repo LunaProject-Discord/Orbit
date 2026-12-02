@@ -1990,11 +1990,17 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       const list = (await (
         await request(adminToken, "GET", "/admin/invitations")
       ).json()) as {
-        invitations: { id: string; usedByEmail: string | null }[];
+        invitations: {
+          id: string;
+          uses: number;
+          usedBy: { email: string | null }[];
+        }[];
       };
-      expect(
-        list.invitations.find((row) => row.id === invite.id)?.usedByEmail,
-      ).toBe("carol@example.com");
+      const listed = list.invitations.find((row) => row.id === invite.id);
+      expect(listed?.uses).toBe(1);
+      expect(listed?.usedBy.map((use) => use.email)).toEqual([
+        "carol@example.com",
+      ]);
       expect(JSON.stringify(list)).not.toContain(invite.token);
       const members = (await (
         await request(adminToken, "GET", "/admin/users")

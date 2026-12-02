@@ -73,6 +73,48 @@ export async function setPasswordLogin(
 }
 
 /**
+ * インスタンスを公開しているか (招待なしの新規登録を受け付ける設定か。行が無ければしていない)。
+ * パスワードでのログインを止めているときは、この値にかかわらず登録できない (canSelfRegister)。
+ */
+export async function openRegistrationEnabled(
+  db: Pick<Database, "select">,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ value: serverSettings.openRegistration })
+    .from(serverSettings)
+    .where(eq(serverSettings.id, true));
+  return row?.value ?? false;
+}
+
+/** 招待なしで新規登録できるか (公開していて、パスワードでのログインも止めていない)。 */
+export async function canSelfRegister(
+  db: Pick<Database, "select">,
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      open: serverSettings.openRegistration,
+      password: serverSettings.passwordLogin,
+    })
+    .from(serverSettings)
+    .where(eq(serverSettings.id, true));
+  return (row?.open ?? false) && (row?.password ?? true);
+}
+
+/** インスタンスを公開するか (招待なしの新規登録を受け付けるか) を変える。 */
+export async function setOpenRegistration(
+  db: Database,
+  enabled: boolean,
+): Promise<void> {
+  await db
+    .insert(serverSettings)
+    .values({ id: true, openRegistration: enabled })
+    .onConflictDoUpdate({
+      target: serverSettings.id,
+      set: { openRegistration: enabled, updatedAt: sql`now()` },
+    });
+}
+
+/**
  * 利用者が無効にされているか。見つからない利用者は false (作ったばかりで、まだ確定して
  * いない利用者のセッションを作るとき (新規登録) に読むことがあるため)。
  */

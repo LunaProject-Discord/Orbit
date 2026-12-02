@@ -788,7 +788,7 @@ describe.skipIf(!adminUrl)("管理者アカウントの API", () => {
       // 使えない招待のままにしない (戻したら使える)。
       const [unused] = (
         await db.execute(
-          sql`select count(*)::int as n from invitations where used_at is null and label = '停止中'`,
+          sql`select count(*)::int as n from invitations where uses = 0 and label = '停止中'`,
         )
       ).rows as { n: number }[];
       expect(unused?.n).toBe(1);
@@ -814,6 +814,252 @@ describe.skipIf(!adminUrl)("管理者アカウントの API", () => {
           )
         ).status,
       ).toBe(200);
+    });
+  });
+
+  describe("招待の使用回数とインスタンスの公開", () => {
+    let token = "";
+    const accept = (inviteToken: string, address: string) =>
+      json("POST", "/v1/invitations/accept", {
+        token: inviteToken,
+        email: address,
+        name: "招待された人",
+        password: PASSWORD,
+      });
+    const issue = async (body: Record<string, unknown>) => {
+      const response = await json(
+        "POST",
+        "/v1/admin/invitations",
+        body,
+        bearer(token),
+      );
+      return response;
+    };
+    const tokenOf = (url: string) =>
+      new URL(url).searchParams.get("token") as string;
+    type Listed = {
+      id: string;
+      label: string | null;
+      expiresAt: string | null;
+      maxUses: number | null;
+      uses: number;
+      usedBy: { name: string | null; email: string | null; usedAt: string }[];
+    };
+    const list = async () =>
+      (
+        (await (
+          await json("GET", "/v1/admin/invitations", undefined, bearer(token))
+        ).json()) as { invitations: Listed[] }
+      ).invitations;
+
+    it("使用回数の上限まで登録でき、使用数と登録した人が一覧に出る", async () => {
+      token = (await adminLogin("root")).token as string;
+      const response = await issue({
+        label: "2 回",
+        maxUses: 2,
+        expiresInMinutes: null,
+      });
+      expect(response.status).toBe(201);
+      const issued = (await response.json()) as {
+        invitation: Listed;
+        url: string;
+      };
+      expect(issued.invitation).toMatchObject({
+        maxUses: 2,
+        uses: 0,
+        expiresAt: null,
+        usedBy: [],
+      });
+      const inviteToken = tokenOf(issued.url);
+
+      expect((await accept(inviteToken, "multi-1@example.com")).status).toBe(
+        201,
+      );
+      expect((await accept(inviteToken, "multi-2@example.com")).status).toBe(
+        201,
+      );
+      // 使い切ったら、確かめる段階から使えない。
+      const third = await accept(inviteToken, "multi-3@example.com");
+      expect(third.status).toBe(404);
+      expect(
+        (
+          await json(
+            "GET",
+            `/v1/invitations/lookup?token=${encodeURIComponent(inviteToken)}`,
+          )
+        ).status,
+      ).toBe(404);
+
+      const row = (await list()).find((item) => item.label === "2 回");
+      expect(row?.uses).toBe(2);
+      expect(row?.usedBy.map((use) => use.email).sort()).toEqual([
+        "multi-1@example.com",
+        "multi-2@example.com",
+      ]);
+    });
+
+    it("同じ招待を同時に使っても、上限を超えて作られない", async () => {
+      const issued = (await (
+        await issue({ label: "同時", maxUses: 1 })
+      ).json()) as { url: string };
+      const inviteToken = tokenOf(issued.url);
+      const results = await Promise.all([
+        accept(inviteToken, "race-1@example.com"),
+        accept(inviteToken, "race-2@example.com"),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 404]);
+      const row = (await list()).find((item) => item.label === "同時");
+      expect(row?.uses).toBe(1);
+      expect(row?.usedBy).toHaveLength(1);
+    });
+
+    it("登録に失敗したら、数えた回数を戻す", async () => {
+      const issued = (await (
+        await issue({ label: "戻す", maxUses: 1 })
+      ).json()) as { url: string };
+      // すでにある利用者のメールアドレスでは作れない。
+      const taken = await accept(tokenOf(issued.url), "multi-1@example.com");
+      expect(taken.status).toBe(409);
+      const row = (await list()).find((item) => item.label === "戻す");
+      expect(row?.uses).toBe(0);
+    });
+
+    it("メールアドレスを決めた招待は 1 回だけ。期限や回数の範囲外は 400", async () => {
+      expect(
+        (await issue({ email: "only@example.com", maxUses: 5 })).status,
+      ).toBe(400);
+      expect(
+        (await issue({ email: "only@example.com", maxUses: null })).status,
+      ).toBe(400);
+      expect((await issue({ maxUses: 0 })).status).toBe(400);
+      expect((await issue({ maxUses: 101 })).status).toBe(400);
+      expect((await issue({ expiresInMinutes: 10 })).status).toBe(400);
+      expect((await issue({ expiresInMinutes: 60 * 24 * 31 })).status).toBe(
+        400,
+      );
+      const ok = await issue({
+        label: "無制限",
+        maxUses: null,
+        expiresInMinutes: 30,
+      });
+      expect(ok.status).toBe(201);
+      const created = ((await ok.json()) as { invitation: Listed }).invitation;
+      expect(created.maxUses).toBeNull();
+      const minutes =
+        (new Date(created.expiresAt as string).getTime() - Date.now()) / 60_000;
+      expect(minutes).toBeGreaterThan(29);
+      expect(minutes).toBeLessThanOrEqual(30);
+    });
+
+    it("公開していなければ、招待なしの新規登録を断る。公開すると登録できる", async () => {
+      const signUpBody = (address: string) => ({
+        name: "公開で登録",
+        email: address,
+        password: PASSWORD,
+      });
+      const features = async () =>
+        (await (await json("GET", "/v1/auth-features")).json()) as {
+          signUp: boolean;
+        };
+
+      expect((await features()).signUp).toBe(false);
+      const closed = await json(
+        "POST",
+        "/v1/sign-up",
+        signUpBody("open-1@example.com"),
+      );
+      expect(closed.status).toBe(403);
+      expect(((await closed.json()) as { error: string }).error).toBe(
+        "registration_closed",
+      );
+
+      const settings = await json(
+        "GET",
+        "/v1/admin/registration",
+        undefined,
+        bearer(token),
+      );
+      expect(await settings.json()).toEqual({
+        openRegistration: false,
+        passwordLogin: true,
+      });
+      // 一般の利用者や、ログインしていない人は変えられない。
+      expect(
+        (
+          await json("PUT", "/v1/admin/registration", {
+            openRegistration: true,
+          })
+        ).status,
+      ).toBe(401);
+      const opened = await json(
+        "PUT",
+        "/v1/admin/registration",
+        { openRegistration: true },
+        bearer(token),
+      );
+      expect(opened.status).toBe(200);
+      expect((await features()).signUp).toBe(true);
+
+      const created = await json(
+        "POST",
+        "/v1/sign-up",
+        signUpBody("open-1@example.com"),
+      );
+      expect(created.status).toBe(201);
+      // 登録と同時のセッションは残さない。通常の手順でログインできる。
+      const sessions = await db.execute(
+        sql`select count(*)::int as n from sessions s join users u on u.id = s.user_id where u.email = 'open-1@example.com'`,
+      );
+      expect((sessions.rows[0] as { n: number }).n).toBe(0);
+      expect(
+        (
+          await json("POST", "/v1/auth/sign-in/email", {
+            email: "open-1@example.com",
+            password: PASSWORD,
+          })
+        ).status,
+      ).toBe(200);
+      // 公開で登録した人のメールアドレスは、確かめたものとして扱わない。
+      const verified = await db.execute(
+        sql`select email_verified from users where email = 'open-1@example.com'`,
+      );
+      expect(
+        (verified.rows[0] as { email_verified: boolean }).email_verified,
+      ).toBe(false);
+
+      const duplicate = await json(
+        "POST",
+        "/v1/sign-up",
+        signUpBody("OPEN-1@example.com"),
+      );
+      expect(duplicate.status).toBe(409);
+
+      // パスワードでのログインを止めると、公開していても登録できない。
+      await json(
+        "PUT",
+        "/v1/admin/login-settings",
+        { passwordLogin: false },
+        bearer(token),
+      );
+      expect((await features()).signUp).toBe(false);
+      expect(
+        (await json("POST", "/v1/sign-up", signUpBody("open-2@example.com")))
+          .status,
+      ).toBe(403);
+      await json(
+        "PUT",
+        "/v1/admin/login-settings",
+        { passwordLogin: true },
+        bearer(token),
+      );
+
+      await json(
+        "PUT",
+        "/v1/admin/registration",
+        { openRegistration: false },
+        bearer(token),
+      );
+      expect((await features()).signUp).toBe(false);
     });
   });
 
