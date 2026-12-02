@@ -1,4 +1,5 @@
 import {
+  accountHolidayRegion,
   type CalendarSyncReason,
   GOOGLE_CALENDAR_SCOPES,
   type GoogleOAuthConfig,
@@ -7,6 +8,7 @@ import {
 } from "@orbit/core";
 import {
   accounts,
+  adoptAccountHolidayRegions,
   calendars,
   type Database,
   listEventEtags,
@@ -16,7 +18,7 @@ import {
   userOwnAddresses,
 } from "@orbit/db";
 import { and, eq } from "drizzle-orm";
-import { recordChanges } from "../changes.js";
+import { recordChanges, recordHolidayChanges } from "../changes.js";
 import { writeCalendarProps } from "./calendar-props.js";
 import { ingestEventDelta, lockCalendarAccount } from "./ingest.js";
 import { processEventOutbox } from "./outbox.js";
@@ -31,6 +33,7 @@ import {
   type RemoteEvent,
   toAccountCalendarInput,
 } from "./provider.js";
+import { calendarFingerprint } from "./reminder-indexer.js";
 import { createCalendarAuth } from "./tokens.js";
 
 const MIN_BACKOFF_MS = 5_000;
@@ -463,6 +466,55 @@ export class AccountCalendarSync {
         deleted,
       );
     });
+    await this.adoptHolidays();
+  }
+
+  /**
+   * アカウントの祝日のカレンダーは画面に出さず、その国や地域を Orbit の祝日の設定に足す
+   * (docs/holidays.md。一度足した国や地域は、利用者が外しても足し直さない)。
+   * 以前に通知をオンにしていた祝日のカレンダーは、通知の控えを作り直してもらう
+   * (calendarNotifies が通知しないと答えるようになったので、残っている通知を消す)。
+   */
+  private async adoptHolidays() {
+    const rows = await this.db
+      .select()
+      .from(calendars)
+      .where(
+        and(
+          eq(calendars.accountId, this.account.id),
+          eq(calendars.source, this.provider.source),
+        ),
+      );
+    const holidays = rows.flatMap((row) => {
+      const region = accountHolidayRegion(row);
+      return region ? [{ row, region }] : [];
+    });
+    if (holidays.length === 0) return;
+    try {
+      await adoptAccountHolidayRegions(
+        this.db,
+        this.account.userId,
+        holidays.map(({ region }) => region),
+        recordHolidayChanges,
+      );
+    } catch (error) {
+      // 祝日の設定に足せなくても、カレンダーの同期は続ける (次に一覧を取るときにやり直す)。
+      this.log(
+        `アカウントの祝日を取り込めませんでした: ${describeError(error)}`,
+      );
+    }
+    const stale = holidays
+      .filter(
+        ({ row }) =>
+          row.remindersHash !== null &&
+          row.remindersHash !== calendarFingerprint(row),
+      )
+      .map(({ row }) => row.id);
+    if (stale.length > 0) {
+      await this.db.transaction((tx) =>
+        recordChanges(tx, this.account.userId, "calendar", "upsert", stale),
+      );
+    }
   }
 
   /**

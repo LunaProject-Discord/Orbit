@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { zValidator } from "@hono/zod-validator";
 import {
+  ALL_DAY_MIN_MINUTES,
   ATTENDEE_EDITABLE_FIELDS,
+  accountHolidayRegion,
   CALENDAR_WRITEBACK_SOURCES,
   type CalendarSyncNotification,
   CHANNEL_CALENDAR_SYNC,
@@ -22,6 +24,7 @@ import {
   type InvitePerson,
   type InviteRole,
   inviteRole,
+  isAccountHolidaysCalendar,
   isBirthdaysCalendar,
   isEmptyEventSearch,
   isHolidaysCalendar,
@@ -30,6 +33,7 @@ import {
   MY_RESPONSE_FIELD,
   matchEventSearch,
   normalizeRecurrenceId,
+  ownDefaultReminders,
   parseEventSearch,
   planImip,
   REMINDER_MAX_MINUTES,
@@ -66,6 +70,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -122,7 +127,6 @@ import {
 } from "../lib/event-rows.js";
 import {
   eventSearchCondition,
-  hasCalendarTerm,
   searchCalendarNames,
 } from "../lib/event-search-sql.js";
 import {
@@ -212,14 +216,32 @@ const calendarPatch = z
     /** 予定の通知 (段取り 9)。null は種類ごとの既定 (購読・祝日・誕生日はオフ、ほかはオン)。 */
     notify: z.boolean().nullable(),
     /**
-     * 既定のリマインダー。相手側に既定を持たないカレンダー (Orbit 内と購読) だけ変えられる。
-     * null と空の配列は「既定の通知なし」。
+     * 時刻のある予定の既定のリマインダー。相手側に既定を持たないカレンダー (Orbit 内と購読) だけ
+     * 変えられる。null は利用者ごとの既定 (calendar_notifications.timedMinutes) に従い、空の配列は
+     * 「既定の通知なし」。
      */
     defaultReminders: z
       .array(
         z.object({
           method: z.enum(["display", "email"]),
           minutes: z.number().int().min(0).max(REMINDER_MAX_MINUTES),
+        }),
+      )
+      .max(MAX_DEFAULT_REMINDERS)
+      .nullable(),
+    /**
+     * 終日の予定の既定のリマインダー (開始日の 0:00 の何分前か。負は当日)。defaultReminders と
+     * 同じカレンダーだけ変えられる。null は利用者ごとの既定 (allDayMinutes) に従う。
+     */
+    defaultAllDayReminders: z
+      .array(
+        z.object({
+          method: z.enum(["display", "email"]),
+          minutes: z
+            .number()
+            .int()
+            .min(ALL_DAY_MIN_MINUTES)
+            .max(REMINDER_MAX_MINUTES),
         }),
       )
       .max(MAX_DEFAULT_REMINDERS)
@@ -575,7 +597,13 @@ function publicCalendar(
     sortOrder: row.sortOrder,
     url: row.url,
     pollIntervalSeconds: row.pollIntervalSeconds,
-    defaultReminders: row.defaultReminders ?? [],
+    /**
+     * 時刻のある予定の既定のリマインダー。null は利用者ごとの既定に従う (相手側が既定を持つ
+     * Google・Microsoft は null にしない)。
+     */
+    defaultReminders: ownDefaultReminders(row),
+    /** 終日の予定の既定のリマインダー。null は利用者ごとの既定に従う。 */
+    defaultAllDayReminders: row.defaultAllDayReminders ?? null,
     /** 既定のリマインダーを PATCH で変えられるか。 */
     defaultRemindersEditable: OWN_DEFAULT_REMINDER_SOURCES.has(row.source),
     /** 予定の通知が効くか (calendars.notify が null なら種類ごとの既定)。 */
@@ -586,6 +614,11 @@ function publicCalendar(
     birthdays: isBirthdaysCalendar(row),
     /** 祝日のカレンダー (画面では 1 つの「祝日」にまとめて出す)。 */
     holidays: isHolidaysCalendar(row),
+    /**
+     * アカウントの祝日のカレンダーで、国や地域が分かったもの (その国や地域の ID)。画面には出さず、
+     * Orbit の祝日 (worker が設定に足す) で出す (docs/holidays.md)。ほかは null。
+     */
+    holidayRegion: accountHolidayRegion(row),
     lastSyncedAt: row.lastSyncedAt,
     lastError: row.lastError,
     updatedAt: row.updatedAt,
@@ -1453,7 +1486,8 @@ export function calendarRoutes({
           return "read_only" as const;
         }
         if (
-          body.defaultReminders !== undefined &&
+          (body.defaultReminders !== undefined ||
+            body.defaultAllDayReminders !== undefined) &&
           !OWN_DEFAULT_REMINDER_SOURCES.has(row.source)
         ) {
           return "read_only" as const;
@@ -1756,19 +1790,20 @@ export function calendarRoutes({
     if (isEmptyEventSearch(search)) return c.json({ events: [] });
     // during: は繰り返しを展開しないと決まらないので、SQL では広めに候補を取り、1 件ずつ確かめる。
     const period = hasEventSearchPeriod(search);
-    const calendarRows =
-      period || hasCalendarTerm(search)
-        ? await db
-            .select({
-              id: calendars.id,
-              name: calendars.name,
-              source: calendars.source,
-              remoteId: calendars.remoteId,
-              providerState: calendars.providerState,
-            })
-            .from(calendars)
-            .where(eq(calendars.userId, userId))
-        : [];
+    // カレンダーの行は、画面に出さないアカウントの祝日を除くためにも読む。
+    const calendarRows = await db
+      .select({
+        id: calendars.id,
+        name: calendars.name,
+        source: calendars.source,
+        remoteId: calendars.remoteId,
+        providerState: calendars.providerState,
+      })
+      .from(calendars)
+      .where(eq(calendars.userId, userId));
+    const hidden = calendarRows
+      .filter((row) => isAccountHolidaysCalendar(row))
+      .map((row) => row.id);
     const condition = eventSearchCondition(search, {
       userId,
       timeZone,
@@ -1777,7 +1812,13 @@ export function calendarRoutes({
     const query = db
       .select()
       .from(events)
-      .where(and(eq(events.userId, userId), condition))
+      .where(
+        and(
+          eq(events.userId, userId),
+          condition,
+          hidden.length > 0 ? notInArray(events.calendarId, hidden) : undefined,
+        ),
+      )
       .orderBy(...searchOrder(sort, order));
     if (!period) {
       return c.json({

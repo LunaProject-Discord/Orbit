@@ -463,6 +463,13 @@
       "when": 1796181120396,
       "tag": "0065_invitation_uses",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796182212103,
+      "tag": "0066_calendar_default_all_day_reminders",
+      "breakpoints": true
     }
   ]
 }

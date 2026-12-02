@@ -5,6 +5,11 @@ import type { Calendar } from "@/lib/calendar/api";
  * 「誕生日」に。祝日も同じく、あおいさんの希望)。Google・Outlook のアカウントごとの誕生日・祝日の
  * カレンダーと Orbit のものを、サイドバーでは「誕生日」「祝日」1 つずつとして出し、表示・通知の
  * 切り替えはまとめた全部に効かせる。予定は同じ日に同じ名前のものを 1 つにする (dedupeMerged)。
+ *
+ * アカウントの祝日のうち国や地域が分かったもの (サーバーが holidayRegion を付ける) は、まとめる
+ * 前に除く (isHiddenAccountHolidays)。その国や地域はサーバーが Orbit の祝日の設定に足すので、
+ * Orbit の祝日として出る (docs/holidays.md)。まとめるのは、国や地域が分からないアカウントの祝日
+ * (宗教の祝日など) と古いサーバーのときだけ。
  */
 
 export type MergeKind = "birthdays" | "holidays";
@@ -17,6 +22,21 @@ const KINDS: readonly { kind: MergeKind; id: string; name: string }[] = [
 /** まとめた「誕生日」の ID (サーバーのカレンダーの ID とは重ならない)。 */
 export const MERGED_BIRTHDAYS_ID = "orbit:birthdays";
 export const MERGED_HOLIDAYS_ID = "orbit:holidays";
+
+/**
+ * 画面に出さないアカウントの祝日のカレンダーか (国や地域が分かり、Orbit の祝日で出すもの)。
+ * サイドバー・予定の表示・検索・カレンダーの選択・通知の設定のどこにも出さない
+ * (端末の控えの client と、listCalendars が除く)。
+ */
+export function isHiddenAccountHolidays(
+  calendar: Pick<Calendar, "source" | "holidayRegion">,
+): boolean {
+  return (
+    calendar.source !== "holidays" &&
+    typeof calendar.holidayRegion === "string" &&
+    calendar.holidayRegion !== ""
+  );
+}
 
 /** まとめる種類のカレンダーなら、その種類。 */
 export function mergeKindOf(
@@ -57,7 +77,10 @@ export function mergeCalendars(calendars: readonly Calendar[]): Calendar[] {
   const result: Calendar[] = [];
   for (const { kind, id, name } of KINDS) {
     const members = calendars
-      .filter((calendar) => mergeKindOf(calendar) === kind)
+      .filter(
+        (calendar) =>
+          mergeKindOf(calendar) === kind && !isHiddenAccountHolidays(calendar),
+      )
       .sort((a, b) => Number(b.source === kind) - Number(a.source === kind));
     const first = members[0];
     if (!first) continue;

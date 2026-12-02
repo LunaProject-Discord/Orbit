@@ -115,6 +115,7 @@ export function makeCalendarRow(
     pushChannelId: null,
     pushExpiresAt: null,
     defaultReminders: null,
+    defaultAllDayReminders: null,
     providerState: null,
     imipAccountId: null,
     expandedUntil: null,

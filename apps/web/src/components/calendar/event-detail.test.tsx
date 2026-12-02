@@ -271,12 +271,13 @@ describe("rsvpNote", () => {
 });
 
 describe("予定の詳細の通知の表示", () => {
-  const ready = (allDay: { minutes: number } | null) => ({
+  const ready = (allDayMinutes: number[], timedMinutes: number[] = []) => ({
     status: "ready" as const,
     value: {
       calendarNotifications: {
         ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-        allDay,
+        allDayMinutes,
+        timedMinutes,
       },
       timeZone: "Asia/Tokyo",
     },
@@ -291,17 +292,39 @@ describe("予定の詳細の通知の表示", () => {
         { useDefaultReminders: true, reminders: [] },
         false,
         cal,
-        ready(null),
+        ready([]),
       ),
     ).toEqual(["10 分前に通知"]);
   });
 
+  it("カレンダーに既定が無ければ、利用者ごとの既定 (複数) を出す", () => {
+    const value = { useDefaultReminders: true, reminders: [] };
+    const own = calendar({ defaultReminders: null });
+    expect(eventReminderLabels(value, false, own, ready([], [60, 10]))).toEqual(
+      ["10 分前に通知", "1 時間前に通知"],
+    );
+    expect(
+      eventReminderLabels(
+        value,
+        true,
+        calendar({
+          defaultAllDayReminders: [{ method: "display", minutes: 420 }],
+        }),
+        ready([-540, 900]),
+      ),
+    ).toEqual(["1 日前 17:00に通知"]);
+    expect(eventReminderLabels(value, true, own, ready([-540, 900]))).toEqual([
+      "当日 9:00に通知",
+      "1 日前 9:00に通知",
+    ]);
+  });
+
   it("終日の予定の既定は、利用者ごとの終日の既定", () => {
     const value = { useDefaultReminders: true, reminders: [] };
-    expect(
-      eventReminderLabels(value, true, cal, ready({ minutes: -540 })),
-    ).toEqual(["当日 9:00に通知"]);
-    expect(eventReminderLabels(value, true, cal, ready(null))).toEqual([]);
+    expect(eventReminderLabels(value, true, cal, ready([-540]))).toEqual([
+      "当日 9:00に通知",
+    ]);
+    expect(eventReminderLabels(value, true, cal, ready([]))).toEqual([]);
     // 古いサーバーでは、今までどおりカレンダーの既定 (表示は終日の形)。
     expect(
       eventReminderLabels(value, true, cal, {
@@ -323,7 +346,7 @@ describe("予定の詳細の通知の表示", () => {
         },
         true,
         cal,
-        ready({ minutes: -540 }),
+        ready([-540]),
       ),
     ).toEqual(["1 日前 9:00に通知", "当日 8:00にメール"]);
   });

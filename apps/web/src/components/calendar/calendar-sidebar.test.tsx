@@ -165,7 +165,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     container.remove();
   });
 
-  it("名前とアドレスを 2 行に出し、印のボタンと名前のダブルクリックで開閉し、名前を押すとそれだけ表示する", () => {
+  it("名前とアドレスを 2 行に出し、印と名前を押すと開閉し、右端のボタンでそれだけ表示する", () => {
     const today = Temporal.PlainDate.from("2026-11-27");
     const shownOnly: string[][] = [];
     const setVisible: [number, boolean][] = [];
@@ -210,7 +210,9 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
       '[aria-label="仕事 のカレンダーを折りたたむ"]',
     );
     expect(mark).not.toBeNull();
-    const name = mark?.nextElementSibling as HTMLButtonElement;
+    const name = mark?.nextElementSibling?.querySelector(
+      "button[aria-expanded]",
+    ) as HTMLButtonElement;
     const lines = [...name.querySelectorAll("span.block")].map(
       (line) => line.textContent,
     );
@@ -220,68 +222,23 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     act(() => mark?.click());
     expect(rows()).toBe(0);
     expect(name.getAttribute("aria-expanded")).toBe("false");
-    // 名前は、押すとそのまとまりのカレンダーだけを表示し (開閉はしない)、ダブルクリックで開閉する。
+    // 名前を押すと開閉する (「だけ表示」にはしない)。
     act(() => name.click());
-    expect(rows()).toBe(0);
-    expect(shownOnly).toHaveLength(1);
-    expect(shownOnly[0]).toHaveLength(1);
+    expect(rows()).toBe(1);
+    expect(name.getAttribute("aria-expanded")).toBe("true");
+    expect(shownOnly).toHaveLength(0);
+    // ダブルクリックでは何もしない (2 回の開閉で元に戻るだけ)。
     act(() => {
       name.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
     expect(rows()).toBe(1);
-    // マウスでのダブルクリックは開閉だけ (1 回目のクリックで「だけ表示」にしない)。
-    vi.useFakeTimers();
-    try {
-      const before = shownOnly.length;
-      const mouse = (type: string, detail: number) =>
-        act(() => {
-          name.dispatchEvent(new MouseEvent(type, { bubbles: true, detail }));
-        });
-      mouse("click", 1);
-      mouse("click", 2);
-      mouse("dblclick", 2);
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-      expect(rows()).toBe(0);
-      expect(shownOnly).toHaveLength(before);
-      // 1 回だけ押したときは、少し待ってから「だけ表示」にする。
-      mouse("click", 1);
-      expect(shownOnly).toHaveLength(before);
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-      expect(shownOnly).toHaveLength(before + 1);
-      mouse("dblclick", 2);
-      expect(rows()).toBe(1);
-      // 間隔ぎりぎりで 2 回目を押し始め、離すのが待ち時間のあとになっても、開閉だけにする
-      // (2 回目を押し始めた時点で「だけ表示」を取り消す)。
-      const after = shownOnly.length;
-      const down = () =>
-        act(() => {
-          name.dispatchEvent(
-            new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
-          );
-        });
-      down();
-      mouse("click", 1);
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
-      down();
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-      mouse("click", 2);
-      mouse("dblclick", 2);
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-      expect(shownOnly).toHaveLength(after);
-      expect(rows()).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    // 右端のボタンで、そのまとまりのカレンダーだけを表示する (開閉はしない)。
+    const only = container.querySelector<HTMLButtonElement>(
+      '[aria-label="仕事 のカレンダーだけ表示"]',
+    );
+    act(() => only?.click());
+    expect(shownOnly).toEqual([["仕事の予定"]]);
+    expect(rows()).toBe(1);
     // 小さなカレンダーの下の「すべて表示」「すべて非表示」。
     const button = (label: string) =>
       [...container.querySelectorAll("button")].find(

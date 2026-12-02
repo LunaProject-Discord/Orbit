@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  addAccountHolidayRegions,
   googleHolidayEvents,
   HOLIDAYS_VERSION,
   type HolidayEvent,
@@ -212,6 +213,49 @@ export async function ensureHolidayCalendars(
     }
     return changed;
   });
+}
+
+/**
+ * アカウントの祝日のカレンダーで見つけた国や地域 (@orbit/core の accountHolidayRegion) を、
+ * 利用者の祝日の設定に足し、Orbit の祝日のカレンダーをそろえる (取得は worker の次の確認で
+ * 始まる)。一度取り込んだ国や地域は calendar_holidays.fromAccounts に残し、利用者が設定から
+ * 外しても足し直さない。上限の 10 か所は超えない。設定を変えたら true。
+ */
+export async function adoptAccountHolidayRegions(
+  db: Database,
+  userId: string,
+  found: readonly string[],
+  record: HolidayChangeRecorder,
+  now = new Date(),
+): Promise<boolean> {
+  if (found.length === 0) return false;
+  const read = async (executor: Database | Tx, lock: boolean) => {
+    const query = executor
+      .select({ calendarHolidays: userSettings.calendarHolidays })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId));
+    const [row] = await (lock ? query.for("update") : query);
+    return row?.calendarHolidays ?? null;
+  };
+  // 取り込み済みなら、何も書かない (カレンダーの一覧を取るたびに呼ばれる)。
+  if (addAccountHolidayRegions(await read(db, false), found) === null) {
+    return false;
+  }
+  const changed = await db.transaction(async (tx) => {
+    // 設定の保存 (PUT /settings/calendar-holidays) と重ならないように、行を押さえてから読み直す。
+    const next = addAccountHolidayRegions(await read(tx, true), found);
+    if (next === null) return false;
+    await tx
+      .insert(userSettings)
+      .values({ userId, calendarHolidays: next })
+      .onConflictDoUpdate({
+        target: userSettings.userId,
+        set: { calendarHolidays: next },
+      });
+    return true;
+  });
+  if (changed) await ensureHolidayCalendars(db, userId, record, now);
+  return changed;
 }
 
 type Feed =

@@ -8,7 +8,7 @@ import {
   relativeDayWord,
 } from "./date-format.js";
 import type { InviteErrorCode, RsvpStatus } from "./event-invite.js";
-import type { PlannedReminder } from "./reminders.js";
+import { clampReminderMinutes, type PlannedReminder } from "./reminders.js";
 
 /**
  * 予定の通知 (段取り 9) で端末へ送る内容の型と文言。worker (Web Push・FCM)、API (SSE)、
@@ -268,18 +268,31 @@ export type CalendarNotificationSettings = {
   changes: boolean;
   /** 自分が主催した予定への返事の到着 (9 では未使用。設計 13 章の 5)。 */
   replies: boolean;
-  /** 終日の予定の通知。minutes は開始日の 0:00 の何分前か (負は当日)。null はオフ。 */
-  allDay: { minutes: number } | null;
+  /**
+   * 終日の予定の既定の通知 (複数)。値は開始日の 0:00 の何分前か (負は当日)。空は通知しない。
+   * カレンダーごとの既定 (calendars.defaultAllDayReminders) が無いカレンダーに使う。
+   */
+  allDayMinutes: number[];
+  /**
+   * 時刻のある予定の既定の通知 (複数)。値は開始の何分前か。空は通知しない。
+   * カレンダーが自分の既定 (calendars.defaultReminders) を持たないときに使う
+   * (Google・Microsoft のように相手側が既定を持つカレンダーには使わない)。
+   */
+  timedMinutes: number[];
   /** 通知に予定の内容を出すか。private はサーバーの push の題名・本文を伏せる。 */
   detail: CalendarNotificationDetail;
 };
+
+/** 既定の通知の数の上限 (終日・時刻ありそれぞれ。Google の既定の通知と同じ 5 件)。 */
+export const MAX_DEFAULT_NOTIFICATIONS = 5;
 
 export const DEFAULT_CALENDAR_NOTIFICATION_SETTINGS: CalendarNotificationSettings =
   {
     invites: true,
     changes: true,
     replies: false,
-    allDay: { minutes: -540 },
+    allDayMinutes: [-540],
+    timedMinutes: [],
     detail: "full",
   };
 
@@ -290,7 +303,29 @@ export type CalendarNotificationSettingsBody = {
   timeZone: string | null;
 };
 
-/** 保存してあった設定を読む。形の合わない項目は標準の値にする。 */
+/**
+ * 既定の通知の分の一覧を読む。整数だけを範囲に丸め、重なりを除いて小さい順に並べ、
+ * 上限の数までにする。配列でなければ null。
+ */
+export function readDefaultMinutes(
+  value: unknown,
+  allDay: boolean,
+): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const result = new Set<number>();
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isInteger(item)) continue;
+    const minutes = clampReminderMinutes(item, allDay);
+    if (minutes !== null) result.add(minutes);
+  }
+  return [...result].sort((a, b) => a - b).slice(0, MAX_DEFAULT_NOTIFICATIONS);
+}
+
+/**
+ * 保存してあった設定を読む。形の合わない項目は標準の値にする。
+ * 終日の既定は、今の形 (allDayMinutes: number[]) が無ければ古い形 (allDay: { minutes } | null。
+ * null はオフ) から読む。
+ */
 export function readCalendarNotificationSettings(
   saved: unknown,
 ): CalendarNotificationSettings {
@@ -301,25 +336,46 @@ export function readCalendarNotificationSettings(
   const defaults = DEFAULT_CALENDAR_NOTIFICATION_SETTINGS;
   const flag = (key: "invites" | "changes" | "replies") =>
     typeof record[key] === "boolean" ? (record[key] as boolean) : defaults[key];
-  let allDay = defaults.allDay;
-  if (record.allDay === null) {
-    allDay = null;
-  } else if (typeof record.allDay === "object" && record.allDay !== null) {
-    const minutes = (record.allDay as { minutes?: unknown }).minutes;
-    if (typeof minutes === "number" && Number.isInteger(minutes)) {
-      allDay = { minutes };
+  let allDayMinutes = readDefaultMinutes(record.allDayMinutes, true);
+  if (allDayMinutes === null) {
+    allDayMinutes = [...defaults.allDayMinutes];
+    if (record.allDay === null) {
+      allDayMinutes = [];
+    } else if (typeof record.allDay === "object" && record.allDay !== null) {
+      const minutes = (record.allDay as { minutes?: unknown }).minutes;
+      if (typeof minutes === "number" && Number.isInteger(minutes)) {
+        allDayMinutes = readDefaultMinutes([minutes], true) ?? [];
+      }
     }
   }
   return {
     invites: flag("invites"),
     changes: flag("changes"),
     replies: flag("replies"),
-    allDay,
+    allDayMinutes,
+    timedMinutes: readDefaultMinutes(record.timedMinutes, false) ?? [
+      ...defaults.timedMinutes,
+    ],
     detail:
       record.detail === "private" || record.detail === "full"
         ? record.detail
         : defaults.detail,
   };
+}
+
+/**
+ * 保存する形 (user_settings.calendar_notifications)。古い画面 (終日の既定を 1 つだけ持つ版) も
+ * 読めるよう、古い形の allDay (いちばん早い通知の 1 つ。空なら null) を添える。
+ */
+export function storedCalendarNotificationSettings(
+  settings: CalendarNotificationSettings,
+): CalendarNotificationSettings & { allDay: { minutes: number } | null } {
+  const first = settings.allDayMinutes.reduce<number | null>(
+    (latest, minutes) =>
+      latest === null || minutes > latest ? minutes : latest,
+    null,
+  );
+  return { ...settings, allDay: first === null ? null : { minutes: first } };
 }
 
 // ---------------------------------------------------------------------------
