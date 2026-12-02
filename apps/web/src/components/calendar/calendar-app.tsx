@@ -170,6 +170,10 @@ import {
   refreshCalendarStartView,
   useCalendarStartView,
 } from "@/lib/calendar/start-view-settings";
+import {
+  setCalendarVisibility,
+  useLocalVisibility,
+} from "@/lib/calendar/visibility";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
@@ -583,8 +587,16 @@ export function CalendarApp({ user }: { user: User }) {
     }),
     [dataRange, timeZone],
   );
-  const { client, calendars, data, queue, conflicts, storageFailed } =
-    useCalendarData(rangeQuery);
+  const {
+    client,
+    calendars: syncedCalendars,
+    data,
+    queue,
+    conflicts,
+    storageFailed,
+  } = useCalendarData(rangeQuery);
+  // 表示 / 非表示は端末ごと (サーバーへ送らない)。端末に覚えた値を重ねて使う。
+  const calendars = useLocalVisibility(syncedCalendars);
 
   // 端末に書けなかった (容量不足など)。送信待ちはこのタブのメモリーにしか無い。
   useEffect(() => {
@@ -1142,34 +1154,25 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
 
-  const toggleCalendar = (calendar: Calendar) => {
-    try {
-      // まとめた「誕生日」「祝日」は、中身のカレンダーをすべて同じ表示にする。
-      for (const member of mergedMembers(calendar)) {
-        client?.updateCalendar(member.id, { visible: !calendar.visible });
-      }
-    } catch {
-      showNotice("表示を切り替えられませんでした。");
-    }
-  };
+  // 表示の切り替えは端末に覚えるだけ (lib/calendar/visibility.ts)。まとめた「誕生日」
+  // 「祝日」は、中身のカレンダーをすべて同じ表示にする。
+  const toggleCalendar = (calendar: Calendar) =>
+    setCalendarVisibility(
+      mergedMembers(calendar).map(
+        (member) => [member.id, !calendar.visible] as const,
+      ),
+    );
 
   /** カレンダーの表示をまとめて変える (まとめた「誕生日」「祝日」は中身ごと)。 */
   const setCalendarsVisible = (
     targets: readonly Calendar[],
     visible: boolean,
-  ) => {
-    try {
-      for (const target of targets) {
-        for (const member of mergedMembers(target)) {
-          if (member.visible !== visible) {
-            client?.updateCalendar(member.id, { visible });
-          }
-        }
-      }
-    } catch {
-      showNotice("表示を切り替えられませんでした。");
-    }
-  };
+  ) =>
+    setCalendarVisibility(
+      targets.flatMap((target) =>
+        mergedMembers(target).map((member) => [member.id, visible] as const),
+      ),
+    );
   /** そのカレンダーだけを表示し、ほかのカレンダーを隠す。 */
   const showOnlyCalendar = (calendar: Calendar) =>
     showOnlyCalendars([calendar]);
@@ -1180,16 +1183,9 @@ export function CalendarApp({ user }: { user: User }) {
         mergedMembers(target).map((member) => member.id),
       ),
     );
-    try {
-      for (const other of calendars ?? []) {
-        const visible = keep.has(other.id);
-        if (other.visible !== visible) {
-          client?.updateCalendar(other.id, { visible });
-        }
-      }
-    } catch {
-      showNotice("表示を切り替えられませんでした。");
-    }
+    setCalendarVisibility(
+      (calendars ?? []).map((other) => [other.id, keep.has(other.id)] as const),
+    );
   };
 
   const addCalendar = async (input: AddCalendarInput) => {

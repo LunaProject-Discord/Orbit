@@ -6,7 +6,6 @@ mod badge;
 mod browser;
 mod fonts;
 mod launch;
-mod pointer;
 mod reminder_xml;
 mod reminders;
 mod settings;
@@ -391,7 +390,6 @@ pub fn run() {
             fonts::list_fonts,
             system_menu::show_system_menu,
             title_bar::title_bar_double_click,
-            pointer::double_click_interval,
             web_bundle::app_update_info,
             web_bundle::app_update_fetch_manifest,
             web_bundle::app_update_download,

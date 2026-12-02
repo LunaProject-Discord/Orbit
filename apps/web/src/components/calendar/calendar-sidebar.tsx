@@ -24,7 +24,7 @@ import {
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { Temporal } from "temporal-polyfill";
 import { AppSwitcher } from "@/components/brand/app-switcher";
 import { DefaultRemindersDialog } from "@/components/calendar/default-reminders-dialog";
@@ -68,11 +68,7 @@ import {
   saveCalendarNotify,
 } from "@/lib/calendar/notification-settings";
 import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
-import { doubleClickMs, loadDoubleClickMs } from "@/lib/desktop/double-click";
 import type { SyncStatus } from "@/lib/sync-status";
-
-/** ダブルクリックを待つ時間に足す余裕 (ms)。OS の判定とタイマーのずれの分。 */
-const DOUBLE_CLICK_MARGIN_MS = 40;
 
 /** オフライン中に押せないボタンに添える説明。 */
 const NEEDS_CONNECTION = "接続していないときは使えません";
@@ -180,28 +176,6 @@ export function CalendarSidebar({
     toggle: toggleGroup,
     opened: openedGroup,
   } = useCollapsedIds("calendar.sidebar-collapsed");
-  /** 名前を 1 回押したあと、ダブルクリックかどうかを待っている間のタイマー。 */
-  const nameClick = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** 名前を押し始めた時刻 (イベントの timeStamp)。 */
-  const nameDownAt = useRef(Number.POSITIVE_INFINITY);
-  const cancelNameClick = () => {
-    if (nameClick.current) clearTimeout(nameClick.current);
-    nameClick.current = null;
-  };
-  useEffect(
-    () => () => {
-      if (nameClick.current) clearTimeout(nameClick.current);
-    },
-    [],
-  );
-  // 待つ時間は OS のダブルクリックの間隔に合わせる (デスクトップ版)。設定を変えて戻ってきた
-  // ときのために、ウィンドウへ戻るたびに読み直す。
-  useEffect(() => {
-    const load = () => void loadDoubleClickMs();
-    load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, []);
   const allCalendars = loading
     ? []
     : groups.flatMap((group) => group.calendars);
@@ -331,56 +305,32 @@ export function CalendarSidebar({
                       {mark}
                     </GroupToggle>
                     {foldable ? (
-                      // 名前は、押すとそのまとまりのカレンダーだけを表示し、ダブルクリックで開閉する
-                      // (開閉は左の印でもできる)。ダブルクリックでは開閉だけにするので、1 回押した
-                      // あと少し待ち、2 回目が来なければ「だけ表示」にする。
-                      <button
-                        type="button"
-                        aria-expanded={!isFolded}
-                        title="クリックでこのカレンダーだけ表示、ダブルクリックで開閉"
-                        onPointerDown={(event) => {
-                          if (event.button !== 0) return;
-                          // 2 回目を押し始めた時点で、待っていた「だけ表示」を取り消す。OS は
-                          // 押し始めの間隔でダブルクリックかを決めるので、離すまで待つと、
-                          // 間隔ぎりぎりの 2 回目で「だけ表示」と開閉の両方が動いてしまう。
-                          cancelNameClick();
-                          nameDownAt.current = event.timeStamp;
-                        }}
-                        onClick={(event) => {
-                          // キーボード (detail が 0) は待たずにすぐ反映する。
-                          if (event.detail === 0) {
-                            onShowOnlyGroup(group.calendars);
-                            return;
-                          }
-                          cancelNameClick();
-                          if (event.detail !== 1) return;
-                          // 待つのは、押し始めてから OS のダブルクリックの間隔が過ぎるまで
-                          // (少し余裕を足す)。
-                          const held = Math.max(
-                            0,
-                            event.timeStamp - nameDownAt.current,
-                          );
-                          nameClick.current = setTimeout(
-                            () => {
-                              nameClick.current = null;
-                              onShowOnlyGroup(group.calendars);
-                            },
-                            Math.max(0, doubleClickMs() - held) +
-                              DOUBLE_CLICK_MARGIN_MS,
-                          );
-                        }}
-                        onDoubleClick={() => {
-                          cancelNameClick();
-                          toggle();
-                        }}
-                        className={cn(
-                          GROUP_LABEL,
-                          GROUP_LABEL_ACTIVE,
-                          "select-none",
-                        )}
-                      >
-                        {label}
-                      </button>
+                      // 名前を押すと開閉する (左の印でもできる)。そのまとまりのカレンダーだけを
+                      // 表示するのは、ポインターを載せると右端に出るボタンで行う
+                      // (カレンダーの行の「…」と同じ出し方)。
+                      <div className="group/account relative flex min-w-0 flex-1 rounded-md transition-colors hover:bg-sidebar-accent">
+                        <button
+                          type="button"
+                          aria-expanded={!isFolded}
+                          onClick={toggle}
+                          className={cn(
+                            GROUP_LABEL,
+                            "select-none pr-9 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:pr-11",
+                          )}
+                        >
+                          {label}
+                        </button>
+                        <Hint label="このアカウントだけ表示">
+                          <button
+                            type="button"
+                            aria-label={`${group.name} のカレンダーだけ表示`}
+                            onClick={() => onShowOnlyGroup(group.calendars)}
+                            className="absolute top-1 right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 group-hover/account:opacity-100 pointer-coarse:top-1.5 pointer-coarse:size-9 [@media(hover:none)]:opacity-100"
+                          >
+                            <EyeIcon className="size-4" />
+                          </button>
+                        </Hint>
+                      </div>
                     ) : (
                       <div className={GROUP_LABEL}>{label}</div>
                     )}
@@ -668,8 +618,6 @@ export function CalendarSidebar({
 /** まとまりの見出し (名前と補足の 2 行)。メールのアカウントの行 (SidebarItem) と同じ作り。 */
 const GROUP_LABEL =
   "flex min-w-0 flex-1 items-start gap-2 rounded-md py-1.5 pr-2 pl-1 text-left text-sm pointer-coarse:py-3";
-const GROUP_LABEL_ACTIVE =
-  "outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** まとまりの印。アカウントならメールと同じアカウントの印、それ以外は種類のアイコン。 */
 function GroupMark({ group }: { group: CalendarGroup }) {

@@ -305,7 +305,7 @@ export function EventEditor({
           >
             <XIcon />
           </Button>
-          <DialogTitle className="min-w-0 flex-1 truncate font-semibold text-base sm:text-lg">
+          <DialogTitle className="min-w-0 flex-1 truncate max-sm:font-semibold max-sm:text-base max-sm:leading-normal">
             {title}
           </DialogTitle>
           <Button
