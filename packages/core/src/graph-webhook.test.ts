@@ -3,7 +3,29 @@ import {
   graphClientState,
   graphWebhookBaseUrl,
   verifyGraphClientState,
+  webhookPublicUrl,
 } from "./graph-webhook.js";
+
+describe("webhookPublicUrl", () => {
+  it("WEBHOOK_PUBLIC_URL があればそれを、無ければ API_PUBLIC_URL を使う", () => {
+    expect(
+      webhookPublicUrl({
+        API_PUBLIC_URL: "https://orbit.example.com",
+        WEBHOOK_PUBLIC_URL: "https://hooks.example.com",
+      }),
+    ).toBe("https://hooks.example.com");
+    expect(
+      webhookPublicUrl({
+        API_PUBLIC_URL: "https://orbit.example.com",
+        WEBHOOK_PUBLIC_URL: " ",
+      }),
+    ).toBe("https://orbit.example.com");
+    expect(
+      webhookPublicUrl({ API_PUBLIC_URL: "https://orbit.example.com" }),
+    ).toBe("https://orbit.example.com");
+    expect(webhookPublicUrl({})).toBeUndefined();
+  });
+});
 
 describe("graphWebhookBaseUrl", () => {
   it("公開された HTTPS の URL のときだけ、通知の受け口を返す", () => {

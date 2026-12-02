@@ -32,6 +32,18 @@ export function graphWebhookBaseUrl(
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}/v1${GRAPH_WEBHOOK_PATH}`;
 }
 
+/**
+ * 変更通知 (Webhook) を受ける公開 URL。WEBHOOK_PUBLIC_URL があればそれを、無ければ API_PUBLIC_URL を使う。
+ * 画面と API は Cloudflare などの Bot 対策の後ろに置いたまま、Microsoft や Google からの通知だけを
+ * 別のドメイン (Bot 対策を通さないサブドメインなど) で受けるためのもの。
+ */
+export function webhookPublicUrl(
+  env: Record<string, string | undefined>,
+): string | undefined {
+  const dedicated = env.WEBHOOK_PUBLIC_URL?.trim();
+  return dedicated ? dedicated : env.API_PUBLIC_URL;
+}
+
 /** アカウントごとの通知先。どのアカウントの通知かを URL で見分ける。 */
 export function graphWebhookUrl(baseUrl: string, accountId: string): string {
   return `${baseUrl}?account=${encodeURIComponent(accountId)}`;

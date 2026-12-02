@@ -280,6 +280,8 @@ Microsoft Graph を使うには、[Microsoft Entra 管理センター](https://e
   通知が届いたらすぐに差分を確認します。Microsoft Graph から `POST {API_PUBLIC_URL}/v1/webhooks/microsoft` に
   届く必要があります。購読は 6 日の期限で作り、期限の 2 日前に自動で延長します。購読に失敗した場合は
   ワーカーのログに理由を出し、定期的な確認だけで同期を続けます (1 時間後に試し直します)。
+  通知だけを別のドメインで受ける場合は、`WEBHOOK_PUBLIC_URL` にその URL を書きます (`API_PUBLIC_URL` の代わりに使います。
+  Cloudflare の Bot Fight モードが通知を止める場合など。docs/deploy-oracle-cloud.md の「Cloudflare の Bot 対策と変更通知」)。
 - メッセージは [不変 ID](https://learn.microsoft.com/graph/outlook-immutable-id) で識別します。
 - フォルダはサブフォルダも含めて取り込みます。
 - 添付ファイルは一覧だけを取り込み、実体は開いたときに取得します (下の「受信したメールの添付ファイル」を参照)。

@@ -63,7 +63,7 @@ describe("ensureSubscription", () => {
     ]);
   });
 
-  it("有効な購読があれば、期限を延ばす", async () => {
+  it("有効な購読があれば、期限を延ばす (受け口の URL も今のものにする)", async () => {
     const { client, calls } = fakeGraph(() =>
       Response.json({ id: "sub1", expirationDateTime: expiration }),
     );
@@ -76,7 +76,10 @@ describe("ensureSubscription", () => {
       {
         method: "PATCH",
         url: `${BASE}/subscriptions/sub1`,
-        body: { expirationDateTime: expiration },
+        body: {
+          expirationDateTime: expiration,
+          notificationUrl: options.notificationUrl,
+        },
       },
     ]);
   });
