@@ -650,6 +650,29 @@ describe("Microsoft への書き戻し", () => {
     expect(graph.requests.some((r) => r.method === "PATCH")).toBe(false);
   });
 
+  it("繰り返しでない予定は、通知の設定を次の分に書き換える", async () => {
+    const { graph, provider, ctx, calendar } = setup();
+    const stored = graph.put("cal-1", {
+      subject: "会議",
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 60,
+      start: { dateTime: "2026-12-10T01:00:00.0000000", timeZone: "UTC" },
+      end: { dateTime: "2026-12-10T02:00:00.0000000", timeZone: "UTC" },
+    });
+    await provider.snoozeReminder?.(
+      ctx,
+      calendar,
+      { remoteId: stored.id, parentRemoteId: null, recurrenceId: null },
+      new Date("2026-12-10T00:50:00Z"),
+      10,
+    );
+    expect(graph.snoozed).toEqual([]);
+    expect(graph.events.get(stored.id)).toMatchObject({
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 10,
+    });
+  });
+
   it("再通知は snoozeReminder に UTC の時刻で送る", async () => {
     const { graph, provider, ctx, calendar } = setup();
     const stored = graph.put("cal-1", {
@@ -662,6 +685,7 @@ describe("Microsoft への書き戻し", () => {
       calendar,
       { remoteId: stored.id, parentRemoteId: null, recurrenceId: null },
       new Date("2026-12-10T00:50:00Z"),
+      null,
     );
     expect(graph.snoozed).toEqual([
       {

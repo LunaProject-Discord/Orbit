@@ -213,6 +213,10 @@ describe.skipIf(!adminUrl)("Microsoft の予定の取り込み (DB)", () => {
     await syncCalendar(db, provider, account, calendar.id);
     expect((await rows())[0]?.summary).toBe("定例");
     expect(await minutesOf()).toEqual([10, 60]);
+    // 1 回目が鳴ってワーカーが次の分 (10 分前) に書き換えても、2 つとも残る。
+    graph.update("meeting", { reminderMinutesBeforeStart: 10 });
+    await syncCalendar(db, provider, account, calendar.id);
+    expect(await minutesOf()).toEqual([10, 60]);
     // Outlook で通知を 30 分前に変えたら、相手側の値にする。
     graph.update("meeting", { reminderMinutesBeforeStart: 30 });
     await syncCalendar(db, provider, account, calendar.id);

@@ -69,6 +69,8 @@ export type ReminderSnoozeRequest = {
   calendarId: string;
   target: ReminderSnoozeTarget;
   at: Date;
+  /** 次の通知の分 (開始の何分前)。Outlook に書けない負の分は null。 */
+  minutes: number | null;
 };
 
 export type CalendarSyncManagerOptions = {
@@ -150,7 +152,12 @@ export class CalendarSyncManager {
   async snoozeReminder(request: ReminderSnoozeRequest): Promise<void> {
     await this.running
       .get(request.accountId)
-      ?.sync.snoozeReminder(request.calendarId, request.target, request.at);
+      ?.sync.snoozeReminder(
+        request.calendarId,
+        request.target,
+        request.at,
+        request.minutes,
+      );
   }
 
   /** 通知を受けたのと同じように、アカウントの同期を起こす。 */

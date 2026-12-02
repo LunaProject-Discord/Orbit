@@ -281,9 +281,11 @@ Cloudflare の DNS に新しいドメインのレコードを、既存のサイ�
 
 Cloudflare については次の点に注意してください。
 
-- Microsoft Graph の変更通知は、Microsoft のサーバーから `https://orbit.example.com/v1/webhooks/microsoft` に届きます。
+- Microsoft Graph の変更通知は、Microsoft のサーバーから `https://orbit.example.com/v1/webhooks/microsoft` (メール) と
+  `https://orbit.example.com/v1/webhooks/microsoft-calendar` (カレンダー) に届きます。
   Cloudflare の Bot 対策や WAF がこれを止めると、即時の通知が届かず、定期的な確認だけの同期になります (同期自体は続きます)。
-  ワーカーのログに購読の失敗が出る場合は、このパスを対象外にするルールを Cloudflare に追加してください。
+  ワーカーのログに購読の失敗 (「Subscription validation request failed. HTTP status code is 'Forbidden'」など) が出る場合は、
+  `/v1/webhooks/` で始まるパスを対象外にするルールを Cloudflare に追加してください。
 - アップロードの大きさの上限 (無料プランは 100 MB のはずです) は、添付の上限 25 MB より大きいので問題ありません。
 
 ## 7. Microsoft と Google の設定を本番用にする

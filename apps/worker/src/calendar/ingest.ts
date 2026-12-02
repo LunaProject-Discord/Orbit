@@ -370,14 +370,21 @@ export function withMicrosoftExtraReminders<T extends RemoteEvent>(
   if (remote.reminders === null || row.useDefaultReminders) return remote;
   if (remote.allDay !== row.allDay) return remote;
   if (row.reminders.length <= 1) return remote;
+  // 書いたのはいちばん早いもの。鳴ったあとはワーカーが次の分に書き換えるので、行の通知の
+  // どれか (負の分を除く) と同じなら、Orbit から書いた値とみなす。
   const written = microsoftWrittenReminder(row.reminders);
+  const ours = new Set(
+    row.reminders
+      .filter((item) => item.minutes >= 0)
+      .map((item) => item.minutes),
+  );
   const received = remote.reminders
     .filter((item) => item.minutes >= 0)
     .map((item) => item.minutes);
   const same =
     written === null
       ? received.length === 0
-      : received.length === 1 && received[0] === written;
+      : received.length === 1 && ours.has(received[0] as number);
   if (!same) return remote;
   return {
     ...remote,
