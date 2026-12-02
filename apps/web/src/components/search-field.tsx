@@ -33,10 +33,10 @@ export function searchRootClass(
   return cn(
     "min-w-0",
     // 狭い枠では虫めがねだけを出し、押したら左へ広げてツールバーに重ねる (Discord と同じ動き)。
-    // 余裕があるときは、最初から広がった幅 (w-96) で置く。
+    // 余裕があるときは、余白に合わせた幅 (最大 24rem。style の width) で最初から広げて置く。
     !screen &&
       (room
-        ? "relative h-8 w-96 shrink-0"
+        ? "relative h-8 shrink-0"
         : "relative h-8 w-8 shrink-0 @3xl/pane:w-44"),
     // サイドバーの開閉で幅が変わるときだけ、サイドバーと同じ時間と緩急で動かす (globals.css)。
     animate &&
@@ -47,8 +47,12 @@ export function searchRootClass(
 
 /** 広がった後の検索欄の幅 (px。24rem。rem は 16px で数える)。 */
 const SEARCH_WIDE_PX = 384;
-/** 広げた後に残したい空き (px)。内容の間の普通の隙間 (8px ほど) より大きくする。 */
-const SEARCH_GAP_PX = 16;
+/** 余白に合わせて縮めるときの、最小の幅 (px。通常の幅 w-44 と同じ)。これより狭くなるなら通常の表示にする。 */
+const SEARCH_MIN_PX = 176;
+/** 検索欄を広げたあとに残す空き (px)。 */
+const SEARCH_SLACK_PX = 8;
+/** 幅を何 px 刻みで決めるか (ウィンドウの大きさを変える間、描き直しを減らす)。 */
+const SEARCH_STEP_PX = 4;
 
 /**
  * 「←」と欄を並べる枠。popup では、フォーカスで左へ広がる部分。room が true のときは、
@@ -67,10 +71,10 @@ export function searchWrapperClass(screen: boolean, room = false): string {
 }
 
 /**
- * ヘッダー (data-titlebar) に、広がった後の検索欄 (24rem) を最初から置いても、ほかの内容を
- * 詰めずに済む余裕があるか。ヘッダーの幅から、検索欄を除く内容の長さ (文字は切り詰める前の
- * 長さ) を引いた残りで決めるので、検索欄が広がっているかどうかで結果は変わらない
- * (行ったり来たりしない)。
+ * ヘッダー (data-titlebar) の余白に合わせた、検索欄の幅 (px)。ほかの内容を詰めずに置ける
+ * 幅を、最大 24rem、最小 176px で返す。176px も置けないときは null (通常の表示)。
+ * ヘッダーの幅から、検索欄を除く内容の長さ (文字は切り詰める前の長さ) を引いた残りで決める
+ * ので、検索欄の今の幅で結果は変わらない (行ったり来たりしない)。
  *
  * 幅いっぱいに伸びる要素・切り詰める要素 (data-search-fill) は、枠ではなく中身 (文字など) で測る。
  *
@@ -79,25 +83,28 @@ export function searchWrapperClass(screen: boolean, room = false): string {
 export function useSearchRoom(
   rootRef: RefObject<HTMLElement | null>,
   enabled: boolean,
-): { room: boolean; animate: boolean } {
-  const [state, setState] = useState({ room: false, animate: false });
+): { width: number | null; animate: boolean } {
+  const [state, setState] = useState<{
+    width: number | null;
+    animate: boolean;
+  }>({ width: null, animate: false });
   // 描く前に測る (最初の表示で広がる動きを見せない)。
   useLayoutEffect(() => {
     const root = rootRef.current;
     const bar = root?.closest<HTMLElement>("[data-titlebar]");
     if (!enabled || !root || !bar) {
-      setState({ room: false, animate: false });
+      setState({ width: null, animate: false });
       return;
     }
     let first = true;
     const measure = () => {
-      const room = hasRoomForWideSearch(root, bar);
+      const width = searchWidthFor(root, bar);
       // 最初の表示と、サイドバーの開閉以外で変わるときは動かさない。
       const animate =
         !first && document.documentElement.dataset.transition === "sidebar";
       first = false;
       setState((current) =>
-        current.room === room ? current : { room, animate },
+        current.width === width ? current : { width, animate },
       );
     };
     measure();
@@ -153,11 +160,15 @@ export function useSearchRoom(
     );
     return () => clearTimeout(timer);
   }, [state]);
-  return { room: state.room, animate: state.animate || moving };
+  return { width: state.width, animate: state.animate || moving };
 }
 
+/** 中を分けずに、枠ごと 1 つの物として数える要素。 */
+const ATOMIC_SELECTOR =
+  "button, a, svg, img, input, select, textarea, canvas, video, [role='button']";
+
 /**
- * 幅いっぱいに伸びる要素の、中身 (文字と、子の無い要素) だけが占める範囲。
+ * 幅いっぱいに伸びる要素の、中身 (文字と、ボタンなどの 1 つの物) だけが占める範囲。
  * 伸びる枠そのものや、枠いっぱいに広がる block の子は含めない。
  */
 function contentRect(element: HTMLElement): DOMRect | null {
@@ -169,59 +180,56 @@ function contentRect(element: HTMLElement): DOMRect | null {
     left = Math.min(left, rect.left);
     right = Math.max(right, rect.right);
   };
-  const walker = document.createTreeWalker(
-    element,
-    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-  );
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.textContent?.trim()) continue;
-      range.selectNodeContents(node);
-      add(range.getBoundingClientRect());
-    } else if (!(node as Element).firstChild) {
-      add((node as Element).getBoundingClientRect());
+  const visit = (parent: Node) => {
+    for (const node of parent.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!node.textContent?.trim()) continue;
+        range.selectNodeContents(node);
+        add(range.getBoundingClientRect());
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        const child = node as Element;
+        if (child.matches(ATOMIC_SELECTOR) || !child.firstChild) {
+          add(child.getBoundingClientRect());
+        } else {
+          visit(child);
+        }
+      }
     }
-  }
+  };
+  visit(element);
   if (right === Number.NEGATIVE_INFINITY) return null;
   return new DOMRect(left, 0, right - left, 1);
 }
 
-function hasRoomForWideSearch(root: HTMLElement, bar: HTMLElement): boolean {
-  if (root.getBoundingClientRect().width === 0) return false;
-  // ヘッダーの中身 (検索欄を除く) が占める横の範囲を集める。
-  const spans: [number, number][] = [];
+function searchWidthFor(root: HTMLElement, bar: HTMLElement): number | null {
+  if (root.getBoundingClientRect().width === 0) return null;
+  const style = getComputedStyle(bar);
+  const gap = Number.parseFloat(style.columnGap) || 0;
+  // ヘッダーに横に並ぶ物 (いちばん外側の要素) の幅を足していく。入れ物 (検索欄を含む要素) は
+  // 数えず、その中の物を数える。幅いっぱいに伸びる要素・切り詰める要素 (data-search-fill) は、
+  // 枠ではなく中身 (文字など) の幅で数える。どれも検索欄の今の幅や詰められた状態に左右されない。
+  let used = 0;
+  let items = 0;
+  let counted: HTMLElement | null = null;
   for (const element of bar.querySelectorAll<HTMLElement>("*")) {
     if (root.contains(element) || element.contains(root)) continue;
-    let rect: DOMRect | null;
-    if (element.hasAttribute("data-search-fill")) {
-      rect = contentRect(element);
-    } else if (element.closest("[data-search-fill]")) {
-      // 伸びる要素の中身は、その要素のところでまとめて測る。
-      continue;
-    } else {
-      rect = element.getBoundingClientRect();
-    }
+    if (counted?.contains(element)) continue;
+    const rect = element.hasAttribute("data-search-fill")
+      ? contentRect(element)
+      : element.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) continue;
-    spans.push([rect.left, rect.right]);
+    counted = element;
+    used += rect.width;
+    items++;
   }
-  // 近い範囲 (内容の間の普通の隙間) をひとまとまりにして、占める長さを足す。
-  spans.sort((x, y) => x[0] - y[0]);
-  let used = 0;
-  let groups = 0;
-  let start = 0;
-  let end = Number.NEGATIVE_INFINITY;
-  for (const [left, right] of spans) {
-    if (left - end > SEARCH_GAP_PX) {
-      if (groups > 0) used += end - start;
-      groups++;
-      start = left;
-    }
-    end = Math.max(end, right);
+  // 物の間の隙間。
+  used += items * gap;
+  // デスクトップ版のキャプションボタンなどの分に空ける余白 (::before / ::after の枠)。
+  for (const pseudo of ["::before", "::after"]) {
+    const spacer = getComputedStyle(bar, pseudo);
+    if (spacer.content === "none" || spacer.display === "none") continue;
+    used += (Number.parseFloat(spacer.width) || 0) + gap;
   }
-  if (groups > 0) used += end - start;
-  // まとまりと検索欄の間の隙間 (8px ずつ)。
-  used += groups * 8;
-  const style = getComputedStyle(bar);
   let width =
     bar.clientWidth -
     (Number.parseFloat(style.paddingLeft) || 0) -
@@ -242,7 +250,12 @@ function hasRoomForWideSearch(root: HTMLElement, bar: HTMLElement): boolean {
       (Number.parseFloat(mainStyle.borderLeftWidth) || 0) +
       (Number.parseFloat(mainStyle.marginLeft) || 0);
   }
-  return width - used >= SEARCH_WIDE_PX + SEARCH_GAP_PX;
+  const free = width - used - SEARCH_SLACK_PX;
+  if (free < SEARCH_MIN_PX) return null;
+  return Math.min(
+    SEARCH_WIDE_PX,
+    Math.floor(free / SEARCH_STEP_PX) * SEARCH_STEP_PX,
+  );
 }
 
 /** 欄の枠 (虫めがね・入力・クリアのボタンを並べる)。 */
@@ -325,11 +338,13 @@ export function SearchField({
   const screen = variant === "screen";
   const inputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLElement>(null);
-  const { room, animate } = useSearchRoom(rootRef, !screen);
+  const { width, animate } = useSearchRoom(rootRef, !screen);
+  const room = width !== null;
   return (
     <search
       ref={rootRef}
       className={searchRootClass(screen, className, room, animate)}
+      style={width === null ? undefined : { width }}
     >
       <form
         data-room={room ? "" : undefined}
