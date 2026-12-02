@@ -1306,6 +1306,8 @@ export type CalendarStartView = {
 export type StoredHolidaySettings = {
   regions?: string[];
   language?: "ja" | "en" | "local";
+  /** 祝日以外の行事 (大晦日など) も出すか。無ければ出さない。 */
+  observances?: boolean;
   /**
    * アカウントの祝日のカレンダーから足した (足そうとした) 国や地域。利用者が外しても足し直さない
    * (@orbit/core の account-holidays.ts、docs/holidays.md)。

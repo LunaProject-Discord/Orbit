@@ -1789,6 +1789,16 @@ function CalendarHolidaysPage() {
           />
         </SettingGroup>
       </Section>
+      <Section title="行事">
+        <SettingGroup>
+          <SwitchRow
+            label="祝日以外の行事も表示"
+            description="大晦日・ひな祭り・クリスマスなど、休みではない行事も表示します。行事の日は休日の色にしません。"
+            checked={value.observances}
+            onChange={(observances) => change({ ...value, observances })}
+          />
+        </SettingGroup>
+      </Section>
     </>
   );
 }

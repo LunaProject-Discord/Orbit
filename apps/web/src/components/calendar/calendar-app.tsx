@@ -1,6 +1,7 @@
 "use client";
 
 import { inviteRole } from "@orbit/core/event-invite";
+import { isHolidayObservance } from "@orbit/core/holiday-regions";
 import { cn } from "cn";
 import {
   ChevronLeftIcon,
@@ -828,6 +829,8 @@ export function CalendarApp({ user }: { user: User }) {
       // 休日の色にするのは、いちばん上の国や地域の祝日だけ。
       if (!calendar || !colorsDaysAsHoliday(calendar, holidaySettings))
         continue;
+      // 行事 (大晦日など) は休日ではないので、色を変えない。
+      if (isHolidayObservance(item.event)) continue;
       for (
         let day = item.local.firstDay;
         Temporal.PlainDate.compare(day, item.local.lastDay) <= 0;

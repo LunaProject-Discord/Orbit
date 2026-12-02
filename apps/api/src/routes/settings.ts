@@ -106,17 +106,17 @@ export function settingsRoutes({
     "/calendar-holidays",
     zValidator("json", calendarHolidaySettings),
     async (c) => {
-      const calendarHolidays: HolidaySettings = c.req.valid("json");
+      const body = c.req.valid("json");
       const userId = c.var.user.id;
       await db
         .insert(userSettings)
-        .values({ userId, calendarHolidays })
+        .values({ userId, calendarHolidays: body })
         .onConflictDoUpdate({
           target: userSettings.userId,
           // アカウントの祝日から取り込み済みの国や地域 (fromAccounts) は残す
           // (外した国や地域を、worker が足し直さないように)。
           set: {
-            calendarHolidays: sql`coalesce(${userSettings.calendarHolidays}, '{}'::jsonb) || ${JSON.stringify(calendarHolidays)}::jsonb`,
+            calendarHolidays: sql`coalesce(${userSettings.calendarHolidays}, '{}'::jsonb) || ${JSON.stringify(body)}::jsonb`,
           },
         });
       await ensureHolidayCalendars(db, userId, recordHolidayChanges);
@@ -137,6 +137,13 @@ export function settingsRoutes({
       ]);
       clearTimeout(timer);
       await announce(db, userId);
+      const [saved] = await db
+        .select({ calendarHolidays: userSettings.calendarHolidays })
+        .from(userSettings)
+        .where(eq(userSettings.userId, userId));
+      const calendarHolidays: HolidaySettings = readHolidaySettings(
+        saved?.calendarHolidays,
+      );
       return c.json({ calendarHolidays });
     },
   );

@@ -167,4 +167,6 @@ export const calendarHolidaySettings = z.object({
     .max(MAX_HOLIDAY_REGIONS)
     .refine((ids) => new Set(ids).size === ids.length),
   language: z.enum(["ja", "en", "local"]),
+  /** 行事も出すか。古い画面は送らないので、そのときは今の値を残す。 */
+  observances: z.boolean().optional(),
 });

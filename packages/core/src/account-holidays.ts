@@ -124,6 +124,19 @@ export function accountHolidayRegion(calendar: {
 }
 
 /**
+ * アカウントの祝日のカレンダーが、行事 (大晦日など) も入った版か。Google の ID に
+ * ".official" が付いていない版 (Google カレンダーの既定の「日本の祝日」など)。
+ */
+export function accountHolidayObservances(calendar: {
+  source: string;
+  remoteId?: string | null;
+}): boolean {
+  if (calendar.source !== "google") return false;
+  const id = calendar.remoteId ?? "";
+  return GOOGLE_HOLIDAY_ID.test(id) && !/\.official#/i.test(id);
+}
+
+/**
  * 画面に出さないアカウントの祝日のカレンダーか (国や地域が分かり、Orbit の祝日で出すもの)。
  * 予定の表示・検索・通知のどれにも使わない。
  */
@@ -162,6 +175,7 @@ export function readHolidayAccountRegions(value: unknown): string[] {
 export type HolidaySettingsWithAccounts = {
   regions: string[];
   language: HolidayLanguage;
+  observances: boolean;
   fromAccounts: string[];
 };
 
@@ -169,11 +183,15 @@ export type HolidaySettingsWithAccounts = {
  * アカウントの祝日のカレンダーで見つけた国や地域を、祝日の設定に足す。まだ取り込んでいない
  * 国や地域だけを、選んだ国や地域の後ろに足す (上限の 10 か所を超える分は足さない)。
  * 足せなかった国や地域も取り込み済みにする (後で空きができても、勝手には足さない)。
- * 保存していない利用者 (日本) は、日本を残したまま足す。変えることが無ければ null。
+ * 保存していない利用者 (日本) は、日本を残したまま足す。
+ * アカウントの祝日が行事も入った版 (observances) で、利用者がまだ「行事も表示」を選んで
+ * いなければ (保存した値に observances が無ければ)、行事も出すようにする (アカウントで見えて
+ * いた大晦日などが消えないように)。変えることが無ければ null。
  */
 export function addAccountHolidayRegions(
   stored: unknown,
   found: readonly string[],
+  observances = false,
 ): HolidaySettingsWithAccounts | null {
   const done = readHolidayAccountRegions(stored);
   const fresh: string[] = [];
@@ -182,7 +200,12 @@ export function addAccountHolidayRegions(
       fresh.push(id);
     }
   }
-  if (fresh.length === 0) return null;
+  const chosen =
+    !!stored &&
+    typeof stored === "object" &&
+    typeof (stored as { observances?: unknown }).observances === "boolean";
+  const turnOn = observances && !chosen;
+  if (fresh.length === 0 && !turnOn) return null;
   const settings = readHolidaySettings(stored);
   const regions = [...settings.regions];
   for (const id of fresh) {
@@ -193,6 +216,7 @@ export function addAccountHolidayRegions(
   return {
     regions,
     language: settings.language,
+    observances: turnOn || settings.observances,
     fromAccounts: [...done, ...fresh],
   };
 }

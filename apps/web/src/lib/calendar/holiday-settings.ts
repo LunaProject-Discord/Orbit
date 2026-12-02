@@ -140,7 +140,7 @@ export function holidayCalendarOf<T extends Pick<Calendar, "source" | "url">>(
   region: HolidayRegion,
   settings: HolidaySettings,
 ): T | undefined {
-  const url = holidayIcsUrl(region, settings.language);
+  const url = holidayIcsUrl(region, settings.language, settings.observances);
   return calendars.find(
     (calendar) => calendar.source === "holidays" && calendar.url === url,
   );
@@ -161,5 +161,8 @@ export function colorsDaysAsHoliday(
   if (!first) return false;
   // 取得元の分からない祝日のカレンダー (古い控え) は、これまでどおり休日として扱う。
   if (!calendar.url) return true;
-  return calendar.url === holidayIcsUrl(first, settings.value.language);
+  return (
+    calendar.url ===
+    holidayIcsUrl(first, settings.value.language, settings.value.observances)
+  );
 }
