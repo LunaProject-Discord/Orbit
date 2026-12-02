@@ -46,6 +46,7 @@ import {
 import {
   createInvitation,
   deleteInvitation,
+  fetchInvitationLink,
   type Invitation,
   listInvitations,
 } from "@/lib/admin-api";
@@ -156,7 +157,7 @@ export function InvitationSettings() {
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  /** 発行した直後のリンク。この画面を閉じると、もう表示できない。 */
+  /** 発行した直後のリンク (閉じたあとも、一覧のボタンからもう一度コピーできる)。 */
   const [issued, setIssued] = useState<{ url: string; title: string } | null>(
     null,
   );
@@ -239,6 +240,9 @@ export function InvitationSettings() {
                       <UsedByList invitation={invitation} style={dateStyle} />
                     )}
                   </div>
+                  {invitation.copyable && state === "active" && (
+                    <CopyLinkButton invitation={invitation} />
+                  )}
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -310,6 +314,56 @@ export function InvitationSettings() {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/** 発行済みの招待のリンクを、サーバーから受け取ってコピーする。 */
+function CopyLinkButton({ invitation }: { invitation: Invitation }) {
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // コピーしたことを少しの間だけ示す。
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function copy() {
+    setBusy(true);
+    try {
+      const url = await fetchInvitationLink(invitation.id);
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch (cause) {
+      showNotice(
+        cause instanceof ApiError && cause.code === "link_unavailable"
+          ? "この招待のリンクは表示できません。必要なら新しく作成してください。"
+          : cause instanceof ApiError || cause instanceof NetworkError
+            ? messageOf(cause)
+            : "コピーできませんでした。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="self-start"
+      disabled={busy}
+      aria-label={
+        copied
+          ? "コピーしました"
+          : `${titleOf(invitation)} の招待リンクをコピー`
+      }
+      title={copied ? "コピーしました" : "招待リンクをコピー"}
+      onClick={() => void copy()}
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </Button>
   );
 }
 
@@ -542,8 +596,7 @@ function IssuedDialog(props: {
         <DialogHeader>
           <DialogTitle>招待リンクを作成しました</DialogTitle>
           <DialogDescription>
-            このリンクをコピーして、招待する人に渡してください。この画面を閉じると、リンクは二度と表示できません
-            (必要なら新しく作成してください)。
+            このリンクをコピーして、招待する人に渡してください。閉じたあとも、招待の一覧のコピーのボタンからもう一度コピーできます。
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">

@@ -470,6 +470,13 @@
       "when": 1796182212103,
       "tag": "0066_calendar_default_all_day_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796195739443,
+      "tag": "0067_invitation_token_encrypted",
+      "breakpoints": true
     }
   ]
 }

@@ -2055,6 +2055,7 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
           ["GET", "/admin/invitations", undefined],
           ["POST", "/admin/invitations", {}],
           ["DELETE", `/admin/invitations/${id}`, undefined],
+          ["GET", `/admin/invitations/${id}/link`, undefined],
           ["GET", "/admin/sso", undefined],
           ["POST", "/admin/sso", {}],
           ["PUT", `/admin/sso/${id}`, {}],

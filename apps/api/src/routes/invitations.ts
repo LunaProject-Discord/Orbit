@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { zValidator } from "@hono/zod-validator";
+import { decryptText, encryptText } from "@orbit/core";
 import {
   type Database,
   invitations,
@@ -275,13 +276,37 @@ export function invitationPublicRoutes({ db, signUpAuth }: PublicDeps) {
   return app;
 }
 
-type AdminDeps = { db: Database; webOrigin: string };
+/** 暗号化した合言葉の追加認証データ。ハッシュを入れ、ほかの招待の行へ写しても復号できないようにする。 */
+function tokenContext(tokenHash: string): string {
+  return `invitation-token:${tokenHash}`;
+}
+
+/** 管理画面からもう一度出すために、合言葉を暗号化する。 */
+export function encryptInvitationToken(value: string, key: Buffer): string {
+  return encryptText(value, key, tokenContext(hashInvitationToken(value)));
+}
+
+/** 暗号化した合言葉を戻す。ハッシュと合わなければ (鍵の取り違えなど) null。 */
+export function decryptInvitationToken(
+  encrypted: string,
+  tokenHash: string,
+  key: Buffer,
+): string | null {
+  try {
+    const value = decryptText(encrypted, key, tokenContext(tokenHash));
+    return hashInvitationToken(value) === tokenHash ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+type AdminDeps = { db: Database; webOrigin: string; encryptionKey: Buffer };
 
 /**
  * 管理者が招待を発行・確認・取り消しする。管理画面の API (/v1/admin/invitations) の下に置き、
  * 管理者のログインは呼び出し元 (routes/admin.ts の requireAdmin) が確かめる。
  */
-export function invitationRoutes({ db, webOrigin }: AdminDeps) {
+export function invitationRoutes({ db, webOrigin, encryptionKey }: AdminDeps) {
   const app = new Hono<AdminEnv>();
 
   /** 発行した招待の一覧。登録した人は、招待ごとに新しい順で USES_PER_INVITATION 人まで。 */
@@ -295,6 +320,8 @@ export function invitationRoutes({ db, webOrigin }: AdminDeps) {
         maxUses: invitations.maxUses,
         uses: invitations.uses,
         createdAt: invitations.createdAt,
+        /** リンクをもう一度出せるか (この仕組みより前の招待は出せない)。 */
+        copyable: sql<boolean>`${invitations.tokenEncrypted} is not null`,
       })
       .from(invitations)
       .orderBy(desc(invitations.createdAt), desc(invitations.id))
@@ -371,6 +398,7 @@ export function invitationRoutes({ db, webOrigin }: AdminDeps) {
       .insert(invitations)
       .values({
         tokenHash: hashInvitationToken(value),
+        tokenEncrypted: encryptInvitationToken(value, encryptionKey),
         createdBy: c.var.admin.id,
         label: body.label || null,
         email: address,
@@ -391,11 +419,31 @@ export function invitationRoutes({ db, webOrigin }: AdminDeps) {
       });
     return c.json(
       {
-        invitation: { ...invitation, usedBy: [] },
+        invitation: { ...invitation, copyable: true, usedBy: [] },
         url: invitationUrl(webOrigin, value),
       },
       201,
     );
+  });
+
+  /**
+   * 招待リンクをもう一度出す (コピーし直すため)。一覧には入れず、押したときにだけ返す。
+   * 期限切れ・使い切りでも返す (どのリンクだったかを確かめられるように。使えないことは画面が示す)。
+   */
+  app.get("/:id/link", zValidator("param", idParam), async (c) => {
+    const [row] = await db
+      .select({
+        tokenHash: invitations.tokenHash,
+        tokenEncrypted: invitations.tokenEncrypted,
+      })
+      .from(invitations)
+      .where(eq(invitations.id, c.req.valid("param").id));
+    if (!row) return c.json({ error: "not_found" }, 404);
+    const value = row.tokenEncrypted
+      ? decryptInvitationToken(row.tokenEncrypted, row.tokenHash, encryptionKey)
+      : null;
+    if (!value) return c.json({ error: "link_unavailable" }, 409);
+    return c.json({ url: invitationUrl(webOrigin, value) });
   });
 
   /** 招待を取り消す (一覧から消す)。消しても、この招待で作られた利用者は残る。 */
