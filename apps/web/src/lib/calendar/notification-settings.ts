@@ -486,3 +486,23 @@ export function setDeviceCalendarNotifications(enabled: boolean) {
   });
   for (const listener of deviceListeners) listener();
 }
+
+/**
+ * 新しい予定の「既定の通知を使う」で、カレンダーの既定の代わりに設定の既定を予定に書き込むときの分。
+ * Google・Outlook のカレンダーの既定 (時刻のある予定) はそれぞれのサービスの値なので、
+ * 設定の「時刻のある予定の既定の通知」に行が 1 つでもあれば、それを予定ごとの通知として保存する
+ * (サービス側の通知も同じ時刻になる)。書き込まないときは null。
+ */
+export function newEventDefaultMinutes(
+  calendar: Pick<Calendar, "source"> | undefined,
+  allDay: boolean,
+  settings: CalendarNotificationSettingsState,
+): number[] | null {
+  if (allDay || settings.status !== "ready") return null;
+  if (calendar?.source !== "google" && calendar?.source !== "microsoft") {
+    return null;
+  }
+  const rows = settingDefaultReminders(settings, false);
+  if (rows.length === 0) return null;
+  return settingDefaultMinutes(settings, false);
+}
