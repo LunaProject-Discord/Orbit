@@ -214,12 +214,18 @@ export type HolidaySettings = {
   /** 国や地域の ID (選んだ順)。空なら祝日を出さない。 */
   regions: string[];
   language: HolidayLanguage;
+  /**
+   * 祝日以外の行事 (大晦日・ひな祭りなど。Google の「祭日」「Observance」) も出すか。
+   * オンのときは ".official" の付かない版を取得する。行事の日は休日の色にしない。
+   */
+  observances: boolean;
 };
 
 /** 設定していない利用者の値 (日本の祝日を日本語で。祝日は既定でオン)。 */
 export const DEFAULT_HOLIDAY_SETTINGS: HolidaySettings = {
   regions: ["jp"],
   language: "ja",
+  observances: false,
 };
 
 /** 保存した値を読む。壊れた値や知らない ID は捨て、無ければ既定の値。 */
@@ -228,9 +234,14 @@ export function readHolidaySettings(value: unknown): HolidaySettings {
     return {
       regions: [...DEFAULT_HOLIDAY_SETTINGS.regions],
       language: DEFAULT_HOLIDAY_SETTINGS.language,
+      observances: DEFAULT_HOLIDAY_SETTINGS.observances,
     };
   }
-  const input = value as { regions?: unknown; language?: unknown };
+  const input = value as {
+    regions?: unknown;
+    language?: unknown;
+    observances?: unknown;
+  };
   const regions: string[] = [];
   if (Array.isArray(input.regions)) {
     for (const id of input.regions) {
@@ -249,7 +260,11 @@ export function readHolidaySettings(value: unknown): HolidaySettings {
   const language = HOLIDAY_LANGUAGES.includes(input.language as HolidayLanguage)
     ? (input.language as HolidayLanguage)
     : DEFAULT_HOLIDAY_SETTINGS.language;
-  return { regions, language };
+  const observances =
+    typeof input.observances === "boolean"
+      ? input.observances
+      : DEFAULT_HOLIDAY_SETTINGS.observances;
+  return { regions, language, observances };
 }
 
 /** Google の言語の指定。local で、その言語の版が無い国や地域は英語。 */
@@ -261,22 +276,50 @@ function googleLanguage(
   return language;
 }
 
-/** Google の祝日のカレンダーの ID (法定の祝日だけの版)。 */
+/**
+ * Google の祝日のカレンダーの ID。observances が false なら法定の祝日だけの版 (".official")、
+ * true なら行事 (大晦日など) も入った版。
+ */
 export function holidayGoogleCalendarId(
   region: HolidayRegion,
   language: HolidayLanguage,
+  observances = false,
 ): string {
-  return `${googleLanguage(region, language)}.${region.google}.official#holiday@group.v.calendar.google.com`;
+  const kind = observances ? "" : ".official";
+  return `${googleLanguage(region, language)}.${region.google}${kind}#holiday@group.v.calendar.google.com`;
 }
 
 /** 祝日のカレンダーの公開 ICS の URL。 */
 export function holidayIcsUrl(
   region: HolidayRegion,
   language: HolidayLanguage,
+  observances = false,
 ): string {
   return `https://calendar.google.com/calendar/ical/${encodeURIComponent(
-    holidayGoogleCalendarId(region, language),
+    holidayGoogleCalendarId(region, language, observances),
   )}/public/basic.ics`;
+}
+
+/**
+ * 行事 (祝日ではない日) の予定の説明。Google の説明 (「祭日」「Observance」と、2 行目に
+ * 隠し方の案内) は言語ごとに違うので、取り込むときにこの決まった文字に置き換え、休日の色に
+ * しない目印にする。
+ */
+export const HOLIDAY_OBSERVANCE_DESCRIPTION: Record<HolidayLanguage, string> = {
+  ja: "行事",
+  en: "Observance",
+  local: "Observance",
+};
+
+/** 祝日のカレンダーの予定が、行事 (休日ではない日) か。 */
+export function isHolidayObservance(event: {
+  description?: string | null;
+}): boolean {
+  const description = event.description ?? "";
+  return (
+    description === HOLIDAY_OBSERVANCE_DESCRIPTION.ja ||
+    description === HOLIDAY_OBSERVANCE_DESCRIPTION.en
+  );
 }
 
 /** カレンダーの名前 (「日本の祝日」「Holidays in Japan」)。日本語以外の設定では英語にする。 */
@@ -364,9 +407,13 @@ function holidayEvent(input: {
 /**
  * Google の祝日のカレンダーを読んだ結果から、祝日の予定を作る。終日で名前のある、
  * 取り消されていない予定だけを使う。説明は 1 行目だけ (「祝日」「Public holiday in ...」。
- * 2 行目からは Google カレンダーの操作の案内)。
+ * 2 行目からは Google カレンダーの操作の案内)。2 行目のある予定 (行事。「祭日\n祭日を非表示に
+ * するには…」) は、説明を HOLIDAY_OBSERVANCE_DESCRIPTION にする。
  */
-export function googleHolidayEvents(calendar: ParsedCalendar): HolidayEvent[] {
+export function googleHolidayEvents(
+  calendar: ParsedCalendar,
+  language: HolidayLanguage = "ja",
+): HolidayEvent[] {
   const result = new Map<string, HolidayEvent>();
   for (const event of calendar.events) {
     if (!event.allDay || !event.startDate || event.recurrenceId !== null) {
@@ -375,7 +422,14 @@ export function googleHolidayEvents(calendar: ParsedCalendar): HolidayEvent[] {
     if (event.status === "cancelled" || event.rrule) continue;
     const name = event.summary?.trim();
     if (!name) continue;
-    const description = event.description?.split("\n")[0]?.trim() || null;
+    const lines = (event.description ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    const description =
+      lines.length > 1
+        ? HOLIDAY_OBSERVANCE_DESCRIPTION[language]
+        : (lines[0] ?? null);
     result.set(
       event.uid,
       holidayEvent({

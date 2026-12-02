@@ -1,6 +1,7 @@
 import {
   type CalendarNotificationSettingsBody,
   readCalendarNotificationSettings,
+  storedCalendarNotificationSettings,
 } from "@orbit/core/calendar-notifications";
 import type {
   CalendarImipFields,
@@ -30,6 +31,11 @@ export type CalendarSource =
 
 export type ReminderMethod = "display" | "email";
 export type Reminder = { method: ReminderMethod; minutes: number };
+/**
+ * カレンダーの既定の通知の 1 行。enabled が false の行は残すが鳴らさない (省略は有効)。
+ * 古いサーバーは enabled を持たない。
+ */
+export type DefaultCalendarReminder = Reminder & { enabled?: boolean };
 
 export type Calendar = {
   id: string;
@@ -55,12 +61,12 @@ export type Calendar = {
    * 時刻のある予定の既定の通知。null は利用者ごとの既定 (設定の「時刻のある予定の既定の通知」)
    * に従う (古いサーバーは null を送らない)。
    */
-  defaultReminders: Reminder[] | null;
+  defaultReminders: DefaultCalendarReminder[] | null;
   /**
    * 終日の予定の既定の通知。null (と省略) は利用者ごとの既定 (設定の「終日の予定の既定の通知」)
    * に従う。古いサーバーには無い。
    */
-  defaultAllDayReminders?: Reminder[] | null;
+  defaultAllDayReminders?: DefaultCalendarReminder[] | null;
   lastSyncedAt: string | null;
   lastError: string | null;
   /**
@@ -706,13 +712,20 @@ export async function saveHolidaySettings(
 
 /**
  * 予定の通知の設定を保存する (PUT /v1/settings/calendar-notifications)。サーバーは部分更新も
- * 受け付けるが、画面は全体を送る。古いサーバーでは 404 (ApiError) になる。
+ * 受け付けるが、画面は全体を送る。行 (allDayReminders・timedReminders) を知らない少し古い
+ * サーバーにも既定の通知が伝わるよう、有効な行の分 (allDayMinutes・timedMinutes) も添える。
+ * 古いサーバーでは 404 (ApiError) になる。
  */
 export async function saveCalendarNotificationSettings(
   body: CalendarNotificationSettingsBody,
 ): Promise<void> {
   await apiFetch("/v1/settings/calendar-notifications", {
     method: "PUT",
-    body,
+    body: {
+      ...body,
+      calendarNotifications: storedCalendarNotificationSettings(
+        body.calendarNotifications,
+      ),
+    },
   });
 }

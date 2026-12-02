@@ -81,7 +81,9 @@ export function eventReminderLabels(
   const label = allDay ? allDayReminderLabel : reminderLabel;
   if (!event.useDefaultReminders) return event.reminders.map(label);
   if (settings.status === "unsupported") {
-    return (calendar?.defaultReminders ?? []).map(label);
+    return (calendar?.defaultReminders ?? [])
+      .filter((reminder) => reminder.enabled !== false)
+      .map(label);
   }
   return calendarDefaultMinutes(calendar, allDay, settings).map((minutes) =>
     label({ method: "display", minutes }),

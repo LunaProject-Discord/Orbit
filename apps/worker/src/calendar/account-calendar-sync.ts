@@ -1,4 +1,5 @@
 import {
+  accountHolidayObservances,
   accountHolidayRegion,
   type CalendarSyncReason,
   GOOGLE_CALENDAR_SCOPES,
@@ -496,6 +497,8 @@ export class AccountCalendarSync {
         this.account.userId,
         holidays.map(({ region }) => region),
         recordHolidayChanges,
+        new Date(),
+        holidays.some(({ row }) => accountHolidayObservances(row)),
       );
     } catch (error) {
       // 祝日の設定に足せなくても、カレンダーの同期は続ける (次に一覧を取るときにやり直す)。

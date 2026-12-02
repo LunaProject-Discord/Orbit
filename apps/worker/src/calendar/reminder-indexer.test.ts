@@ -405,6 +405,30 @@ describe.skipIf(!adminUrl)("ReminderIndexer", () => {
     await record("calendar", [calendar.id]);
     await indexer.processChanges();
     expect((await jobs()).map((job) => job.minutes)).toEqual([60, 5, 420]);
+
+    // 無効にした行は鳴らさない (利用者ごと・カレンダーごとの既定とも)。
+    await db
+      .update(userSettings)
+      .set({
+        calendarNotifications: {
+          timedReminders: [
+            { minutes: 60, enabled: false },
+            { minutes: 15, enabled: true },
+          ],
+        },
+      })
+      .where(eq(userSettings.userId, userId));
+    await db
+      .update(calendars)
+      .set({
+        defaultAllDayReminders: [
+          { method: "display", minutes: 420, enabled: false },
+          { method: "display", minutes: 2340 },
+        ],
+      })
+      .where(eq(calendars.id, calendar.id));
+    await indexer.rebuildUser(userId);
+    expect((await jobs()).map((job) => job.minutes)).toEqual([15, 2340]);
   });
 
   it("繰り上げ: expandedUntil が無いカレンダーを埋め、日がたつと回を足して古いものを消す", async () => {

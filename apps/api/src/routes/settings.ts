@@ -5,6 +5,7 @@ import {
   CHANNEL_CALENDAR_NOTIFICATION_SETTINGS,
   CHANNEL_CHANGES,
   type ChangeNotification,
+  enabledDefaultMinutes,
   type HolidaySettings,
   readCalendarNotificationSettings,
   readHolidaySettings,
@@ -106,17 +107,17 @@ export function settingsRoutes({
     "/calendar-holidays",
     zValidator("json", calendarHolidaySettings),
     async (c) => {
-      const calendarHolidays: HolidaySettings = c.req.valid("json");
+      const body = c.req.valid("json");
       const userId = c.var.user.id;
       await db
         .insert(userSettings)
-        .values({ userId, calendarHolidays })
+        .values({ userId, calendarHolidays: body })
         .onConflictDoUpdate({
           target: userSettings.userId,
           // アカウントの祝日から取り込み済みの国や地域 (fromAccounts) は残す
           // (外した国や地域を、worker が足し直さないように)。
           set: {
-            calendarHolidays: sql`coalesce(${userSettings.calendarHolidays}, '{}'::jsonb) || ${JSON.stringify(calendarHolidays)}::jsonb`,
+            calendarHolidays: sql`coalesce(${userSettings.calendarHolidays}, '{}'::jsonb) || ${JSON.stringify(body)}::jsonb`,
           },
         });
       await ensureHolidayCalendars(db, userId, recordHolidayChanges);
@@ -137,6 +138,13 @@ export function settingsRoutes({
       ]);
       clearTimeout(timer);
       await announce(db, userId);
+      const [saved] = await db
+        .select({ calendarHolidays: userSettings.calendarHolidays })
+        .from(userSettings)
+        .where(eq(userSettings.userId, userId));
+      const calendarHolidays: HolidaySettings = readHolidaySettings(
+        saved?.calendarHolidays,
+      );
       return c.json({ calendarHolidays });
     },
   );
@@ -172,11 +180,15 @@ export function settingsRoutes({
         );
         const { allDay: legacyAllDay, ...patch } =
           body.calendarNotifications ?? {};
+        // previous は今の形 (行) だけを持つ。古い画面が送る分の一覧 (allDayMinutes・timedMinutes)
+        // は、行と食い違えば readCalendarNotificationSettings がそちらを使う。
         const calendarNotifications = readCalendarNotificationSettings({
           ...previous,
           ...patch,
-          // 古い画面が送る終日の既定 (1 つ) は、今の形が無いときだけ使う。
-          ...(legacyAllDay !== undefined && patch.allDayMinutes === undefined
+          // さらに古い画面が送る終日の既定 (1 つ) は、今の形が無いときだけ使う。
+          ...(legacyAllDay !== undefined &&
+          patch.allDayMinutes === undefined &&
+          patch.allDayReminders === undefined
             ? { allDayMinutes: legacyAllDay ? [legacyAllDay.minutes] : [] }
             : {}),
         });
@@ -193,11 +205,11 @@ export function settingsRoutes({
           .where(eq(userSettings.userId, userId));
         const timingChanged =
           timeZone !== (current?.timeZone ?? null) ||
-          JSON.stringify([
-            calendarNotifications.allDayMinutes,
-            calendarNotifications.timedMinutes,
-          ]) !==
-            JSON.stringify([previous.allDayMinutes, previous.timedMinutes]);
+          JSON.stringify([stored.allDayMinutes, stored.timedMinutes]) !==
+            JSON.stringify([
+              enabledDefaultMinutes(previous.allDayReminders),
+              enabledDefaultMinutes(previous.timedReminders),
+            ]);
         if (timingChanged) {
           const owned = await tx
             .select({ id: calendars.id })

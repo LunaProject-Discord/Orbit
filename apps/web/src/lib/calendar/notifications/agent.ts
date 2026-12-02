@@ -141,10 +141,10 @@ export function selectUnhanded(
 export type ReminderAgentSettings = {
   /** 端末の今のタイムゾーン (終日の予定の「開始日の 0:00」と、文言の日時)。 */
   timeZone: string;
-  /** 終日の予定の既定の通知 (calendar_notifications.allDayMinutes)。空は通知しない。 */
+  /** 終日の予定の既定の通知 (calendar_notifications.allDayReminders の有効な行の分)。空は通知しない。 */
   allDayMinutes: readonly number[];
   /**
-   * 時刻のある予定の既定の通知 (calendar_notifications.timedMinutes)。カレンダーが自分の
+   * 時刻のある予定の既定の通知 (calendar_notifications.timedReminders の有効な行の分)。カレンダーが自分の
    * 既定を持たないときに使う。空は通知しない。
    */
   timedMinutes: readonly number[];

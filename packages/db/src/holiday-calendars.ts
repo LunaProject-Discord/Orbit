@@ -88,7 +88,19 @@ export async function ensureHolidayCalendars(
       settings.regions.flatMap((id) => {
         const region = holidayRegion(id);
         return region
-          ? [[id, { region, url: holidayIcsUrl(region, settings.language) }]]
+          ? [
+              [
+                id,
+                {
+                  region,
+                  url: holidayIcsUrl(
+                    region,
+                    settings.language,
+                    settings.observances,
+                  ),
+                },
+              ],
+            ]
           : [];
       }),
     );
@@ -227,6 +239,7 @@ export async function adoptAccountHolidayRegions(
   found: readonly string[],
   record: HolidayChangeRecorder,
   now = new Date(),
+  observances = false,
 ): Promise<boolean> {
   if (found.length === 0) return false;
   const read = async (executor: Database | Tx, lock: boolean) => {
@@ -238,12 +251,18 @@ export async function adoptAccountHolidayRegions(
     return row?.calendarHolidays ?? null;
   };
   // 取り込み済みなら、何も書かない (カレンダーの一覧を取るたびに呼ばれる)。
-  if (addAccountHolidayRegions(await read(db, false), found) === null) {
+  if (
+    addAccountHolidayRegions(await read(db, false), found, observances) === null
+  ) {
     return false;
   }
   const changed = await db.transaction(async (tx) => {
     // 設定の保存 (PUT /settings/calendar-holidays) と重ならないように、行を押さえてから読み直す。
-    const next = addAccountHolidayRegions(await read(tx, true), found);
+    const next = addAccountHolidayRegions(
+      await read(tx, true),
+      found,
+      observances,
+    );
     if (next === null) return false;
     await tx
       .insert(userSettings)
@@ -268,6 +287,7 @@ const feedCache = new Map<string, { at: number; feed: Promise<Feed> }>();
 
 async function loadFeed(
   url: string,
+  language: HolidayLanguage,
   options: { fetchImpl?: typeof fetch; allowPrivate?: boolean; now: Date },
 ): Promise<Feed> {
   const load = async (): Promise<Feed> => {
@@ -280,7 +300,7 @@ async function loadFeed(
     if (loaded.status === "not_modified") {
       return { status: "error", message: "取得できませんでした。" };
     }
-    const parsed = googleHolidayEvents(loaded.calendar);
+    const parsed = googleHolidayEvents(loaded.calendar, language);
     // 空の応答で、いまの祝日を消さない。
     if (parsed.length === 0) {
       return { status: "error", message: "祝日が入っていませんでした。" };
@@ -320,7 +340,11 @@ function languageOf(regionId: string, url: string): HolidayLanguage | null {
   if (!region) return null;
   // local と同じ URL になる言語 (日本の ja、英語圏の en) は、先に見つかった方でよい。
   for (const language of ["ja", "en", "local"] as const) {
-    if (holidayIcsUrl(region, language) === url) return language;
+    for (const observances of [false, true]) {
+      if (holidayIcsUrl(region, language, observances) === url) {
+        return language;
+      }
+    }
   }
   return null;
 }
@@ -341,7 +365,11 @@ export async function refreshHolidayCalendar(
   if (!calendar.url || !calendar.remoteId) return false;
   const language = languageOf(calendar.remoteId, calendar.url);
   if (!language) return false;
-  const feed = await loadFeed(calendar.url, { fetchImpl, allowPrivate, now });
+  const feed = await loadFeed(calendar.url, language, {
+    fetchImpl,
+    allowPrivate,
+    now,
+  });
   // 取得のあいだに設定が変わっていたら (言語の変更、削除)、この結果は使わない。
   const same = and(
     eq(calendars.id, calendar.id),

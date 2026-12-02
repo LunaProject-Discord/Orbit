@@ -1,10 +1,7 @@
 "use client";
 
 import type { InviteRole } from "@orbit/core/event-invite";
-import {
-  clampReminderMinutes,
-  TIMED_DEFAULT_CHOICES,
-} from "@orbit/core/reminders";
+import { clampReminderMinutes } from "@orbit/core/reminders";
 import { cn } from "cn";
 import {
   BellIcon,
@@ -19,7 +16,10 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { CalendarPicker } from "@/components/calendar/calendar-picker";
-import { reminderLabel } from "@/components/calendar/event-detail";
+import {
+  ReminderValueInput,
+  useRowKeys,
+} from "@/components/calendar/reminder-rows";
 import { SimpleSelect } from "@/components/calendar/simple-select";
 import { RecipientInput } from "@/components/mail/recipient-input";
 import { Button } from "@/components/ui/button";
@@ -49,21 +49,14 @@ import {
 } from "@/lib/calendar/event-form";
 import { blockedSenderAddress, inviteSenderAddress } from "@/lib/calendar/imip";
 import {
-  ALL_DAY_REMINDER_DAYS,
   ALL_DAY_REMINDER_NEW,
-  allDayDaysLabel,
-  allDayReminderParts,
-  allDayReminderValue,
   calendarDefaultMinutes,
   defaultMinutesText,
-  parseTimeInput,
+  nextReminderMinutes,
   refreshCalendarNotificationSettings,
-  timeInputValue,
   useCalendarNotificationSettings,
 } from "@/lib/calendar/notification-settings";
 import { describeRule } from "@/lib/calendar/recurrence-label";
-
-export const REMINDER_MINUTES: readonly number[] = TIMED_DEFAULT_CHOICES;
 
 function timeZoneLabel(timeZone: string): string {
   const offset = new Intl.DateTimeFormat("ja-JP", {
@@ -171,6 +164,7 @@ export function EventEditor({
   useEffect(() => {
     if (open) void refreshCalendarNotificationSettings();
   }, [open]);
+  const reminderKeys = useRowKeys(form?.reminders.length ?? 0);
   if (!form) return null;
   const set = <K extends keyof EventForm>(key: K, value: EventForm[K]) =>
     setForm((current) => (current ? { ...current, [key]: value } : current));
@@ -243,10 +237,6 @@ export function EventEditor({
         ]
       : []),
   ];
-  const reminderOptions = REMINDER_MINUTES.map((minutes) => ({
-    value: String(minutes),
-    label: reminderLabel({ method: "display", minutes }),
-  }));
   // 予定の通知に対応したサーバーだけが、終日の予定の「当日 ○時」(負の分) を受け付ける。
   const notificationsReady = notificationSettings.status === "ready";
   // 既定の通知: カレンダーの既定 (終日・時刻ありそれぞれ) か、無ければ利用者ごとの既定。
@@ -282,7 +272,10 @@ export function EventEditor({
   const updateReminder = (index: number, reminder: Reminder | null) => {
     const list = [...form.reminders];
     if (reminder) list[index] = reminder;
-    else list.splice(index, 1);
+    else {
+      reminderKeys.remove(index);
+      list.splice(index, 1);
+    }
     set("reminders", list);
   };
 
@@ -334,7 +327,9 @@ export function EventEditor({
         </div>
         <form
           id={`${id}-form`}
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-0.5 pb-0.5 max-sm:px-4 max-sm:pt-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-h-[min(70dvh,640px)]"
+          // 入力欄のフォーカスの枠 (ring-3) がスクロールの枠で切れないよう、広い画面では四方に 4px の
+          // 余白を取り、同じだけ外へ広げて位置は変えない。
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto max-sm:px-4 max-sm:pt-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:-m-1 sm:max-h-[min(70dvh_+_0.5rem,648px)] sm:p-1"
           onSubmit={(event) => {
             event.preventDefault();
             if (canSave && !busy) onSave(form);
@@ -573,57 +568,48 @@ export function EventEditor({
             </label>
             {!form.useDefaultReminders && (
               <div className="flex flex-col gap-2">
-                {form.reminders.map((reminder, index) => (
-                  <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 同じ時刻の通知も並べられる
-                    key={index}
-                    className="flex items-center gap-1"
+                {form.reminders.length > 0 && (
+                  <ul
+                    className="flex flex-col divide-y rounded-lg border"
+                    aria-label="通知"
                   >
-                    {form.allDay ? (
-                      <AllDayReminderInput
-                        minutes={reminder.minutes}
-                        allowSameDay={notificationsReady}
-                        onChange={(minutes) =>
-                          updateReminder(index, {
-                            method: reminder.method,
-                            minutes,
-                          })
-                        }
-                      />
-                    ) : (
-                      <SimpleSelect
-                        label="通知"
-                        value={String(reminder.minutes)}
-                        options={
-                          REMINDER_MINUTES.includes(reminder.minutes)
-                            ? reminderOptions
-                            : [
-                                ...reminderOptions,
-                                {
-                                  value: String(reminder.minutes),
-                                  label: reminderLabel(reminder),
-                                },
-                              ]
-                        }
-                        onChange={(value) =>
-                          updateReminder(index, {
-                            method: reminder.method,
-                            minutes: Number(value),
-                          })
-                        }
-                      />
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="通知を削除"
-                      onClick={() => updateReminder(index, null)}
-                    >
-                      <XIcon />
-                    </Button>
-                  </div>
-                ))}
+                    {form.reminders.map((reminder, index) => (
+                      <li
+                        key={reminderKeys.keys[index]}
+                        className="flex items-center gap-2 py-1.5 pr-1.5 pl-2.5"
+                        data-reminder-row
+                      >
+                        <div className="min-w-0 flex-1">
+                          <ReminderValueInput
+                            allDay={form.allDay}
+                            minutes={reminder.minutes}
+                            allowSameDay={notificationsReady}
+                            onChange={(minutes) =>
+                              updateReminder(index, {
+                                method: reminder.method,
+                                minutes,
+                              })
+                            }
+                          />
+                        </div>
+                        {reminder.method === "email" && (
+                          <span className="shrink-0 text-muted-foreground text-xs">
+                            メール
+                          </span>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="通知を削除"
+                          onClick={() => updateReminder(index, null)}
+                        >
+                          <XIcon />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {form.reminders.length < 5 && (
                   <Button
                     type="button"
@@ -637,9 +623,15 @@ export function EventEditor({
                           method: "display",
                           minutes: form.allDay
                             ? notificationsReady
-                              ? ALL_DAY_REMINDER_NEW
+                              ? nextReminderMinutes(
+                                  form.reminders.map((item) => item.minutes),
+                                  true,
+                                )
                               : 900
-                            : 10,
+                            : nextReminderMinutes(
+                                form.reminders.map((item) => item.minutes),
+                                false,
+                              ),
                         },
                       ])
                     }
@@ -725,61 +717,5 @@ export function EventEditor({
         </DialogClose>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/**
- * 終日の予定の通知 1 つ: 「何日前 (当日・1 日前…)」と「何時何分」(段取り 9)。
- * 値は開始日の 0:00 の何分前か (当日 9:00 = -540、1 日前 9:00 = 900)。
- * allowSameDay が false (古いサーバー) なら、負の分になる「当日」は選べない。
- */
-function AllDayReminderInput({
-  minutes,
-  allowSameDay,
-  onChange,
-}: {
-  minutes: number;
-  allowSameDay: boolean;
-  onChange: (minutes: number) => void;
-}) {
-  const parts = allDayReminderParts(minutes);
-  const days = parts.daysBefore;
-  const choices = ALL_DAY_REMINDER_DAYS.filter(
-    (value) => allowSameDay || value > 0,
-  );
-  if (!choices.includes(days)) choices.push(days);
-  choices.sort((a, b) => a - b);
-  const change = (next: Partial<typeof parts>) => {
-    let value = allDayReminderValue({ ...parts, ...next });
-    // 当日を選べないときは、当日 0:00 (0 分) より後にしない。
-    if (!allowSameDay && value < 0) value = 0;
-    onChange(value);
-  };
-  return (
-    <div
-      className="flex min-w-0 flex-wrap items-center gap-1"
-      data-all-day-reminder
-    >
-      <SimpleSelect
-        label="通知の日"
-        value={String(days)}
-        options={choices.map((value) => ({
-          value: String(value),
-          label: allDayDaysLabel(value),
-        }))}
-        onChange={(value) => change({ daysBefore: Number(value) })}
-      />
-      <Input
-        type="time"
-        aria-label="通知の時刻"
-        step={300}
-        value={timeInputValue(parts)}
-        onChange={(event) => {
-          const next = parseTimeInput(event.target.value);
-          if (next !== null) change(next);
-        }}
-        className="w-auto tabular-nums"
-      />
-    </div>
   );
 }

@@ -177,6 +177,7 @@ describe.skipIf(!adminUrl)("祝日のカレンダー", () => {
     expect(settings.calendarHolidays).toEqual({
       regions: ["jp"],
       language: "ja",
+      observances: false,
     });
     await ensureHolidays(db, userId, new Date("2026-11-30T00:00:00Z"));
     const [japan] = await holidayCalendars();
@@ -291,6 +292,7 @@ describe.skipIf(!adminUrl)("祝日のカレンダー", () => {
     expect(saved.body.calendarHolidays).toEqual({
       regions: ["jp", "us"],
       language: "ja",
+      observances: false,
     });
     let rows = await holidayCalendars();
     expect(rows.map((row) => [row.remoteId, row.name])).toEqual([
@@ -423,6 +425,7 @@ describe.skipIf(!adminUrl)("祝日のカレンダー", () => {
     expect(row?.calendarHolidays).toEqual({
       regions: ["jp", "us"],
       language: "ja",
+      observances: false,
       fromAccounts: ["us", "jp"],
     });
     // Orbit の祝日のカレンダーも、その場で作る (取得は worker の次の確認)。

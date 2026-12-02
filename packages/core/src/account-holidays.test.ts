@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountHolidayObservances,
   accountHolidayRegion,
   addAccountHolidayRegions,
   isAccountHolidaysCalendar,
@@ -136,6 +137,7 @@ describe("addAccountHolidayRegions", () => {
     expect(addAccountHolidayRegions(null, ["us"])).toEqual({
       regions: ["jp", "us"],
       language: "ja",
+      observances: false,
       fromAccounts: ["us"],
     });
   });
@@ -144,6 +146,7 @@ describe("addAccountHolidayRegions", () => {
     expect(addAccountHolidayRegions(null, ["jp"])).toEqual({
       regions: ["jp"],
       language: "ja",
+      observances: false,
       fromAccounts: ["jp"],
     });
   });
@@ -154,6 +157,7 @@ describe("addAccountHolidayRegions", () => {
     expect(addAccountHolidayRegions(stored, ["jp", "gb", "gb"])).toEqual({
       regions: ["us", "gb"],
       language: "en",
+      observances: false,
       fromAccounts: ["jp", "gb"],
     });
   });
@@ -161,7 +165,12 @@ describe("addAccountHolidayRegions", () => {
   it("すべて外した利用者にも足す", () => {
     expect(
       addAccountHolidayRegions({ regions: [], language: "ja" }, ["kr"]),
-    ).toEqual({ regions: ["kr"], language: "ja", fromAccounts: ["kr"] });
+    ).toEqual({
+      regions: ["kr"],
+      language: "ja",
+      observances: false,
+      fromAccounts: ["kr"],
+    });
   });
 
   it("上限の 10 か所は超えない (足せなかった分も取り込み済みにする)", () => {
@@ -179,7 +188,65 @@ describe("addAccountHolidayRegions", () => {
     ];
     expect(
       addAccountHolidayRegions({ regions, language: "ja" }, ["au"]),
-    ).toEqual({ regions, language: "ja", fromAccounts: ["au"] });
+    ).toEqual({
+      regions,
+      language: "ja",
+      observances: false,
+      fromAccounts: ["au"],
+    });
+  });
+
+  it("アカウントの祝日が行事入りなら、行事も出す (利用者が選んでいなければ)", () => {
+    expect(addAccountHolidayRegions(null, ["jp"], true)).toEqual({
+      regions: ["jp"],
+      language: "ja",
+      observances: true,
+      fromAccounts: ["jp"],
+    });
+    // 取り込み済みの国や地域でも、行事の設定はまだなら足す。
+    expect(
+      addAccountHolidayRegions(
+        { regions: ["jp"], language: "ja", fromAccounts: ["jp"] },
+        ["jp"],
+        true,
+      ),
+    ).toEqual({
+      regions: ["jp"],
+      language: "ja",
+      observances: true,
+      fromAccounts: ["jp"],
+    });
+    // 利用者がオフにしていれば、そのまま。
+    expect(
+      addAccountHolidayRegions(
+        {
+          regions: ["jp"],
+          language: "ja",
+          observances: false,
+          fromAccounts: ["jp"],
+        },
+        ["jp"],
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  it("行事入りの版かどうか", () => {
+    expect(
+      accountHolidayObservances({
+        source: "google",
+        remoteId: "ja.japanese#holiday@group.v.calendar.google.com",
+      }),
+    ).toBe(true);
+    expect(
+      accountHolidayObservances({
+        source: "google",
+        remoteId: "ja.japanese.official#holiday@group.v.calendar.google.com",
+      }),
+    ).toBe(false);
+    expect(
+      accountHolidayObservances({ source: "microsoft", remoteId: "x" }),
+    ).toBe(false);
   });
 
   it("知らない ID は捨てる", () => {
@@ -191,6 +258,7 @@ describe("addAccountHolidayRegions", () => {
     expect(readHolidaySettings(stored)).toEqual({
       regions: ["us"],
       language: "en",
+      observances: false,
     });
     expect(readHolidayAccountRegions(stored)).toEqual(["jp"]);
     expect(

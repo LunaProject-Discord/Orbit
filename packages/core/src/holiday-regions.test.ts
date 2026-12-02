@@ -8,6 +8,7 @@ import {
   holidayGoogleCalendarId,
   holidayIcsUrl,
   holidayRegion,
+  isHolidayObservance,
   readHolidaySettings,
 } from "./holiday-regions.js";
 import { parseICalendar } from "./icalendar.js";
@@ -47,7 +48,7 @@ const feed = (dtstamp: string) =>
     "DTEND;VALUE=DATE:20210102",
     `DTSTAMP:${dtstamp}`,
     "UID:20210101_ke4s0t96o1m43objlc2ihgsp48@google.com",
-    "DESCRIPTION:祝日\\n祝日を非表示にするには、設定に移動してください",
+    "DESCRIPTION:祝日",
     "STATUS:CONFIRMED",
     "SUMMARY:元日",
     "END:VEVENT",
@@ -94,21 +95,59 @@ describe("祝日の国や地域", () => {
     expect(readHolidaySettings(null)).toEqual({
       regions: ["jp"],
       language: "ja",
+      observances: false,
     });
     expect(
       readHolidaySettings({
         regions: ["us", "xx", "us", "jp"],
         language: "en",
       }),
-    ).toEqual({ regions: ["us", "jp"], language: "en" });
+    ).toEqual({ regions: ["us", "jp"], language: "en", observances: false });
     expect(readHolidaySettings({ regions: [], language: "zz" })).toEqual({
       regions: [],
       language: "ja",
+      observances: false,
     });
   });
 });
 
 describe("祝日の予定", () => {
+  it("2 行目のある予定 (行事) は、説明を決まった文字にする", () => {
+    const text = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "DTSTART;VALUE=DATE:20261231",
+      "DTEND;VALUE=DATE:20270101",
+      "UID:20261231_x@google.com",
+      "DESCRIPTION:祭日\\n祭日を非表示にするには、Google カレンダーの [設定] > [日本の祝日] に移動してください",
+      "SUMMARY:大晦日",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "DTSTART;VALUE=DATE:20270101",
+      "DTEND;VALUE=DATE:20270102",
+      "UID:20270101_x@google.com",
+      "DESCRIPTION:祝日",
+      "SUMMARY:元日",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const calendar = parseICalendar(text, { defaultTimeZone: "UTC" });
+    const [eve, newYear] = googleHolidayEvents(calendar, "ja");
+    expect(eve?.description).toBe("行事");
+    expect(isHolidayObservance(eve ?? {})).toBe(true);
+    expect(newYear?.description).toBe("祝日");
+    expect(isHolidayObservance(newYear ?? {})).toBe(false);
+    expect(googleHolidayEvents(calendar, "en")[0]?.description).toBe(
+      "Observance",
+    );
+  });
+
+  it("行事も出すときは .official の付かない版を取得する", () => {
+    expect(holidayGoogleCalendarId(region("jp"), "ja", true)).toBe(
+      "ja.japanese#holiday@group.v.calendar.google.com",
+    );
+  });
+
   it("Google の応答から終日の予定を作り、取得のたびに変わる値は入れない", () => {
     const first = parse(feed("20261130T011736Z"));
     const second = parse(feed("20261201T000000Z"));

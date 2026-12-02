@@ -365,6 +365,39 @@ describe("planReminders", () => {
       ).toEqual([]);
     });
 
+    it("カレンダーの既定のうち、無効にした行は鳴らさない (すべて無効なら通知なし)", () => {
+      expect(
+        brief(
+          plan({
+            calendars: [
+              calendar({
+                defaultAllDayReminders: [
+                  { method: "display", minutes: 420, enabled: false },
+                  { method: "display", minutes: 900 },
+                ],
+              }),
+            ],
+            events: [allDay()],
+            settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-540] },
+          }),
+        ),
+      ).toEqual([["cal-rem:e1:-:900", "2026-11-30T00:00:00.000Z"]]);
+      // 無効の行だけでも「カレンダーの既定がある」ので、利用者ごとの既定には戻らない。
+      expect(
+        plan({
+          calendars: [
+            calendar({
+              defaultAllDayReminders: [
+                { method: "display", minutes: 420, enabled: false },
+              ],
+            }),
+          ],
+          events: [allDay()],
+          settings: { timeZone: "Asia/Tokyo", allDayMinutes: [-540] },
+        }),
+      ).toEqual([]);
+    });
+
     it("既定は利用者ごとの設定 (当日 9:00) で、カレンダーの既定は使わない", () => {
       const result = plan({ events: [allDay()] });
       expect(result).toEqual([
@@ -667,6 +700,26 @@ describe("calendarNotifies", () => {
         defaultAllDayReminders: [{ method: "display", minutes: 900 }],
       }),
     );
+    // 無効にした行は鳴らさないので、足しても指紋は変わらない (有効にしたら変わる)。
+    const disabled = {
+      ...base,
+      defaultReminders: [
+        { method: "display", minutes: 10 },
+        { method: "display", minutes: 60, enabled: false },
+      ],
+    };
+    expect(calendarRemindersFingerprint(disabled)).toBe(
+      calendarRemindersFingerprint(base),
+    );
+    expect(
+      calendarRemindersFingerprint({
+        ...base,
+        defaultReminders: [
+          { method: "display", minutes: 10 },
+          { method: "display", minutes: 60, enabled: true },
+        ],
+      }),
+    ).not.toBe(calendarRemindersFingerprint(base));
   });
 
   it("相手側が既定を持つカレンダーは、既定が無ければ通知なし", () => {
