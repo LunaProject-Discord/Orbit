@@ -576,7 +576,9 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
                       account.apple.com
                     </a>{" "}
                     にサインインし、「サインインとセキュリティ」の「アプリ用パスワード」で作成してください
-                    (2 ファクタ認証が必要です)。
+                    (2 ファクタ認証が必要です)。同じパスワードで iCloud
+                    カレンダーにも入れれば、カレンダーも表示します
+                    (設定のアカウントでオフにできます)。
                   </p>
                 )}
                 {kind === "gmail" && (

@@ -1463,6 +1463,25 @@ export async function updateAccountFeatures(
   return account;
 }
 
+/**
+ * iCloud のメールのアカウントで、iCloud カレンダーをオンにする。サーバーが保存済みのアプリ用パスワードで
+ * iCloud の CalDAV に入れるかを確かめてから切り替える。入れなければ ApiError (422 auth_failed など)。
+ */
+export async function enableIcloudCalendar(id: string): Promise<Account> {
+  const { account } = await apiJson<{ account: Account }>(
+    `/v1/accounts/caldav/${id}/enable`,
+    { method: "POST" },
+  );
+  return account;
+}
+
+/** iCloud カレンダーをメールのログインから使えるアカウント (アプリ用パスワードの iCloud)。 */
+export function usesIcloudCalendar(
+  account: Pick<Account, "provider" | "authType">,
+): boolean {
+  return account.provider === "icloud" && account.authType === "password";
+}
+
 /** アカウントの署名を変える。null なら署名なしにする。 */
 export async function updateAccountSignature(
   id: string,

@@ -112,6 +112,7 @@ describe.skipIf(!adminUrl)("CalDAV のアカウントの追加", () => {
   const notified: string[] = [];
   const server = fakeCaldav({
     "me@icloud.com": "app-pass",
+    "apple-id@example.com": "app-pass-2",
     alice: PASSWORD,
   });
 
@@ -329,6 +330,38 @@ describe.skipIf(!adminUrl)("CalDAV のアカウントの追加", () => {
       password: "app-pass",
     });
     expect(twice.status).toBe(409);
+  });
+
+  it("iCloud: メールのアドレスが違っても、ログインのユーザー名が Apple ID と同じならまとめる", async () => {
+    const [mail] = await db
+      .insert(accounts)
+      .values({
+        userId,
+        email: "custom@my-domain.example",
+        provider: "icloud",
+        authType: "password",
+        imapHost: "imap.mail.me.com",
+        imapPort: 993,
+        username: "apple-id@example.com",
+        credentialsEncrypted: encryptCredentials(
+          { type: "password", password: "app-pass-2" },
+          encryptionKey,
+          userId,
+        ),
+      })
+      .returning({ id: accounts.id });
+    if (!mail) throw new Error("作れませんでした");
+    const result = await request("/accounts/caldav", {
+      provider: "icloud",
+      appleId: "Apple-ID@example.com",
+      password: "whatever",
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.merged).toBe(true);
+    expect(result.body.account).toMatchObject({
+      id: mail.id,
+      calendarEnabled: true,
+    });
   });
 
   it("既存の iCloud のメールのアカウントで、カレンダーをオンにする (保存済みのパスワードが通らなければ 422)", async () => {

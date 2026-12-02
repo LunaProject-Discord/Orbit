@@ -1,20 +1,16 @@
 import { zValidator } from "@hono/zod-validator";
 import {
-  CaldavAuthError,
-  CaldavClient,
-  CaldavHostError,
-  CaldavHttpError,
-  CaldavXmlError,
   CHANNEL_ACCOUNTS,
   decryptCredentials,
   encryptCredentials,
   ICLOUD_CALDAV_URL,
 } from "@orbit/core";
 import { accounts } from "@orbit/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
+import { type CaldavFailure, verifyCaldav } from "../lib/caldav-verify.js";
 import { recordChanges } from "../lib/changes.js";
 import { accountColumns, publicAccount } from "./accounts.js";
 
@@ -53,13 +49,7 @@ const caldavAccountBody = z.discriminatedUnion("provider", [
 
 const idParam = z.object({ id: z.uuid() });
 
-type Failure =
-  | "auth_failed"
-  | "host_not_allowed"
-  | "host_not_found"
-  | "invalid_url"
-  | "not_caldav"
-  | "connection_failed";
+type Failure = CaldavFailure;
 
 const FAILURE_MESSAGES: Record<Failure, string> = {
   auth_failed:
@@ -113,35 +103,12 @@ export function caldavAccountRoutes(
   const app = new Hono<AppEnv>();
 
   /** CalDAV サーバーにログインでき、カレンダーのホーム (またはカレンダー) が見つかるかを確かめる。 */
-  async function verify(
-    startUrl: string,
-    username: string,
-    password: string,
-  ): Promise<{ ok: true } | { ok: false; reason: Failure }> {
-    const client = new CaldavClient({
-      username,
-      password,
+  function verify(startUrl: string, username: string, password: string) {
+    return verifyCaldav(startUrl, username, password, {
       allowPrivateHosts: allowPrivateMailHosts,
-      ...(overrides.fetchImpl ? { fetchFn: overrides.fetchImpl } : {}),
-      ...(overrides.isPrivateHost
-        ? { isPrivateHost: overrides.isPrivateHost }
-        : {}),
-      signal: AbortSignal.timeout(30_000),
+      fetchImpl: overrides.fetchImpl,
+      isPrivateHost: overrides.isPrivateHost,
     });
-    try {
-      const found = await client.discover(startUrl);
-      if (found.homeUrls[0]) await client.listCalendars(found.homeUrls[0]);
-      return { ok: true };
-    } catch (error) {
-      if (error instanceof CaldavAuthError)
-        return { ok: false, reason: "auth_failed" };
-      if (error instanceof CaldavHostError)
-        return { ok: false, reason: error.reason };
-      if (error instanceof CaldavHttpError || error instanceof CaldavXmlError) {
-        return { ok: false, reason: "not_caldav" };
-      }
-      return { ok: false, reason: "connection_failed" };
-    }
   }
 
   function failure(reason: Failure) {
@@ -242,7 +209,11 @@ export function caldavAccountRoutes(
           and(
             eq(accounts.userId, user.id),
             eq(accounts.provider, "icloud"),
-            sql`lower(${accounts.email}) = ${email.toLowerCase()}`,
+            // メールのアドレスか、ログインのユーザー名 (Apple ID と同じことが多い) が同じもの。
+            or(
+              sql`lower(${accounts.email}) = ${email.toLowerCase()}`,
+              sql`lower(${accounts.username}) = ${email.toLowerCase()}`,
+            ),
           ),
         );
       for (const account of mailAccounts) {

@@ -17,6 +17,7 @@ import {
   hasGmailScope,
   hasGoogleCalendarScope,
   hasMicrosoftCalendarScope,
+  ICLOUD_CALDAV_URL,
   IMIP_OUTBOX_KIND,
   MAIL_PROVIDER_PRESETS,
   MicrosoftOAuthError,
@@ -33,7 +34,16 @@ import {
   outbox,
   popMessages,
 } from "@orbit/db";
-import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
@@ -43,6 +53,7 @@ import {
   defaultDiscoveryDeps,
   discoverMailSettings,
 } from "../lib/autoconfig.js";
+import { verifyCaldav as defaultVerifyCaldav } from "../lib/caldav-verify.js";
 import { isDistinct, recordChanges } from "../lib/changes.js";
 import { verifyImap as defaultVerifyImap } from "../lib/imap-verify.js";
 import { verifyPop3 as defaultVerifyPop3 } from "../lib/pop3-verify.js";
@@ -376,6 +387,12 @@ export type AccountRouteOverrides = {
   verifyImap?: typeof defaultVerifyImap;
   verifyPop3?: typeof defaultVerifyPop3;
   verifySmtp?: typeof defaultVerifySmtp;
+  /** iCloud のメールのアカウントを足すとき、同じパスワードで iCloud カレンダーに入れるかを確かめる。 */
+  verifyCaldav?: (
+    startUrl: string,
+    username: string,
+    password: string,
+  ) => Promise<{ ok: boolean }>;
   /** OAuth のトークンの引き換えとプロフィールの取得。 */
   fetchImpl?: typeof fetch;
 };
@@ -412,6 +429,14 @@ export function accountRoutes(
       : verifyImap(settings);
   }
   const verifySmtp = overrides.verifySmtp ?? defaultVerifySmtp;
+  const verifyCaldav =
+    overrides.verifyCaldav ??
+    ((startUrl: string, username: string, password: string) =>
+      defaultVerifyCaldav(startUrl, username, password, {
+        allowPrivateHosts: allowPrivateMailHosts,
+        // メールのアカウントの追加を長く待たせない。
+        timeoutMs: 15_000,
+      }));
   const discovery =
     overrides.discovery ?? defaultDiscoveryDeps(allowPrivateMailHosts);
 
@@ -507,6 +532,72 @@ export function accountRoutes(
     }
     return c.body(null, 204);
   });
+
+  /**
+   * iCloud のメールのアカウントを足すとき、同じ Apple ID (ユーザー名) でカレンダーだけ追加した
+   * アカウントがあれば、そこにメールの設定を足して 1 つのアカウントにする。無ければ null。
+   * ユーザー名が違うもの (Apple ID と iCloud のメールアドレスが別) はまとめない
+   * (1 つのアカウントのユーザー名を CalDAV とメールで共用するため)。
+   */
+  async function mergeIntoIcloudCalendarAccount(
+    userId: string,
+    body: {
+      email: string;
+      displayName?: string;
+      username: string;
+      password: string;
+      imap: { host: string; port: number; secure: boolean };
+    },
+    smtp: { host: string; port: number; secure: boolean } | null,
+  ) {
+    return db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({ id: accounts.id, displayName: accounts.displayName })
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.userId, userId),
+            eq(accounts.provider, "icloud"),
+            isNull(accounts.imapHost),
+            sql`lower(${accounts.username}) = ${body.username.toLowerCase()}`,
+          ),
+        )
+        .for("update");
+      if (!target) return null;
+      const [row] = await tx
+        .update(accounts)
+        .set({
+          email: body.email,
+          ...(body.displayName ? { displayName: body.displayName } : {}),
+          protocol: "imap",
+          imapHost: body.imap.host,
+          imapPort: body.imap.port,
+          imapSecure: body.imap.secure,
+          smtpHost: smtp?.host ?? null,
+          smtpPort: smtp?.port ?? null,
+          smtpSecure: smtp?.secure ?? false,
+          allowLegacyTls: false,
+          username: body.username,
+          mailEnabled: true,
+          credentialsEncrypted: encryptCredentials(
+            { type: "password", password: body.password },
+            encryptionKey,
+            userId,
+          ),
+          // 新しいパスワードで入り直すので、前の失敗の表示は消す。
+          status: "active",
+          lastError: null,
+          calendarError: null,
+        })
+        .where(eq(accounts.id, target.id))
+        .returning(accountColumns);
+      if (!row) return null;
+      await recordChanges(tx, userId, "account", [row.id]);
+      // 同期ワーカーが、メールの同期を始める。
+      await tx.execute(sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${row.id})`);
+      return row;
+    });
+  }
 
   app.post("/", zValidator("json", createAccountBody), async (c) => {
     const input = c.req.valid("json");
@@ -606,6 +697,26 @@ export function accountRoutes(
       );
     }
 
+    // iCloud: メールとカレンダーは 1 つのアカウントにまとめる。
+    // - 同じ Apple ID でカレンダーだけ追加したアカウントがあれば、そこにメールを足す。
+    // - 同じアプリ用パスワードで iCloud カレンダー (CalDAV) に入れれば、カレンダーもオンにする
+    //   (Google でログインした Gmail がカレンダーの権限も求めるのに合わせる。設定でオフにできる)。
+    const icloudImap =
+      body.provider === "icloud" && body.incomingProtocol === "imap";
+    if (icloudImap) {
+      const merged = await mergeIntoIcloudCalendarAccount(user.id, body, smtp);
+      if (merged) return c.json({ account: publicAccount(merged) });
+    }
+    const calendarVerified = icloudImap
+      ? (
+          await verifyCaldav(
+            ICLOUD_CALDAV_URL,
+            body.username,
+            body.password,
+          ).catch(() => ({ ok: false }))
+        ).ok
+      : false;
+
     const account = await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(accounts)
@@ -637,6 +748,9 @@ export function accountRoutes(
             encryptionKey,
             user.id,
           ),
+          ...(calendarVerified
+            ? { calendarEnabled: true, caldavUrl: ICLOUD_CALDAV_URL }
+            : {}),
         })
         .onConflictDoNothing()
         .returning(accountColumns);

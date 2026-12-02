@@ -17,10 +17,12 @@ import {
   type Account,
   ApiError,
   calendarOAuthProviderOf,
+  enableIcloudCalendar,
   hasCaldavSource,
   type OAuthProvider,
   startOAuthLogin,
   updateAccountFeatures,
+  usesIcloudCalendar,
 } from "@/lib/api";
 import { usesAppOAuth } from "@/lib/native/oauth";
 
@@ -38,6 +40,8 @@ const RETURN_TO = "/settings/common/accounts";
  * カレンダーの権限が無い Google / Microsoft のアカウントでオンにすると、サーバーが
  * 409 consent_required を返す。そのときは確かめてから、カレンダーの権限を足したログイン画面へ移る。
  * 戻ってきたときの知らせ (許可されなかった場合) は、OAuth の戻り先のページ (oauth-callback) で出す。
+ * iCloud のメールのアカウントは、保存済みのアプリ用パスワードで iCloud カレンダー (CalDAV) に
+ * 入れるかをサーバーが確かめてからオンにする。
  * カレンダーの仕組みが無いアカウント (一般の IMAP や POP3) では、使えない理由を添えて切り替えを止める。
  */
 export function AccountCalendarSetting({
@@ -61,8 +65,12 @@ export function AccountCalendarSetting({
   const provider = calendarOAuthProviderOf(account);
   // CalDAV で追加したアカウントなど、同意の仕組みが無くてもカレンダーの出どころがあるものは切り替えられる。
   // オンのままのものも、止められるよう切り替えは出す。
+  const icloud = usesIcloudCalendar(account);
   const unavailable =
-    consent === "not_applicable" && !enabled && !hasCaldavSource(account);
+    consent === "not_applicable" &&
+    !enabled &&
+    !icloud &&
+    !hasCaldavSource(account);
   const passwordGmail =
     account.provider === "gmail" && account.authType === "password";
 
@@ -71,7 +79,12 @@ export function AccountCalendarSetting({
     setSaving(true);
     // 押してすぐ画面に反映し、保存できなければ元に戻す。
     onUpdated({ ...account, calendarEnabled: checked });
-    updateAccountFeatures(account.id, { calendarEnabled: checked })
+    // iCloud のメールのアカウントで初めてオンにするときは、CalDAV に入れるかを確かめてもらう。
+    const save =
+      checked && icloud && !hasCaldavSource(account)
+        ? enableIcloudCalendar(account.id)
+        : updateAccountFeatures(account.id, { calendarEnabled: checked });
+    save
       .then(onUpdated)
       .catch((cause) => {
         onUpdated(account);
@@ -81,6 +94,14 @@ export function AccountCalendarSetting({
           provider
         ) {
           setConfirming(true);
+          return;
+        }
+        if (icloud && cause instanceof ApiError && cause.status === 422) {
+          setError(
+            cause.code === "auth_failed"
+              ? "iCloud カレンダーにログインできませんでした。Apple ID がこのメールアドレスと違う場合は、カレンダーの「カレンダーを追加」から Apple ID とアプリ用パスワードで追加してください。"
+              : "iCloud カレンダーに接続できませんでした。時間をおいてもう一度お試しください。",
+          );
           return;
         }
         setError("変更を保存できませんでした。もう一度お試しください。");
@@ -116,7 +137,9 @@ export function AccountCalendarSetting({
   let description: string;
   if (unavailable) {
     description =
-      "このアカウントには、Orbit から使えるカレンダーがありません。メールのログインからカレンダーを使えるのは、Google と Microsoft のアカウントです。";
+      "このアカウントには、Orbit から使えるカレンダーがありません。メールのログインからカレンダーを使えるのは、Google、Microsoft、iCloud のアカウントです。";
+  } else if (icloud) {
+    description = "iCloud カレンダーの予定を、Orbit のカレンダーに表示します。";
   } else if (provider === "google") {
     description = "Google カレンダーの予定を、Orbit のカレンダーに表示します。";
   } else if (provider === "microsoft") {
