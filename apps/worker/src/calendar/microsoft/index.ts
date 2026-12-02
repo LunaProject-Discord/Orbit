@@ -492,6 +492,23 @@ export function createMicrosoftProvider(
         };
       }
       const id = created.id;
+      // 作った予定のリマインダーが書いた値と違えば、書き直す (作るときの値が反映されないことがある。
+      // 2026-12-02、Exchange Online で「1 時間前」で作った予定が Outlook で「通知しない」になった)。
+      const mismatch = reminderMismatch(body, created);
+      if (mismatch) {
+        ctx.log(
+          `作った予定のリマインダーが書いた値と違うため書き直します (${mismatch})`,
+        );
+        await graph
+          .request("PATCH", `/me/events/${encodeURIComponent(id)}`, {
+            body: reminderBody(body),
+          })
+          .catch((error: unknown) => {
+            ctx.log(
+              `リマインダーを書き直せませんでした: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+      }
       // 作る前に決まっていた取り消しの回と例外を反映する (作り直しのとき)。
       const extra: GraphEvent[] = [];
       if (event.rrule) {
@@ -881,6 +898,45 @@ function writeInput(event: EventSnapshot): MicrosoftEventWriteInput {
       role: attendee.role,
     })),
   };
+}
+
+/** 書いた本文のうちリマインダーの項目。 */
+function reminderBody(body: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  if ("isReminderOn" in body) result.isReminderOn = body.isReminderOn;
+  if ("reminderMinutesBeforeStart" in body) {
+    result.reminderMinutesBeforeStart = body.reminderMinutesBeforeStart;
+  }
+  return result;
+}
+
+/**
+ * 書いたリマインダーと、作った予定のリマインダーの食い違い (記録用の文)。同じなら null。
+ * 応答に項目が無いときは比べない。
+ */
+export function reminderMismatch(
+  body: Record<string, unknown>,
+  created: GraphEvent,
+): string | null {
+  const parts: string[] = [];
+  if (
+    typeof body.isReminderOn === "boolean" &&
+    typeof created.isReminderOn === "boolean" &&
+    body.isReminderOn !== created.isReminderOn
+  ) {
+    parts.push(`isReminderOn ${body.isReminderOn} → ${created.isReminderOn}`);
+  }
+  if (
+    body.isReminderOn === true &&
+    typeof body.reminderMinutesBeforeStart === "number" &&
+    typeof created.reminderMinutesBeforeStart === "number" &&
+    body.reminderMinutesBeforeStart !== created.reminderMinutesBeforeStart
+  ) {
+    parts.push(
+      `reminderMinutesBeforeStart ${body.reminderMinutesBeforeStart} → ${created.reminderMinutesBeforeStart}`,
+    );
+  }
+  return parts.length > 0 ? parts.join("、") : null;
 }
 
 function rejectedFor(error: unknown): WriteResult {

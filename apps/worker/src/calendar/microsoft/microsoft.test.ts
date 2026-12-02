@@ -610,6 +610,46 @@ describe("Microsoft への書き戻し", () => {
     });
   });
 
+  it("作った予定のリマインダーが書いた値と違えば、PATCH で書き直す", async () => {
+    const { graph, provider, ctx, calendar } = setup();
+    graph.dropRemindersOnCreate = true;
+    const snapshot = makeEventSnapshot({
+      useDefaultReminders: false,
+      reminders: [{ method: "display", minutes: 60 }],
+    });
+    const result = await provider.createEvent(ctx, calendar, {
+      event: snapshot,
+      master: null,
+      exceptions: [],
+      fields: [],
+    });
+    expect(result.status).toBe("ok");
+    const patch = graph.requests.find((r) => r.method === "PATCH");
+    expect(patch?.body).toEqual({
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 60,
+    });
+    const stored = [...graph.events.values()][0];
+    expect(stored).toMatchObject({
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 60,
+    });
+  });
+
+  it("作った予定のリマインダーが書いた値どおりなら、書き直さない", async () => {
+    const { graph, provider, ctx, calendar } = setup();
+    await provider.createEvent(ctx, calendar, {
+      event: makeEventSnapshot({
+        useDefaultReminders: false,
+        reminders: [{ method: "display", minutes: 60 }],
+      }),
+      master: null,
+      exceptions: [],
+      fields: [],
+    });
+    expect(graph.requests.some((r) => r.method === "PATCH")).toBe(false);
+  });
+
   it("表せない繰り返しの作成は rejected", async () => {
     const { provider, ctx, calendar } = setup();
     const result = await provider.createEvent(ctx, calendar, {
