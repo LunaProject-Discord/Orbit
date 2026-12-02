@@ -113,10 +113,7 @@ function AccountServerContent(props: {
   const graph = account.protocol === "graph";
   const providerName = graph ? "Microsoft" : "Google";
   return (
-    <DialogContent
-      showCloseButton={false}
-      className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-[560px]"
-    >
+    <DialogContent showCloseButton={false} className="gap-5 sm:max-w-[560px]">
       <DialogHeader>
         <DialogTitle className="font-semibold text-lg">
           サーバー設定
@@ -301,10 +298,7 @@ function AccountServerForm({
   }
 
   return (
-    <DialogContent
-      showCloseButton={false}
-      className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-[560px]"
-    >
+    <DialogContent showCloseButton={false} className="gap-5 sm:max-w-[560px]">
       <DialogHeader>
         <DialogTitle className="font-semibold text-lg">
           サーバー設定

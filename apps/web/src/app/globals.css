@@ -973,3 +973,20 @@ html[data-transition="sidebar"]:has([data-sidebar-resize])::view-transition-new(
   background-color: Highlight;
   color: HighlightText;
 }
+
+/* ダイアログの見出し・ボタンを貼り付けるときに覆う余白 (components/ui/dialog.tsx)。
+   余白が 0 のもの (p-0) と、スマホ幅のシートでは 0 にする。 */
+[data-slot="dialog-content"] {
+  --dialog-pad: 1.5rem;
+  --dialog-edge: 0.75rem;
+}
+[data-slot="dialog-content"].p-0 {
+  --dialog-pad: 0px;
+  --dialog-edge: 0px;
+}
+@media (max-width: 639.98px) {
+  [data-slot="dialog-content"][data-menu-sheet] {
+    --dialog-pad: 0px;
+    --dialog-edge: 0px;
+  }
+}
