@@ -9,6 +9,7 @@ import {
   PencilIcon,
   RepeatIcon,
   Trash2Icon,
+  UserRoundIcon,
   UsersIcon,
   VideoIcon,
   XIcon,
@@ -372,7 +373,7 @@ function DetailBody({
                       className="flex items-start gap-2 text-sm"
                     >
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px]">
-                        {name.slice(0, 1).toUpperCase()}
+                        <UserRoundIcon className="size-3.5 text-muted-foreground" />
                       </span>
                       <span className="flex min-h-6 min-w-0 flex-1 flex-col justify-center">
                         <span className="truncate">
