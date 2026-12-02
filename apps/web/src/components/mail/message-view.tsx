@@ -337,6 +337,11 @@ type Props = {
   onStep: (step: 1 | -1) => void;
   /** 一覧の前や次に、開けるメールがあるか。 */
   canStep: { previous: boolean; next: boolean };
+  /** 一覧の前や次にあるメール。スワイプで移るときに、今のメールと横に並べて出す。 */
+  neighbors?: {
+    previous: MessageNeighbor | null;
+    next: MessageNeighbor | null;
+  };
   /** メールが削除されていた場合に呼ぶ。 */
   onMissing: () => void;
   /** ツールバーの右端に置くもの (広い画面の検索欄)。 */
@@ -347,6 +352,15 @@ type Props = {
   printRequest?: number;
   /** 値が増えると、表示しているメールのソースを開く (デスクトップ版の Ctrl+U)。 */
   sourceRequest?: number;
+};
+
+/** 一覧で、開いているメールの前や次にあるメール。 */
+export type MessageNeighbor = {
+  messageId: string;
+  /** 会話の全体ではなく、このメール 1 通だけを表示する。 */
+  single: boolean;
+  /** 一覧にある、このメールの会話の行。 */
+  summary: MessageSummary;
 };
 
 type State =
@@ -381,6 +395,7 @@ export function MessageView({
   standalone = false,
   onStep,
   canStep,
+  neighbors,
   onMissing,
   toolbarEnd,
   findRequest,
@@ -720,94 +735,31 @@ export function MessageView({
   /** 会話のアカウントと件名。読み込み中は一覧の行の値を使う。 */
   const conversation = first ?? row ?? null;
 
-  // 見出しの下に出す、メールのある場所 (アカウントとフォルダ)。
-  const account = accounts.find((item) => item.id === first?.accountId);
-  // 1 通だけの表示では、そのメールのあるフォルダ (一覧のフォルダにあれば、そちら)。
-  const mailboxId =
-    row?.mailboxId ??
-    (summary && last?.mailboxIds.includes(summary.mailboxId)
-      ? summary.mailboxId
-      : (last?.mailboxIds[0] ?? null));
-  const mailbox = mailboxes.find((item) => item.id === mailboxId);
-  /**
-   * メール自身が迷惑メールのフォルダにあるか (外部の画像を表示しない)。統合フォルダや検索から
-   * 開いたときも、一覧のフォルダではなく、そのメールのあるフォルダの役割で決める。
-   * フォルダが分からない (端末の控えの古い内容など) ときは、迷惑メールでないものとして扱う。
-   */
-  const junkIds = new Set(
-    mailboxes
-      .filter((item) => item.specialUse === "junk")
-      .map((item) => item.id),
-  );
-  const inJunk = (message: ThreadMessage) =>
-    (message.mailboxIds.length > 0
-      ? message.mailboxIds
-      : summary?.threadMessageIds?.includes(message.id)
-        ? [summary.mailboxId]
-        : []
-    ).some((id) => junkIds.has(id));
+  const { mailboxId, mailbox, inJunk, meta } = describeLocation({
+    thread,
+    summary,
+    single,
+    accounts,
+    mailboxes,
+  });
   const accountMailboxes = mailboxes.filter(
     (item) => item.accountId === first?.accountId,
-  );
-  const place = [
-    account ? account.displayName || account.email : null,
-    mailbox ? mailboxLabel(mailbox) : null,
-    thread && thread.length > 1 ? `${thread.length} 通のやり取り` : null,
-  ].filter(Boolean);
-  const meta = place.length > 0 && (
-    <p className="flex items-center gap-2 text-muted-foreground text-xs">
-      {account && <AccountListMark accounts={accounts} account={account} />}
-      <span className="min-w-0 truncate">{place.join(" · ")}</span>
-    </p>
   );
   // 1 通だけを表示しているときに出す、会話の全体への入り口。
   const threadLink = single &&
     onShowThread &&
     state.status === "ready" &&
     state.size > 1 && (
-      <div className="flex shrink-0 items-center gap-2 border-b bg-muted/50 px-4 py-1.5 text-muted-foreground text-xs sm:px-6">
-        <MessagesSquareIcon className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">
-          {state.size} 通のやり取りのうちの 1 通を表示しています。
-        </span>
-        <Button variant="link" size="xs" onClick={onShowThread}>
-          会話の全体を表示
-        </Button>
-      </div>
+      <ThreadBanner size={state.size} onShowThread={onShowThread} />
     );
-  // 返信の宛先になる相手。自分が送ったメールへの返信は、元の宛先へ送る。
   const own = new Set(accounts.map((item) => item.email.toLowerCase()));
-  const sender = last?.from[0];
-  const replyTo =
-    sender && own.has(sender.address.toLowerCase())
-      ? (last?.to[0] ?? sender)
-      : sender;
-  // 返信に使うアカウント。受信専用のアカウントに届いたメールは、送信できるほかのアカウントから返す。
-  // 送信できるアカウントが無ければ、返信欄は出さない (作成画面の「返信」で理由を知らせる)。
-  const replyAccount = last ? senderAccount(accounts, last.accountId) : null;
-  const quickReplyBox = preferences.quickReply &&
+  const quickReplyBox =
+    preferences.quickReply &&
     last &&
-    replyTo &&
-    replyAccount &&
-    !last.draft && (
-      <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
-        <QuickReply
-          // 別のメールを開いたり、新しいメールが届いたりしたら、宛先が変わるので作り直す。
-          key={last.id}
-          recipient={addressLabel(replyTo)}
-          from={
-            replyAccount.id === last.accountId ||
-            !accounts.some((item) => item.id === last.accountId)
-              ? undefined
-              : replyAccount.displayName
-                ? `${replyAccount.displayName} <${replyAccount.email}>`
-                : replyAccount.email
-          }
-          onSend={quickReply}
-          onExpand={(text) => compose("reply", text)}
-        />
-      </div>
-    );
+    quickReplyFor(last, accounts, own, {
+      onSend: quickReply,
+      onExpand: (text) => compose("reply", text),
+    });
 
   // 開いているメールの左右のスワイプ。設定で、前後のメールへ移るか、一覧の行と同じ操作にする。
   const toolbarMailboxId = single ? mailboxId : (row?.mailboxId ?? null);
@@ -886,6 +838,29 @@ export function MessageView({
             right: actionSide(swipeSettings.right),
           }
         : { left: null, right: null };
+  // 前後のメールへ移るスワイプでは、移る先のメールを今のメールと横に並べて、指に合わせて動かす。
+  const peekOf = (neighbor: MessageNeighbor | null | undefined) =>
+    neighbor
+      ? {
+          key: `${neighbor.messageId}:${neighbor.single}`,
+          node: (
+            <MessagePeek
+              neighbor={neighbor}
+              refreshKey={refreshKey}
+              accounts={accounts}
+              mailboxes={mailboxes}
+              quickReply={preferences.quickReply}
+            />
+          ),
+        }
+      : null;
+  const swipePeeks =
+    preferences.messageSwipe === "navigate" && neighbors
+      ? {
+          left: swipeSides.left ? peekOf(neighbors.next) : null,
+          right: swipeSides.right ? peekOf(neighbors.previous) : null,
+        }
+      : undefined;
 
   // メールだけを出すウィンドウでは、件名をタブの題名とタイトルバーに出す (「件名 - Orbit Mail」)。
   const windowName = first ? first.subject || "(件名なし)" : null;
@@ -973,6 +948,7 @@ export function MessageView({
             right={swipeSides.right}
             wheel={preferences.trackpadSwipe}
             resetKey={viewKey}
+            peeks={swipePeeks}
           >
             {state.status === "loading" ? (
               <MessageSkeleton />
@@ -1037,6 +1013,253 @@ export function MessageView({
         </div>
       </div>
     </OwnAddressesContext.Provider>
+  );
+}
+
+/** 隣のメールの表示では、宛先などの名前から何も始めない (操作できない表示なので)。 */
+const PEEK_PROFILE: ProfileActions = {};
+
+/**
+ * スワイプで移る先のメールを、開いたときと同じ見た目で出す (操作はできない)。
+ * 控えてある会話と本文を使い、無ければ取得する (取得した内容は、移ったあとの表示でも使われる)。
+ */
+function MessagePeek({
+  neighbor,
+  refreshKey,
+  accounts,
+  mailboxes,
+  quickReply,
+}: {
+  neighbor: MessageNeighbor;
+  refreshKey: number;
+  accounts: Account[];
+  mailboxes: MailboxSummary[];
+  /** 本文の下に返信欄を出す設定か。 */
+  quickReply: boolean;
+}) {
+  const { messageId, single, summary } = neighbor;
+  const mailboxId = summary.mailboxId;
+  const [all, setAll] = useState<ThreadMessage[] | null>(
+    () => peekThread(messageId, mailboxId)?.value ?? null,
+  );
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  useEffect(() => {
+    const memo = peekThread(messageId, mailboxId);
+    if (memo) {
+      setAll(memo.value);
+      return;
+    }
+    const controller = new AbortController();
+    let settled = false;
+    void loadSavedThread(messageId, mailboxId, summaryRef.current).then(
+      (saved) => {
+        if (saved && !settled && !controller.signal.aborted) setAll(saved);
+      },
+    );
+    getThread(messageId, mailboxId, controller.signal).then(
+      (loaded) => {
+        settled = true;
+        setAll(loaded);
+      },
+      () => {},
+    );
+    return () => controller.abort();
+  }, [messageId, mailboxId]);
+
+  const thread = all
+    ? single
+      ? all.filter((message) => message.id === messageId)
+      : all
+    : null;
+  // 本文を開いておくのは、開いたときと同じく未読のものと最新のもの。
+  const last = thread?.at(-1);
+  const expanded = new Set(
+    (thread ?? [])
+      .filter((message) => !message.seen || message.id === last?.id)
+      .map((message) => message.id),
+  );
+  const { mailbox, inJunk, meta } = describeLocation({
+    thread,
+    summary,
+    single,
+    accounts,
+    mailboxes,
+  });
+  const own = useContext(OwnAddressesContext);
+  const noop = () => {};
+  const quickReplyBox =
+    quickReply &&
+    last &&
+    quickReplyFor(last, accounts, own, {
+      onSend: async () => false,
+      onExpand: noop,
+    });
+  const first = thread?.[0];
+  if (!thread || !first) return <MessageSkeleton />;
+  if (thread.length === 1) {
+    return (
+      <>
+        {single && all && all.length > 1 && (
+          <ThreadBanner size={all.length} onShowThread={noop} />
+        )}
+        <LoadedMessage
+          key={first.id}
+          id={first.id}
+          refreshKey={refreshKey}
+          meta={meta}
+          mailbox={mailbox}
+          junk={inJunk(first)}
+          profile={PEEK_PROFILE}
+          onDetail={noop}
+        />
+        {quickReplyBox}
+      </>
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <header className="flex flex-col gap-2 border-b p-4 sm:p-6">
+        <h2 className="font-semibold text-xl leading-snug">
+          {first.subject || "(件名なし)"}
+        </h2>
+        {meta}
+      </header>
+      <ol>
+        {thread.map((message) => (
+          <ThreadItem
+            key={message.id}
+            message={message}
+            expanded={expanded.has(message.id)}
+            refreshKey={refreshKey}
+            junk={inJunk(message)}
+            profile={PEEK_PROFILE}
+            onToggle={noop}
+            onDetail={noop}
+          />
+        ))}
+      </ol>
+      {quickReplyBox}
+    </div>
+  );
+}
+
+/** 見出しの下に出す、メールのある場所 (アカウントとフォルダ) と、メールが迷惑メールのフォルダにあるか。 */
+function describeLocation({
+  thread,
+  summary,
+  single,
+  accounts,
+  mailboxes,
+}: {
+  thread: ThreadMessage[] | null;
+  summary: MessageSummary | null;
+  single: boolean;
+  accounts: Account[];
+  mailboxes: MailboxSummary[];
+}) {
+  const first = thread?.[0];
+  const last = thread?.at(-1);
+  const row = single ? null : summary;
+  // 見出しの下に出す、メールのある場所 (アカウントとフォルダ)。
+  const account = accounts.find((item) => item.id === first?.accountId);
+  // 1 通だけの表示では、そのメールのあるフォルダ (一覧のフォルダにあれば、そちら)。
+  const mailboxId =
+    row?.mailboxId ??
+    (summary && last?.mailboxIds.includes(summary.mailboxId)
+      ? summary.mailboxId
+      : (last?.mailboxIds[0] ?? null));
+  const mailbox = mailboxes.find((item) => item.id === mailboxId);
+  /**
+   * メール自身が迷惑メールのフォルダにあるか (外部の画像を表示しない)。統合フォルダや検索から
+   * 開いたときも、一覧のフォルダではなく、そのメールのあるフォルダの役割で決める。
+   * フォルダが分からない (端末の控えの古い内容など) ときは、迷惑メールでないものとして扱う。
+   */
+  const junkIds = new Set(
+    mailboxes
+      .filter((item) => item.specialUse === "junk")
+      .map((item) => item.id),
+  );
+  const inJunk = (message: ThreadMessage) =>
+    (message.mailboxIds.length > 0
+      ? message.mailboxIds
+      : summary?.threadMessageIds?.includes(message.id)
+        ? [summary.mailboxId]
+        : []
+    ).some((id) => junkIds.has(id));
+  const place = [
+    account ? account.displayName || account.email : null,
+    mailbox ? mailboxLabel(mailbox) : null,
+    thread && thread.length > 1 ? `${thread.length} 通のやり取り` : null,
+  ].filter(Boolean);
+  const meta = place.length > 0 && (
+    <p className="flex items-center gap-2 text-muted-foreground text-xs">
+      {account && <AccountListMark accounts={accounts} account={account} />}
+      <span className="min-w-0 truncate">{place.join(" · ")}</span>
+    </p>
+  );
+  return { mailboxId, mailbox, inJunk, meta };
+}
+
+/** 1 通だけを表示しているときに出す、会話の全体への入り口。 */
+function ThreadBanner({
+  size,
+  onShowThread,
+}: {
+  size: number;
+  onShowThread: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b bg-muted/50 px-4 py-1.5 text-muted-foreground text-xs sm:px-6">
+      <MessagesSquareIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">
+        {size} 通のやり取りのうちの 1 通を表示しています。
+      </span>
+      <Button variant="link" size="xs" onClick={onShowThread}>
+        会話の全体を表示
+      </Button>
+    </div>
+  );
+}
+
+/** 会話の最新のメール (last) への、本文の下の返信欄。返信できないメールでは null。 */
+function quickReplyFor(
+  last: ThreadMessage,
+  accounts: Account[],
+  own: ReadonlySet<string>,
+  handlers: {
+    onSend: (text: string) => Promise<boolean>;
+    onExpand: (text: string) => void;
+  },
+) {
+  // 返信の宛先になる相手。自分が送ったメールへの返信は、元の宛先へ送る。
+  const sender = last.from[0];
+  const replyTo =
+    sender && own.has(sender.address.toLowerCase())
+      ? (last.to[0] ?? sender)
+      : sender;
+  // 返信に使うアカウント。受信専用のアカウントに届いたメールは、送信できるほかのアカウントから返す。
+  // 送信できるアカウントが無ければ、返信欄は出さない (作成画面の「返信」で理由を知らせる)。
+  const replyAccount = senderAccount(accounts, last.accountId);
+  if (!replyTo || !replyAccount || last.draft) return null;
+  return (
+    <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
+      <QuickReply
+        // 別のメールを開いたり、新しいメールが届いたりしたら、宛先が変わるので作り直す。
+        key={last.id}
+        recipient={addressLabel(replyTo)}
+        from={
+          replyAccount.id === last.accountId ||
+          !accounts.some((item) => item.id === last.accountId)
+            ? undefined
+            : replyAccount.displayName
+              ? `${replyAccount.displayName} <${replyAccount.email}>`
+              : replyAccount.email
+        }
+        onSend={handlers.onSend}
+        onExpand={handlers.onExpand}
+      />
+    </div>
   );
 }
 

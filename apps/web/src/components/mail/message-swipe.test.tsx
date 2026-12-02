@@ -12,17 +12,29 @@ function Viewer({
   count,
   onShow,
   wheel = false,
+  peeks = false,
 }: {
   count: number;
   onShow: (index: number) => void;
   wheel?: boolean;
+  /** 隣のメールを横に並べて出す。 */
+  peeks?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   onShow(index);
+  const peekAt = (at: number) =>
+    at >= 0 && at < count
+      ? { key: `message-${at}`, node: <p>message {at}</p> }
+      : null;
   return (
     <MessageSwipe
       wheel={wheel}
       resetKey={`message-${index}`}
+      peeks={
+        peeks
+          ? { left: peekAt(index + 1), right: peekAt(index - 1) }
+          : undefined
+      }
       left={
         index < count - 1
           ? {
@@ -206,7 +218,71 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 横に並べている隣のメールの表示。 */
+function pane(position: string): Element | null {
+  return container.querySelector(`[data-swipe-peek="${position}"]`);
+}
+
 describe("MessageSwipe", () => {
+  it("隣のメールを横に並べて、指に合わせて動かす", () => {
+    act(() => root.render(<Viewer count={5} peeks onShow={() => {}} />));
+    // 開いた直後は用意しない。
+    expect(pane("next")).toBeNull();
+    act(() => vi.advanceTimersByTime(400));
+    expect(pane("next")?.textContent).toBe("message 1");
+    // 最初のメールには前が無い。
+    expect(pane("previous")).toBeNull();
+    // 後ろの文言 (次のメール) は出さない。
+    touch("touchstart", 1, 320);
+    touch("touchmove", 1, 300);
+    touch("touchmove", 1, 250);
+    expect(container.textContent).not.toContain("次のメール");
+    const content = pane("next")?.parentElement as HTMLElement;
+    expect(content.style.transform).toBe("translateX(-70px)");
+  });
+
+  it("払うと、並べていた隣のメールの表示をそのまま使って移る", () => {
+    let shown = -1;
+    act(() =>
+      root.render(
+        <Viewer count={5} peeks onShow={(index) => (shown = index)} />,
+      ),
+    );
+    act(() => vi.advanceTimersByTime(400));
+    const next = pane("next");
+    swipeLeft(1);
+    act(() => vi.advanceTimersByTime(200));
+    expect(shown).toBe(1);
+    // 同じ要素を作り直さずに、今の位置へ重ねる (本文の枠を読み込み直さない)。
+    expect(pane("landing")).toBe(next);
+    const content = next?.parentElement as HTMLElement;
+    expect(content.style.transform).toBe("");
+    // 移った先の表示ができあがったら外す。
+    act(() => vi.advanceTimersByTime(100));
+    expect(pane("landing")).toBeNull();
+    // 少し経つと、新しい前後のメールを並べる。
+    act(() => vi.advanceTimersByTime(400));
+    expect(pane("next")?.textContent).toBe("message 2");
+    expect(pane("previous")?.textContent).toBe("message 0");
+  });
+
+  it("隣のメールを並べていても、続けて払えば続けて移る", () => {
+    let shown = -1;
+    act(() =>
+      root.render(
+        <Viewer count={5} peeks onShow={(index) => (shown = index)} />,
+      ),
+    );
+    swipeLeft(1);
+    act(() => vi.advanceTimersByTime(50));
+    swipeLeft(2);
+    act(() => vi.advanceTimersByTime(50));
+    swipeLeft(3);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(shown).toBe(3);
+    expect(pane("landing")).toBeNull();
+  });
+
   it("左へ払うと、画面の外へ送り出してから次のメールへ移る", () => {
     let shown = -1;
     act(() =>

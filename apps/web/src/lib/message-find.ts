@@ -144,6 +144,8 @@ export function runFind(root: HTMLElement, query: string): FindMatch[] {
   const pageRanges: Range[] = [];
   for (const source of sources) {
     if (matches.length >= MAX_FIND_MATCHES) break;
+    // スワイプ用に横に並べている隣のメールは、探す対象にしない。
+    if (source.closest("[data-swipe-peek]")) continue;
     if (source instanceof HTMLIFrameElement) {
       const doc = frameDocument(source);
       if (!doc) continue;

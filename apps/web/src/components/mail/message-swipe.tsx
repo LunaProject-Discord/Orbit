@@ -37,6 +37,12 @@ export type MessageSwipeSide = {
 type Direction = "left" | "right";
 
 /**
+ * スワイプした先に、今のメールと横に並べて出すもの (隣のメールの表示)。
+ * key は表示するメールを表す値。同じ key のあいだは作り直さない (本文の枠を読み込み直さない)。
+ */
+export type MessageSwipePeek = { key: string; node: ReactNode };
+
+/**
  * 本文の iframe の中の文書を、スワイプを受け取る対象に加える。
  * 指の動きは iframe の外へ伝わらないので、iframe の中にも同じ処理を登録する。
  * 戻り値を呼ぶと登録を外す。スワイプできない場所では null。
@@ -55,6 +61,13 @@ const WHEEL_SCROLL_GAP_MS = 300;
 const EDGE_PX = 20;
 /** その向きに行うことが無いときに、指に対して動かす割合。 */
 const RESIST = 0.15;
+/** メールを開いてから、隣のメールの表示を用意するまでの時間 (ms)。続けて移るときは用意しない。 */
+const PEEK_DELAY_MS = 350;
+/**
+ * 隣のメールへ移ったあと、移った先の表示 (本文の枠など) ができあがるまで、
+ * スワイプで見せていた隣のメールの表示を上に重ねておく時間の上限 (ms)。
+ */
+const LANDING_MAX_MS = 1500;
 
 function motionOff(): boolean {
   return (
@@ -73,6 +86,11 @@ type Props = {
   wheel?: boolean;
   /** 表示中のメールを表す値。変わったら、ずらした位置を戻す。 */
   resetKey: string;
+  /**
+   * 左右へスワイプしたときに、今のメールと横に並べて出す隣のメール。left は左へ払ったときに
+   * 右から入ってくるもの。出すものがある向きでは、後ろの文言の代わりにこれを指に合わせて動かす。
+   */
+  peeks?: { left: MessageSwipePeek | null; right: MessageSwipePeek | null };
   children: ReactNode;
 };
 
@@ -89,6 +107,7 @@ export function MessageSwipe({
   disabled = false,
   wheel = false,
   resetKey,
+  peeks,
   children,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -98,8 +117,26 @@ export function MessageSwipe({
     armed: boolean;
   } | null>(null);
 
-  const latest = useRef({ left, right, disabled, wheel });
-  latest.current = { left, right, disabled, wheel };
+  const latest = useRef({ left, right, disabled, wheel, peeks, resetKey });
+  latest.current = { left, right, disabled, wheel, peeks, resetKey };
+
+  /** 隣のメールの表示を用意してよい、表示中のメール (resetKey)。開いた直後は用意しない。 */
+  const [peeksFor, setPeeksFor] = useState<string | null>(null);
+  const peeksReady = peeksFor === resetKey;
+  const preparePeeks = () => {
+    const key = latest.current.resetKey;
+    if (latest.current.peeks) setPeeksFor(key);
+  };
+  /**
+   * スワイプで移った先のメールの表示。移ったあと、新しい表示ができあがるまで上に重ねておく。
+   * from は移る前のメール (resetKey)。それと同じあいだは、まだ隣に並べた位置にある。
+   */
+  const [landing, setLanding] = useState<{
+    peek: MessageSwipePeek;
+    from: string;
+  } | null>(null);
+  /** 隣のメールの表示を、作った順に並べた key (並びを変えて本文の枠を読み込み直さないため)。 */
+  const peekOrder = useRef<string[]>([]);
 
   const gesture = useRef<{
     id: number;
@@ -187,21 +224,30 @@ export function MessageSwipe({
       side.run();
       return;
     }
-    // 画面の外まで送り出してから行う。
+    // 画面の外まで送り出してから行う。隣のメールを並べているときは、それが画面に収まる。
     if (settleTimer.current) clearTimeout(settleTimer.current);
     leaving.current = direction;
+    const peek = latest.current.peeks?.[direction] ?? null;
+    if (peek) setLanding({ peek, from: latest.current.resetKey });
     place(direction === "left" ? -width() : width(), true);
     settleTimer.current = setTimeout(() => {
       settleTimer.current = null;
       leaving.current = null;
-      entering.current = direction;
-      latest.current[direction]?.run();
-      // 表示が変わらなかった (移り先が無くなっていたなど) ときは、元の位置へ戻す。
-      settleTimer.current = setTimeout(() => {
-        entering.current = null;
-        settle();
-      }, 400);
+      enter(direction);
     }, SETTLE_MS);
+  };
+
+  /** 送り出した向きの操作を行う (別のメールへ移る)。 */
+  const enter = (direction: Direction) => {
+    entering.current = direction;
+    latest.current[direction]?.run();
+    // 表示が変わらなかった (移り先が無くなっていたなど) ときは、元の位置へ戻す。
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      entering.current = null;
+      setLanding(null);
+      settle();
+    }, 400);
   };
 
   /**
@@ -218,8 +264,15 @@ export function MessageSwipe({
     entering.current = null;
     enterAnimation.current?.cancel();
     enterAnimation.current = null;
-    place(0, false);
     setShown(null);
+    if (pending && latest.current.peeks?.[pending]) {
+      // 隣のメールを並べているときは、送り出した位置のまま移る (移った先で元の位置に戻す)。
+      const content = contentRef.current;
+      if (content) content.style.transition = "";
+      enter(pending);
+      return;
+    }
+    place(0, false);
     if (pending) latest.current[pending]?.run();
   };
 
@@ -245,7 +298,10 @@ export function MessageSwipe({
     place(0, false);
     setShown(null);
     const content = contentRef.current;
-    if (from && content && !motionOff()) {
+    // 隣のメールを並べて移ったときは、それがそのまま今の位置にあるので、入ってくる動きは要らない。
+    const landed = landing !== null && landing.from !== resetKey;
+    if (!landed) setLanding(null);
+    if (from && content && !landed && !motionOff()) {
       enterAnimation.current = content.animate(
         [
           {
@@ -259,6 +315,36 @@ export function MessageSwipe({
     }
   }, [resetKey]);
 
+  // 開いてから少し経ったら、隣のメールの表示を用意する (続けて移っている間は用意しない)。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 表示中のメールが変わったときだけ行う
+  useEffect(() => {
+    if (!peeks) return;
+    const timer = setTimeout(preparePeeks, PEEK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [resetKey, peeks === undefined]);
+
+  // 移った先のメールの表示ができあがったら (本文の枠を見せられるようになったら)、
+  // 上に重ねていた隣のメールの表示を外す。
+  useEffect(() => {
+    if (!landing || landing.from === resetKey) return;
+    const started = performance.now();
+    let frame = 0;
+    const check = () => {
+      const content = contentRef.current;
+      if (
+        !content ||
+        !stillBuilding(content) ||
+        performance.now() - started > LANDING_MAX_MS
+      ) {
+        setLanding(null);
+        return;
+      }
+      frame = requestAnimationFrame(check);
+    };
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [landing, resetKey]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: 受け付けなくなったときだけ行う
   useEffect(() => {
     if (!disabled) return;
@@ -267,6 +353,7 @@ export function MessageSwipe({
     settleTimer.current = null;
     place(0, false);
     setShown(null);
+    setLanding(null);
   }, [disabled]);
 
   useEffect(
@@ -364,6 +451,7 @@ export function MessageSwipe({
       }
       // 前のスワイプの送り出しの途中なら、その場で移ってから始める。
       interrupt();
+      preparePeeks();
       wheeling.active = true;
       wheeling.stream.begin();
     }
@@ -410,6 +498,8 @@ export function MessageSwipe({
       if (startsDrawerOpen(x, window.innerWidth)) return;
       // 前のスワイプの送り出し・戻りの途中でも、待たせずに次の動きを受け付ける。
       interrupt();
+      // 隣のメールの表示がまだ無ければ、横へ動かし始める前に用意する。
+      preparePeeks();
       gesture.current = {
         id: touch.identifier,
         startX: touch.screenX,
@@ -546,6 +636,42 @@ export function MessageSwipe({
 
   const side = shown ? latest.current[shown.direction] : null;
   const Icon = side?.icon;
+  /** 後ろに文言を出すか (隣のメールを並べている向きでは出さない)。 */
+  const showLabel = shown !== null && !peeks?.[shown.direction];
+
+  // 並べる隣のメール。移った直後の (上に重ねている) 表示は、同じ key のまま位置だけ変える。
+  const panes = new Map<string, { node: ReactNode; position: string }>();
+  if (peeks && peeksReady) {
+    if (peeks.left) {
+      panes.set(peeks.left.key, { node: peeks.left.node, position: "next" });
+    }
+    if (peeks.right) {
+      panes.set(peeks.right.key, {
+        node: peeks.right.node,
+        position: "previous",
+      });
+    }
+  }
+  if (landing) {
+    if (landing.from === resetKey) {
+      // まだ送り出している途中。隣に並べた位置のまま。
+      if (!panes.has(landing.peek.key)) {
+        panes.set(landing.peek.key, {
+          node: landing.peek.node,
+          position: peeks?.left?.key === landing.peek.key ? "next" : "previous",
+        });
+      }
+    } else {
+      panes.set(landing.peek.key, {
+        node: landing.peek.node,
+        position: "landing",
+      });
+    }
+  }
+  peekOrder.current = [
+    ...peekOrder.current.filter((key) => panes.has(key)),
+    ...[...panes.keys()].filter((key) => !peekOrder.current.includes(key)),
+  ];
 
   return (
     <SwipeSurfaceContext.Provider value={bind}>
@@ -556,7 +682,7 @@ export function MessageSwipe({
         data-swipe-armed={shown?.armed ? "" : undefined}
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        {shown && side && Icon && (
+        {showLabel && shown && side && Icon && (
           <div
             aria-hidden="true"
             // 中身を送り出している間に押されても、この表示 (消える) ではなく枠が受け取る。
@@ -581,10 +707,55 @@ export function MessageSwipe({
           className="relative flex min-h-0 flex-1 flex-col bg-background"
         >
           {children}
+          {peekOrder.current.map((key) => {
+            const pane = panes.get(key);
+            if (!pane) return null;
+            return (
+              <div
+                key={key}
+                data-swipe-peek={pane.position}
+                aria-hidden="true"
+                // 操作 (フォーカス・クリック・本文の中の検索) の対象にしない。
+                inert
+                className={cn(
+                  "absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-background",
+                  pane.position === "landing" && "z-10",
+                )}
+                style={{
+                  transform:
+                    pane.position === "next"
+                      ? "translateX(100%)"
+                      : pane.position === "previous"
+                        ? "translateX(-100%)"
+                        : undefined,
+                }}
+              >
+                <SwipeSurfaceContext.Provider value={null}>
+                  {pane.node}
+                </SwipeSurfaceContext.Provider>
+              </div>
+            );
+          })}
         </div>
       </div>
     </SwipeSurfaceContext.Provider>
   );
+}
+
+/**
+ * 今のメールの表示が、まだできあがっていないか (読み込み中の表示、または
+ * 倍率と高さを決める前で隠している本文の枠がある)。隣のメールの表示の中は見ない。
+ */
+function stillBuilding(content: HTMLElement): boolean {
+  for (const element of content.querySelectorAll<HTMLElement>(
+    '[aria-busy="true"], iframe',
+  )) {
+    if (element.closest("[data-swipe-peek]")) continue;
+    if (element instanceof HTMLIFrameElement) {
+      if (element.style.visibility === "hidden") return true;
+    } else return true;
+  }
+  return false;
 }
 
 /** 触れた場所の文書で、文字を選んでいるか。 */

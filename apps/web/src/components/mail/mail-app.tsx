@@ -46,7 +46,10 @@ import {
   type MessageListHandle,
 } from "@/components/mail/message-list";
 import { MessageSourceHost } from "@/components/mail/message-source-dialog";
-import { MessageView } from "@/components/mail/message-view";
+import {
+  type MessageNeighbor,
+  MessageView,
+} from "@/components/mail/message-view";
 import { MoveDialog } from "@/components/mail/move-dialog";
 import {
   OutgoingList,
@@ -3853,6 +3856,14 @@ const MailView = memo(function MailView({
     previous: stepTo(-1) !== null,
     next: stepTo(1) !== null,
   };
+  /** 前後に移ったときに開くメール (スワイプで、今のメールと横に並べて出す)。 */
+  const neighborAt = (step: 1 | -1): MessageNeighbor | null => {
+    const item = stepTo(step);
+    if (!item || item.kind === "status") return null;
+    return item.kind === "row"
+      ? { messageId: item.message.id, single: false, summary: item.message }
+      : { messageId: item.child.id, single: true, summary: item.parent };
+  };
   const handleStep = (step: 1 | -1) => {
     const item = stepTo(step);
     if (!item || item.kind === "status") return;
@@ -4773,6 +4784,11 @@ const MailView = memo(function MailView({
                 // メール専用のウィンドウでは、ほかのメールへは移らない (消したら閉じる)。
                 canStep={
                   standaloneMessage ? { previous: false, next: false } : canStep
+                }
+                neighbors={
+                  standaloneMessage
+                    ? undefined
+                    : { previous: neighborAt(-1), next: neighborAt(1) }
                 }
                 onMissing={handleMissing}
                 toolbarEnd={
