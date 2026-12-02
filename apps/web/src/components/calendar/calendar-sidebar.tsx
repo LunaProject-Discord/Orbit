@@ -319,7 +319,7 @@ export function CalendarSidebar({
             );
             return (
               <div key={group.key} className="relative mt-2 first:mt-0">
-                <ContextMenu>
+                <ContextMenu lazy>
                   <ContextMenuTrigger
                     render={<div className="flex items-start" />}
                   >
@@ -519,7 +519,7 @@ export function CalendarSidebar({
                       );
                       return (
                         // 字下げはメールのアカウントの中のフォルダと同じ (色の四角は x40、名前は x64)。
-                        <ContextMenu key={calendar.id}>
+                        <ContextMenu lazy key={calendar.id}>
                           <ContextMenuTrigger
                             render={
                               <div className="flex items-center pl-1.5" />

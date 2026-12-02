@@ -436,7 +436,7 @@ const MessageRow = memo(function MessageRow({
   const avatar = !table && preferences.senderIconInList;
   const selectLabel = `${message.subject || "(件名なし)"} を選択`;
   return (
-    <ContextMenu>
+    <ContextMenu lazy>
       <ContextMenuTrigger
         render={
           <li
