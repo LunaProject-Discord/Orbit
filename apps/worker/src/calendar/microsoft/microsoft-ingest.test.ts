@@ -176,4 +176,46 @@ describe.skipIf(!adminUrl)("Microsoft の予定の取り込み (DB)", () => {
     await syncCalendar(db, provider, account, calendar.id);
     expect(await minutesOf()).toEqual([-540, 900]);
   });
+  it("Outlook には いちばん早い 1 つだけを書き、ほかの通知は取り込みで DB に残す", async () => {
+    graph.put("cal-1", {
+      id: "meeting",
+      subject: "会議",
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 60,
+      start: { dateTime: "2026-12-10T01:00:00.0000000", timeZone: "UTC" },
+      end: { dateTime: "2026-12-10T02:00:00.0000000", timeZone: "UTC" },
+    });
+    await syncCalendar(db, provider, account, calendar.id);
+    const [row] = await rows();
+    if (!row) throw new Error("予定がありません。");
+    // Orbit で 1 時間前と 10 分前の 2 つにした (Outlook には早い 1 時間前だけを書く)。
+    await db
+      .update(events)
+      .set({ useDefaultReminders: false })
+      .where(eq(events.id, row.id));
+    await db.insert(eventReminders).values({
+      eventId: row.id,
+      method: "display",
+      minutes: 10,
+    });
+    const minutesOf = async () =>
+      (
+        await db
+          .select({ minutes: eventReminders.minutes })
+          .from(eventReminders)
+          .where(eq(eventReminders.eventId, row.id))
+      )
+        .map((item) => item.minutes)
+        .sort((a, b) => a - b);
+    expect(await minutesOf()).toEqual([10, 60]);
+    // 相手側で題名だけ変わっても、2 つとも残る。
+    graph.update("meeting", { subject: "定例" });
+    await syncCalendar(db, provider, account, calendar.id);
+    expect((await rows())[0]?.summary).toBe("定例");
+    expect(await minutesOf()).toEqual([10, 60]);
+    // Outlook で通知を 30 分前に変えたら、相手側の値にする。
+    graph.update("meeting", { reminderMinutesBeforeStart: 30 });
+    await syncCalendar(db, provider, account, calendar.id);
+    expect(await minutesOf()).toEqual([30]);
+  });
 });

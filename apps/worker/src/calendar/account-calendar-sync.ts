@@ -31,6 +31,7 @@ import {
   type CalendarProvider,
   type CalendarRow,
   type ProviderContext,
+  type ReminderSnoozeTarget,
   type RemoteEvent,
   toAccountCalendarInput,
 } from "./provider.js";
@@ -213,6 +214,26 @@ export class AccountCalendarSync {
         );
       }
     }
+  }
+
+  /** 鳴っている通知を at まで先送りする (再通知)。プロバイダが対応していなければ何もしない。 */
+  async snoozeReminder(
+    calendarId: string,
+    target: ReminderSnoozeTarget,
+    at: Date,
+  ): Promise<void> {
+    if (this.stopped || !this.provider.snoozeReminder) return;
+    const [row] = await this.db
+      .select()
+      .from(calendars)
+      .where(
+        and(
+          eq(calendars.id, calendarId),
+          eq(calendars.accountId, this.account.id),
+        ),
+      );
+    if (!row) return;
+    await this.provider.snoozeReminder(this.context(), row, target, at);
   }
 
   /**

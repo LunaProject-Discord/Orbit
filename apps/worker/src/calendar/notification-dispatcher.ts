@@ -57,6 +57,7 @@ import {
 } from "drizzle-orm";
 import type { CalendarDelivery, CalendarPushSender } from "./calendar-push.js";
 import { pruneEventNotices } from "./invite-notices.js";
+import type { ReminderSnoozeRequest } from "./manager.js";
 import { safeNoticeOccurrence, zonedDayStart } from "./notice-timing.js";
 
 export { zonedDayStart };
@@ -104,6 +105,11 @@ type DispatcherOptions = {
   log?: (message: string) => void;
   /** 利用者 1 人分の送信の上限 (テスト用)。 */
   deliverTimeoutMs?: number;
+  /**
+   * Outlook (Microsoft) の予定の再通知。鳴った通知のあとに同じ回の通知が残っていれば、
+   * 相手側の通知をその時刻まで先送りする (Outlook は予定ごとに通知を 1 つしか持てないため)。
+   */
+  snooze?: ((request: ReminderSnoozeRequest) => Promise<void>) | null;
 };
 
 type UserNoticeSettings = {
@@ -116,6 +122,14 @@ type UserNoticeSettings = {
 export type DispatchResult = { reminders: number; notices: number };
 
 type NoticeRow = typeof eventNotices.$inferSelect;
+
+/** リマインダーを送るときに読む回の行。 */
+type OccurrenceRow = {
+  id: string;
+  calendarId: string;
+  eventId: string;
+  recurrenceId: string | null;
+};
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -386,6 +400,10 @@ export class NotificationDispatcher {
     ]);
     const deliveries = new Map<string, CalendarDelivery[]>();
     const jobIds = new Map<string, string[]>();
+    const fired: {
+      job: (typeof claimed)[number];
+      occurrence: OccurrenceRow;
+    }[] = [];
     for (const job of claimed) {
       const ids = jobIds.get(job.userId) ?? [];
       ids.push(job.id);
@@ -398,6 +416,7 @@ export class NotificationDispatcher {
         if (isReminderLate(fireAt, now)) continue;
         const planned = plannedOf(occurrence, job, user.timeZone);
         if (!planned || planned.expiresAt <= now) continue;
+        fired.push({ job, occurrence });
         const message = toReminderMessage(planned, occurrence, {
           timeZone: user.timeZone,
           now,
@@ -432,7 +451,102 @@ export class NotificationDispatcher {
           .where(inArray(eventReminderJobs.id, jobIds.get(userId) ?? []));
       },
     );
+    await this.snoozeOutlook(fired, now);
     return claimed.length;
+  }
+
+  /**
+   * Outlook の予定の 2 回目以降の通知 (再通知)。鳴った通知の回に、まだ鳴っていない通知が
+   * 残っていれば、相手側の通知を次の時刻まで先送りする。失敗はログに残すだけ。
+   */
+  private async snoozeOutlook(
+    fired: readonly {
+      job: { id: string; occurrenceId: string; fireAt: Date };
+      occurrence: OccurrenceRow;
+    }[],
+    now: number,
+  ): Promise<void> {
+    const snooze = this.options.snooze;
+    if (!snooze || fired.length === 0) return;
+    try {
+      const outlook = await this.db
+        .select({ id: calendars.id, accountId: calendars.accountId })
+        .from(calendars)
+        .where(
+          and(
+            inArray(calendars.id, [
+              ...new Set(fired.map((item) => item.occurrence.calendarId)),
+            ]),
+            eq(calendars.source, "microsoft"),
+          ),
+        );
+      const accountOf = new Map(
+        outlook.map((row) => [row.id, row.accountId] as const),
+      );
+      // 同じ回で複数鳴ったときは、いちばん遅いものから次を探す。
+      const latest = new Map<string, (typeof fired)[number]>();
+      for (const item of fired) {
+        if (!accountOf.get(item.occurrence.calendarId)) continue;
+        const before = latest.get(item.job.occurrenceId);
+        if (!before || before.job.fireAt < item.job.fireAt) {
+          latest.set(item.job.occurrenceId, item);
+        }
+      }
+      for (const { job, occurrence } of latest.values()) {
+        const accountId = accountOf.get(occurrence.calendarId);
+        if (!accountId) continue;
+        const [next] = await this.db
+          .select({ fireAt: eventReminderJobs.fireAt })
+          .from(eventReminderJobs)
+          .where(
+            and(
+              eq(eventReminderJobs.occurrenceId, job.occurrenceId),
+              isNull(eventReminderJobs.sentAt),
+              gt(
+                eventReminderJobs.fireAt,
+                new Date(Math.max(now, job.fireAt.getTime())),
+              ),
+            ),
+          )
+          .orderBy(asc(eventReminderJobs.fireAt))
+          .limit(1);
+        if (!next) continue;
+        const [event] = await this.db
+          .select({
+            remoteId: events.remoteId,
+            rrule: events.rrule,
+          })
+          .from(events)
+          .where(eq(events.id, occurrence.eventId));
+        if (!event) continue;
+        // 繰り返しの回 (例外でない) は、原本と回から相手側の回を探す。
+        const series = event.rrule !== null && occurrence.recurrenceId !== null;
+        const target = series
+          ? {
+              remoteId: null,
+              parentRemoteId: event.remoteId,
+              recurrenceId: occurrence.recurrenceId,
+            }
+          : {
+              remoteId: event.remoteId,
+              parentRemoteId: null,
+              recurrenceId: null,
+            };
+        if (!target.remoteId && !target.parentRemoteId) continue;
+        await snooze({
+          accountId,
+          calendarId: occurrence.calendarId,
+          target,
+          at: next.fireAt,
+        }).catch((error: unknown) => {
+          this.log(
+            `Outlook の予定の通知を ${next.fireAt.toISOString()} まで先送りできませんでした: ${errorText(error)}`,
+          );
+        });
+      }
+    } catch (error) {
+      this.log(`Outlook の再通知を準備できませんでした: ${errorText(error)}`);
+    }
   }
 
   // -------------------------------------------------------------------------

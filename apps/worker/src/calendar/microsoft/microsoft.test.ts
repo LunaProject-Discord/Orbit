@@ -650,6 +650,32 @@ describe("Microsoft への書き戻し", () => {
     expect(graph.requests.some((r) => r.method === "PATCH")).toBe(false);
   });
 
+  it("再通知は snoozeReminder に UTC の時刻で送る", async () => {
+    const { graph, provider, ctx, calendar } = setup();
+    const stored = graph.put("cal-1", {
+      subject: "会議",
+      start: { dateTime: "2026-12-10T01:00:00.0000000", timeZone: "UTC" },
+      end: { dateTime: "2026-12-10T02:00:00.0000000", timeZone: "UTC" },
+    });
+    await provider.snoozeReminder?.(
+      ctx,
+      calendar,
+      { remoteId: stored.id, parentRemoteId: null, recurrenceId: null },
+      new Date("2026-12-10T00:50:00Z"),
+    );
+    expect(graph.snoozed).toEqual([
+      {
+        id: stored.id,
+        body: {
+          newReminderTime: {
+            dateTime: "2026-12-10T00:50:00",
+            timeZone: "UTC",
+          },
+        },
+      },
+    ]);
+  });
+
   it("表せない繰り返しの作成は rejected", async () => {
     const { provider, ctx, calendar } = setup();
     const result = await provider.createEvent(ctx, calendar, {

@@ -561,61 +561,51 @@ describe("新しい予定の既定の通知 (Google・Outlook の時刻のある
     });
   });
 
-  it("Outlook のカレンダーでは、設定の既定のうち開始にいちばん近い 1 つだけを書く", () => {
+  it("Outlook のカレンダーで通知が複数なら、2 回目以降は再通知で知らせると添える", () => {
     ready([
       { minutes: 10, enabled: true },
       { minutes: 60, enabled: true },
     ]);
     const onSave = vi.fn();
     renderNew(calendar({ source: "microsoft" }), onSave);
-    expect(text()).toContain("(10 分前)");
+    expect(text()).toContain("(10 分前、1 時間前)");
     submit();
     expect(onSave.mock.calls[0]?.[0]).toMatchObject({
-      useDefaultReminders: false,
-      reminders: [{ method: "display", minutes: 10 }],
-    });
-  });
-
-  it("Outlook のカレンダーの予定は、通知を 1 つだけ付けられる", () => {
-    ready([]);
-    const onSave = vi.fn();
-    const cal = calendar({ source: "microsoft" });
-    const form: EventForm = {
-      ...formOf(event()),
-      calendarId: cal.id,
       useDefaultReminders: false,
       reminders: [
         { method: "display", minutes: 10 },
         { method: "display", minutes: 60 },
       ],
-    };
+    });
+    act(() => root.unmount());
+    root = createRoot(container);
+    const cal = calendar({ source: "microsoft" });
     act(() =>
       root.render(
         <EventEditor
           open
           title="予定を編集"
-          initial={form}
+          initial={{
+            ...formOf(event()),
+            calendarId: cal.id,
+            useDefaultReminders: false,
+            reminders: [
+              { method: "display", minutes: 10 },
+              { method: "display", minutes: 60 },
+            ],
+          }}
           existing
           calendars={[cal]}
           colorOf={() => "#4f46e5"}
           timeZone="Asia/Tokyo"
           busy={false}
           error={null}
-          onSave={onSave}
+          onSave={vi.fn()}
           onClose={() => {}}
         />,
       ),
     );
-    expect(text()).toContain("通知を 1 つだけ設定できます");
-    expect(
-      [...document.body.querySelectorAll("button")].some(
-        (button) => button.textContent === "通知を追加",
-      ),
-    ).toBe(false);
-    submit();
-    expect(onSave.mock.calls[0]?.[0].reminders).toEqual([
-      { method: "display", minutes: 10 },
-    ]);
+    expect(text()).toContain("2 回目以降は Outlook の再通知で知らせます");
   });
 
   it("既にある予定や Orbit のカレンダーでは、既定の通知を使うまま", () => {

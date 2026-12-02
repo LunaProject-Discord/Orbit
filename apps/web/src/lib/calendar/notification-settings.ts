@@ -504,18 +504,12 @@ export function newEventDefaultMinutes(
   }
   const rows = settingDefaultReminders(settings, false);
   if (rows.length === 0) return null;
-  const minutes = settingDefaultMinutes(settings, false);
-  // Outlook の予定は通知を 1 つしか持てないので、開始にいちばん近いものだけにする。
-  return calendar.source === "microsoft" ? minutes.slice(0, 1) : minutes;
+  return settingDefaultMinutes(settings, false);
 }
 
-/** Outlook (Microsoft) のカレンダーの予定に付けられる通知は 1 つだけ。 */
-export const OUTLOOK_SINGLE_REMINDER =
-  "Outlook のカレンダーの予定には、通知を 1 つだけ設定できます。";
-
-/** カレンダーの予定に付けられる通知の数の上限。 */
-export function reminderLimit(
-  calendar: Pick<Calendar, "source"> | undefined,
-): number {
-  return calendar?.source === "microsoft" ? 1 : 5;
-}
+/**
+ * Outlook (Microsoft) の予定に通知が複数あるときの添え書き。Outlook は予定ごとに通知を 1 つしか
+ * 持てないので、いちばん早いものを登録し、2 回目以降はサーバーが Outlook の再通知で送る。
+ */
+export const OUTLOOK_SNOOZE_NOTE =
+  "Outlook にはいちばん早い通知を登録し、2 回目以降は Outlook の再通知で知らせます。";
