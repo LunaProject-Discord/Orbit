@@ -242,7 +242,7 @@ export function EventEditor({
   // 予定の通知に対応したサーバーだけが、終日の予定の「当日 ○時」(負の分) を受け付ける。
   const notificationsReady = notificationSettings.status === "ready";
   // 既定の通知: カレンダーの既定 (終日・時刻ありそれぞれ) か、無ければ利用者ごとの既定。
-  // 新しい予定で、Google・Outlook の時刻のある予定なら設定の既定を予定に書き込む。
+  // 新しい予定で、Google・Outlook の時刻のある予定と CalDAV (iCloud など) の予定なら、既定を予定に書き込む。
   const writtenDefault = existing
     ? null
     : newEventDefaultMinutes(
