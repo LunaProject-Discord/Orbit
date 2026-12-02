@@ -63,7 +63,12 @@ export type StoredSenderCheck = {
 };
 
 /** なりすましの判定に使う組織 (@orbit/core の Brand と同じ形)。 */
-export type StoredBrand = { label: string; names: string[]; domains: string[] };
+export type StoredBrand = {
+  label: string;
+  names: string[];
+  domains: string[];
+  match?: "exact";
+};
 
 // ---------------------------------------------------------------------------
 // ユーザーと端末
@@ -1406,6 +1411,37 @@ export const senderBrandLists = pgTable("sender_brand_lists", {
 });
 
 /**
+ * BIMI のロゴの証明書 (VMC) で確かめた、ロゴの持ち主の組織とドメイン。API が証明書を確かめる
+ * たびに書き、worker が「届いたメールから学ぶ」のに読む (packages/db の sender-brand-learning.ts)。
+ */
+export const senderMarks = pgTable("sender_marks", {
+  /** BIMI のレコードを置いたドメイン。 */
+  domain: text().primaryKey(),
+  /** 証明書の組織名 (subject の O)。 */
+  organization: text().notNull(),
+  /** 証明書のロゴの種類 (Registered Mark など)。 */
+  markType: text().notNull(),
+  /** 最後に証明書を確かめられた日時。 */
+  verifiedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * 届いたメールから自動で足した、なりすましの判定に使う組織 (@orbit/core の LearnedBrand)。
+ * 証明書の組織名ごとに 1 行。worker が足すだけで、自動では消さない
+ * (消すと、過去のメールに付けた警告が外れるため)。間違って覚えた組織は行を消せば外れる。
+ */
+export const senderBrandLearned = pgTable("sender_brand_learned", {
+  /** 証明書の組織名。 */
+  organization: text().primaryKey(),
+  /** 画面に出す名前。 */
+  label: text().notNull(),
+  names: jsonb().$type<string[]>().notNull(),
+  domains: jsonb().$type<string[]>().notNull(),
+  createdAt: createdAt(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * いま判定に使っている組織の一覧と、保存済みのメールへの当てはめの状態 (1 行だけ)。
  * worker が、取得した一覧と組み込みの一覧から使う方を決めて書く。一覧が前回当てはめたもの
  * (appliedBrands) から変わっていたら、変わった組織に関わるメールだけを判定し直す。
@@ -1422,6 +1458,8 @@ export const senderBrandState = pgTable(
     brandCount: integer().notNull(),
     /** 保存済みのメールに当てはめ終えた一覧。 */
     appliedBrands: jsonb().$type<StoredBrand[]>().notNull(),
+    /** いま使っている一覧のうち、届いたメールから自動で足した組織の数。 */
+    learnedCount: integer().notNull().default(0),
     appliedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("sender_brand_state_single", sql`${t.id} = 1`)],

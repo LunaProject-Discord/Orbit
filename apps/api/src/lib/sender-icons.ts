@@ -8,7 +8,11 @@ import {
 import { type Database, senderIcons } from "@orbit/db";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
-import { verifyMarkCertificate } from "./mark-certificate.js";
+import {
+  type MarkOwner,
+  markOwner,
+  verifyMarkCertificate,
+} from "./mark-certificate.js";
 
 /**
  * 差出人のアイコンを、サーバーが外部から取得してキャッシュする。
@@ -166,6 +170,11 @@ export type IconDeps = {
     pem: string,
     domain: string,
   ) => Promise<string | null | "error">;
+  /**
+   * 証明書を確かめられたとき、ロゴの持ち主の組織とドメインを記録する (届いたメールから
+   * なりすましの判定の組織を学ぶのに使う。docs/sender-auth.md)。失敗しても取得は続ける。
+   */
+  recordMark?: (mark: MarkOwner & { domain: string }) => Promise<void>;
 };
 
 export function createFetchBytes({
@@ -533,6 +542,14 @@ export async function fetchBimi(
         });
     if (svg === "error") return "error";
     if (!svg) return null;
+    if (deps.recordMark) {
+      const owner = markOwner(pem);
+      if (owner) {
+        await deps
+          .recordMark({ ...owner, domain: recordDomain })
+          .catch(() => {});
+      }
+    }
     const image = acceptImage(Buffer.from(svg, "utf8"));
     // BIMI のロゴは SVG だけ。
     return image?.contentType === "image/svg+xml" ? image : null;

@@ -44,4 +44,28 @@ describe("なりすましの判定に使う一覧の状態の文", () => {
       "判定には、サーバーに組み込まれた一覧 (25 件) を使っています。このサーバーは、新しい一覧を取得しない設定です。",
     );
   });
+
+  it("届いたメールから自動で足した組織は、一覧の数と分けて出す", () => {
+    const at = formatFullDate("2026-12-01T00:00:00.000Z");
+    expect(senderBrandListText(status({ count: 30, learned: 3 }))).toBe(
+      `判定には、サーバーが取得した一覧 (27 件、最終更新: ${at}) を使っています。このほかに、届いたメールのロゴの証明書から 3 件を自動で追加しています。`,
+    );
+    expect(
+      senderBrandListText(
+        status({
+          source: "builtin",
+          count: 26,
+          learned: 1,
+          fetchedAt: null,
+          updates: false,
+        }),
+      ),
+    ).toBe(
+      "判定には、サーバーに組み込まれた一覧 (25 件) を使っています。このサーバーは、新しい一覧を取得しない設定です。このほかに、届いたメールのロゴの証明書から 1 件を自動で追加しています。",
+    );
+    // 古いサーバー (learned が無い) や 0 件のときは出さない。
+    expect(senderBrandListText(status({ learned: 0 }))).toBe(
+      senderBrandListText(status()),
+    );
+  });
 });

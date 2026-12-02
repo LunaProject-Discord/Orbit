@@ -18,8 +18,8 @@ import {
   createDb,
   drafts,
   HOLIDAY_BATCH,
-  loadActiveBrandList,
   loadImageFilterListUrls,
+  loadSenderBrandLearning,
   loadSenderBrandListUrl,
   outbox,
   refreshDueHolidayCalendars,
@@ -50,7 +50,7 @@ import {
 } from "./new-mail.js";
 import { buildSearchIndex } from "./search-index.js";
 import { failStaleImipSends } from "./send.js";
-import { syncSenderBrands } from "./sender-brands.js";
+import { loadEffectiveBrands, syncSenderBrands } from "./sender-brands.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -63,6 +63,8 @@ const webPush = loadWebPushConfig(process.env);
 const imageFilterListUrls = loadImageFilterListUrls(process.env);
 // なりすましの判定に使う組織の一覧の取得元 (docs/sender-auth.md)。
 const senderBrandListUrl = loadSenderBrandListUrl(process.env);
+// 届いたメール (BIMI のロゴの証明書で確かめた送信元) から、組織を自動で足すか。
+const senderBrandLearning = loadSenderBrandLearning(process.env);
 const fcm = loadFcmConfig(process.env);
 
 // 通知のボタンを押したときの送り先 (API)。URL が分からなければ、ボタンを付けない。
@@ -93,7 +95,14 @@ const manager = new AccountManager(
 );
 // 取り込みを始める前に、取得済みの組織の一覧を判定に入れる (無ければ組み込みの一覧のまま)。
 try {
-  setActiveBrands((await loadActiveBrandList(db, senderBrandListUrl)).brands);
+  setActiveBrands(
+    (
+      await loadEffectiveBrands(db, {
+        url: senderBrandListUrl,
+        learning: senderBrandLearning,
+      })
+    ).brands,
+  );
 } catch (error) {
   console.error("組織の一覧を読み込めませんでした。", error);
 }
@@ -282,6 +291,7 @@ const refreshSenderBrands = async () => {
   try {
     await syncSenderBrands(db, {
       url: senderBrandListUrl,
+      learning: senderBrandLearning,
       stopped: () => stopping,
     });
   } catch (error) {

@@ -129,6 +129,45 @@ function decodeLogoUrl(value: string): string | null {
   return data.toString("utf8");
 }
 
+/** 証明書の subject の項目 (Mark Certificate の決まりにある、ロゴの種類)。 */
+const MARK_TYPE_OID = "1.3.6.1.4.1.53087.1.13";
+
+/** 証明書に書かれた、ロゴの持ち主の組織名 (subject の O) とロゴの種類。読めなければ null。 */
+export type MarkOwner = { organization: string; markType: string };
+
+/**
+ * BIMI の証明書 (連なりの先頭) から、ロゴの持ち主の組織名とロゴの種類を読む。
+ * 証明書そのものの確認はしない (verifyMarkCertificate で確かめた後に使う)。
+ * ロゴの種類が書かれていない証明書は null (商標を確かめた証明書かどうか分からないため)。
+ */
+export function markOwner(pem: string): MarkOwner | null {
+  let subject: string;
+  try {
+    subject = parsePemChain(pem)[0]?.subject ?? "";
+  } catch {
+    return null;
+  }
+  // Node は subject を 1 行に 1 項目で返す (知らない項目は「番号=値」、値の中のコンマは \, )。
+  const fields = new Map<string, string>();
+  for (const line of subject.split("\n")) {
+    const at = line.indexOf("=");
+    if (at <= 0) continue;
+    const name = line.slice(0, at).trim();
+    if (!fields.has(name)) {
+      fields.set(
+        name,
+        line
+          .slice(at + 1)
+          .replace(/\\(.)/g, "$1")
+          .trim(),
+      );
+    }
+  }
+  const organization = fields.get("O");
+  const markType = fields.get(MARK_TYPE_OID) ?? fields.get("markType");
+  return organization && markType ? { organization, markType } : null;
+}
+
 /** 署名の連なりの 1 段 (証明書と、それに署名した発行元)。失効を確かめるのに使う。 */
 export type ChainLink = {
   certificate: X509Certificate;
