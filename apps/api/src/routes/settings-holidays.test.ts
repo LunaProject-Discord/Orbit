@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { type HolidayRegion, holidayIcsUrl, holidayRegion } from "@orbit/core";
 import {
+  adoptAccountHolidayRegions,
   calendars,
   changes,
   createDb,
@@ -14,6 +15,7 @@ import {
   HOLIDAY_RETRY_SECONDS,
   HOLIDAY_STALE_SECONDS,
   refreshDueHolidayCalendars,
+  userSettings,
   users,
 } from "@orbit/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -398,5 +400,77 @@ describe.skipIf(!adminUrl)("祝日のカレンダー", () => {
       "2026-11-23 勤労感謝の日",
     ]);
     expect(await ensureHolidays(db, legacyUserId)).toBe(false);
+  });
+
+  it("アカウントの祝日の国や地域を設定に足す (保存していなければ日本を残す)", async () => {
+    const [user] = await db
+      .insert(users)
+      .values({ email: "accounts@example.com", name: "accounts" })
+      .returning({ id: users.id });
+    const id = user?.id as string;
+    expect(
+      await adoptAccountHolidayRegions(
+        db,
+        id,
+        ["us", "jp", "us"],
+        recordHolidayChanges,
+      ),
+    ).toBe(true);
+    const [row] = await db
+      .select({ calendarHolidays: userSettings.calendarHolidays })
+      .from(userSettings)
+      .where(eq(userSettings.userId, id));
+    expect(row?.calendarHolidays).toEqual({
+      regions: ["jp", "us"],
+      language: "ja",
+      fromAccounts: ["us", "jp"],
+    });
+    // Orbit の祝日のカレンダーも、その場で作る (取得は worker の次の確認)。
+    expect((await holidayCalendars(id)).map((c) => c.remoteId)).toEqual([
+      "jp",
+      "us",
+    ]);
+    // 取り込み済みなら何もしない。
+    expect(
+      await adoptAccountHolidayRegions(db, id, ["us"], recordHolidayChanges),
+    ).toBe(false);
+  });
+
+  it("設定から外した国や地域は足し直さない (保存しても取り込み済みは残る)", async () => {
+    expect(
+      await adoptAccountHolidayRegions(
+        db,
+        userId,
+        ["kr"],
+        recordHolidayChanges,
+      ),
+    ).toBe(true);
+    const before = await (await app.request("/settings")).json();
+    expect(before.calendarHolidays.regions).toContain("kr");
+    // 利用者が韓国を外す。
+    const regions = (before.calendarHolidays.regions as string[]).filter(
+      (region) => region !== "kr",
+    );
+    const saved = await put({ regions, language: "ja" });
+    expect(saved.status).toBe(200);
+    const [row] = await db
+      .select({ calendarHolidays: userSettings.calendarHolidays })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId));
+    expect(row?.calendarHolidays).toMatchObject({
+      regions,
+      fromAccounts: ["kr"],
+    });
+    expect(
+      await adoptAccountHolidayRegions(
+        db,
+        userId,
+        ["kr"],
+        recordHolidayChanges,
+      ),
+    ).toBe(false);
+    expect((await holidayCalendars()).map((c) => c.remoteId)).not.toContain(
+      "kr",
+    );
   });
 });

@@ -791,3 +791,37 @@ describe("OfflineCalendarClient", () => {
     });
   });
 });
+
+describe("OfflineCalendarClient (アカウントの祝日)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("国や地域の分かるアカウントの祝日は、一覧・予定・検索のどれにも出さない", async () => {
+    const HOLIDAYS_ID = "00000000-0000-4000-8000-0000000000c2";
+    const server = new FakeCalendarServer();
+    server.addCalendar(
+      calendar({
+        id: HOLIDAYS_ID,
+        name: "日本の祝日",
+        readOnly: true,
+        holidays: true,
+        holidayRegion: "jp",
+      }),
+    );
+    server.addEvent(event({ id: E1 }));
+    server.addEvent(
+      event({
+        id: "00000000-0000-4000-8000-000000000e02",
+        calendarId: HOLIDAYS_ID,
+        summary: "定例の祝日",
+      }),
+    );
+    const { client } = await setup(server);
+    await activate(client);
+    expect(client.calendars()?.map((c) => c.id)).toEqual([CALENDAR_ID]);
+    expect(summaries(client)).toEqual(["定例"]);
+    expect((await client.search("定例")).map((e) => e.summary)).toEqual([
+      "定例",
+    ]);
+  });
+});

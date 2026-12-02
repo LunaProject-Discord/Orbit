@@ -4,6 +4,7 @@ import type { Calendar } from "@/lib/calendar/api";
 import { groupCalendars } from "@/lib/calendar/groups";
 import {
   dedupeMerged,
+  isHiddenAccountHolidays,
   MERGED_BIRTHDAYS_ID,
   MERGED_HOLIDAYS_ID,
   mergeCalendars,
@@ -33,6 +34,37 @@ const account = {
   calendarEnabled: true,
   calendarError: null,
 } as Account;
+
+describe("国や地域の分かるアカウントの祝日は出さない", () => {
+  it("holidayRegion の付いたアカウントの祝日は、まとめた「祝日」にも入れない", () => {
+    const google = calendar("g-holidays", {
+      name: "日本の祝日",
+      holidays: true,
+      holidayRegion: "jp",
+    });
+    const christian = calendar("g-christian", {
+      name: "キリスト教の祝日",
+      holidays: true,
+      holidayRegion: null,
+    });
+    const orbit = calendar("orbit-holidays", {
+      accountId: null,
+      source: "holidays",
+      name: "日本の祝日",
+    });
+    expect(isHiddenAccountHolidays(google)).toBe(true);
+    expect(isHiddenAccountHolidays(christian)).toBe(false);
+    expect(isHiddenAccountHolidays(orbit)).toBe(false);
+    const [merged] = mergeCalendars([google, christian, orbit]);
+    expect(mergedMembers(merged as Calendar).map((c) => c.id)).toEqual([
+      "orbit-holidays",
+      "g-christian",
+    ]);
+    // アカウントの祝日しか無ければ、「祝日」も作らない。
+    expect(mergeCalendars([google])).toEqual([]);
+    expect(groupCalendars([google], [account])).toEqual([]);
+  });
+});
 
 describe("祝日のカレンダーをまとめる", () => {
   it("Orbit の祝日を先にし、Google・Outlook の祝日と 1 つの「祝日」にする", () => {

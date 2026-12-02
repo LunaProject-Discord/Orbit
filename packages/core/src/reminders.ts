@@ -1,4 +1,5 @@
 import { Temporal } from "temporal-polyfill";
+import { isAccountHolidaysCalendar } from "./account-holidays.js";
 import {
   type EventTiming,
   expandOccurrences,
@@ -292,7 +293,11 @@ export function calendarNotifyDefault(source: string, quiet = false): boolean {
   return !quiet && !QUIET_SOURCES.has(source);
 }
 
-/** カレンダーの通知が効くか。calendars.notify が null なら種類ごとの既定。 */
+/**
+ * カレンダーの通知が効くか。calendars.notify が null なら種類ごとの既定。
+ * 画面に出さないアカウントの祝日のカレンダー (国や地域が分かり、Orbit の祝日で出すもの。
+ * account-holidays.ts) は、以前に通知をオンにしていても通知しない。
+ */
 export function calendarNotifies(calendar: {
   source: string;
   notify: boolean | null | undefined;
@@ -304,6 +309,7 @@ export function calendarNotifies(calendar: {
   /** 同じく、祝日のカレンダーか。 */
   holidays?: boolean;
 }): boolean {
+  if (isAccountHolidaysCalendar(calendar)) return false;
   return typeof calendar.notify === "boolean"
     ? calendar.notify
     : calendarNotifyDefault(calendar.source, calendarIsQuiet(calendar));

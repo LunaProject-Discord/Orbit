@@ -12,6 +12,7 @@ import type {
   EventRange,
   InviteFailure,
 } from "@/lib/calendar/api";
+import { isHiddenAccountHolidays } from "@/lib/calendar/merged-calendars";
 import { expandRange } from "@/lib/calendar/offline/expand";
 import {
   applyOpToEvents,
@@ -474,8 +475,28 @@ export class OfflineCalendarClient implements CalendarClient {
       this.startSession();
       return null;
     }
-    this.calendarList ??= sortCalendars([...this.view().calendars.values()]);
+    // 画面に出さないアカウントの祝日 (Orbit の祝日で出すもの) は除く。
+    this.calendarList ??= sortCalendars(
+      [...this.view().calendars.values()].filter(
+        (calendar) => !isHiddenAccountHolidays(calendar),
+      ),
+    );
     return this.calendarList;
+  }
+
+  /** 画面に出さないアカウントの祝日のカレンダーの ID (控えは予定を見分けるために持っている)。 */
+  private hiddenCalendarIds(): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const calendar of this.view().calendars.values()) {
+      if (isHiddenAccountHolidays(calendar)) ids.add(calendar.id);
+    }
+    return ids;
+  }
+
+  /** 画面に出す予定 (画面に出さないカレンダーの予定を除く)。 */
+  private shownEvents(events: Iterable<CalendarEvent>): CalendarEvent[] {
+    const hidden = this.hiddenCalendarIds();
+    return [...events].filter((event) => !hidden.has(event.calendarId));
   }
 
   /**
@@ -506,7 +527,10 @@ export class OfflineCalendarClient implements CalendarClient {
       if (!this.rangeLoading.has(key)) void this.loadRange(range, key);
       return null;
     }
-    const result = expandRange(this.view().events.values(), range);
+    const result = expandRange(
+      this.shownEvents(this.view().events.values()),
+      range,
+    );
     this.rangeCache.set(key, result);
     return result;
   }
@@ -554,11 +578,12 @@ export class OfflineCalendarClient implements CalendarClient {
     timeZone?: string,
   ): Promise<CalendarEvent[]> {
     try {
-      return await this.api.searchEvents(q, sort, timeZone);
+      // サーバーも除いているが、念のため控えのカレンダーでも除く。
+      return this.shownEvents(await this.api.searchEvents(q, sort, timeZone));
     } catch (error) {
       if (!(error instanceof NetworkError)) throw error;
       const view = this.view();
-      return searchLocal(view.events.values(), q, sort, {
+      return searchLocal(this.shownEvents(view.events.values()), q, sort, {
         timeZone,
         calendarNames: calendarNamesOf(view.calendars.values()),
       });
