@@ -10,7 +10,8 @@
  * そちらが先に既定の動作を止めるので、ここでは何もしない。
  *
  * 文字を選んでいるときは「Google で検索」を出す。選んだ文字が URL やメールアドレスだけのときは、
- * リンクの上と同じく「リンクを開く」も出す (リンクになっていない URL を開けるように)。
+ * 検索の代わりに、リンクの上と同じく「リンクを開く」を出す (リンクになっていない URL を開けるように)。
+ * リンクの上で右クリックしたときも、検索は出さない。
  * ただし、リンクを無効にしている範囲 (迷惑メールの本文。LINKS_OFF_ATTRIBUTE を付ける) では、
  * 選んだ文字からはリンクを開かない。
  */
@@ -180,8 +181,12 @@ export type TextMenuItem =
 export function textMenuItems(target: TextMenuTarget): (TextMenuItem | null)[] {
   const items: (TextMenuItem | null)[] = [];
   const hasSelection = target.selectedText.length > 0;
-  // 空白だけを選んでいるときは、検索しても意味が無いので出さない。
-  const searchable = searchQuery(target.selectedText).length > 0;
+  // 空白だけを選んでいるときと、リンク (リンクの上、または選んだ文字が URL やメールアドレスだけ) の
+  // ときは、検索を出さない (リンクを無効にしている迷惑メールの本文で URL を選んだときも同じ)。
+  const searchable =
+    searchQuery(target.selectedText).length > 0 &&
+    !target.linkUrl &&
+    selectionLink(target.selectedText) === null;
   if (target.editable) {
     if (!target.editable.readOnly) items.push("undo", "redo", null, "cut");
     items.push("copy");
