@@ -26,6 +26,19 @@ describe("defaultCalendarFor", () => {
     ).toBe("home");
   });
 
+  it("前回追加したカレンダーが書き込めて表示中なら、それを優先する", () => {
+    const list = [
+      calendar("work", "icloud"),
+      calendar("home", "icloud", { accountDefault: true }),
+      calendar("other", "google"),
+      calendar("hidden", "google", { visible: false }),
+    ];
+    expect(defaultCalendarFor(list, "other")).toBe("other");
+    // 隠したカレンダーや、無くなったカレンダーなら、いつもの選び方に戻る。
+    expect(defaultCalendarFor(list, "hidden")).toBe("home");
+    expect(defaultCalendarFor(list, "gone")).toBe("home");
+  });
+
   it("既定のカレンダーが隠れていれば、表示中の先頭のまま", () => {
     expect(
       defaultCalendarFor([
