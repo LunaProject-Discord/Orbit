@@ -1006,11 +1006,11 @@ export function SearchBox<T extends { text: string }>({
                             </span>
                           )}
                           {item.remove && (
-                            <Hint label="最近の検索から消す" shortcut="Delete">
+                            <Hint label="最近の検索から削除" shortcut="Delete">
                               <Button
                                 variant="ghost"
                                 size="icon-xs"
-                                aria-label={`「${item.id.slice("history-".length)}」を最近の検索から消す`}
+                                aria-label={`「${item.id.slice("history-".length)}」を最近の検索から削除`}
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   item.remove?.();
