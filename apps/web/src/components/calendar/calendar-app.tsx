@@ -1814,6 +1814,17 @@ export function CalendarApp({ user }: { user: User }) {
                 <MenuIcon />
               </ToolbarButton>
             )}
+            {!showSidebar && (
+              // サイドバーを折りたたんでいる間は、サイドバーの「予定を作成」の代わりにここへ置く。
+              <Button
+                size="sm"
+                disabled={calendars === null}
+                onClick={() => openCreate(date, nextHour(now))}
+              >
+                <PlusIcon />
+                作成
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => goTo(today)}>
               今日
             </Button>
