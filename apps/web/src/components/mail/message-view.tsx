@@ -2707,7 +2707,11 @@ function MessageContent({
               </Button>
             </ImageBanner>
           )}
-          <div className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}>
+          {/* テキストの本文は iframe ではなくこの画面に描くので、メールの中の検索の対象に入れる。 */}
+          <div
+            data-find-scope=""
+            className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}
+          >
             <PlainTextBody
               links={!linksDisabled}
               text={message.bodyText}
