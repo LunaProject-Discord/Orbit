@@ -1,5 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { registrableDomain } from "@orbit/core";
 import { collectStrings, readElement } from "./der.js";
 import { crlDistributionPoints, revocationStatus } from "./mark-crl.js";
 import { MARK_CERTIFICATE_ROOTS } from "./mark-roots.js";
@@ -129,6 +130,61 @@ function decodeLogoUrl(value: string): string | null {
   return data.toString("utf8");
 }
 
+/**
+ * BIMI のレコードを置いたドメインについて、証明書の名前 (subjectAltName) として認めるもの。
+ * - レコードを置いたドメインそのもの。
+ * - その登録ドメイン。証明書は組織のドメイン (jcb.co.jp) で発行し、メールを送るサブドメイン
+ *   (cj.jcb.co.jp) にも同じレコードを置く使い方が多い (ドコモメールや Gmail も認める)。
+ *   github.io のように下の名前を貸し出すサービスでは、借りた人が貸し主の証明書を
+ *   指せてしまうので、貸し主のドメインは認めない (registrableDomain)。
+ * - それぞれに「default._bimi.」を付けた形 (レコードの名前そのものを書く証明書がある)。
+ */
+export function markCertificateNames(domain: string): string[] {
+  const lower = domain.toLowerCase().replace(/\.$/, "");
+  const names = new Set([lower, registrableDomain(lower)]);
+  for (const name of [...names]) names.add(`default._bimi.${name}`);
+  return [...names];
+}
+
+/** 証明書の subject の項目 (Mark Certificate の決まりにある、ロゴの種類)。 */
+const MARK_TYPE_OID = "1.3.6.1.4.1.53087.1.13";
+
+/** 証明書に書かれた、ロゴの持ち主の組織名 (subject の O) とロゴの種類。読めなければ null。 */
+export type MarkOwner = { organization: string; markType: string };
+
+/**
+ * BIMI の証明書 (連なりの先頭) から、ロゴの持ち主の組織名とロゴの種類を読む。
+ * 証明書そのものの確認はしない (verifyMarkCertificate で確かめた後に使う)。
+ * ロゴの種類が書かれていない証明書は null (商標を確かめた証明書かどうか分からないため)。
+ */
+export function markOwner(pem: string): MarkOwner | null {
+  let subject: string;
+  try {
+    subject = parsePemChain(pem)[0]?.subject ?? "";
+  } catch {
+    return null;
+  }
+  // Node は subject を 1 行に 1 項目で返す (知らない項目は「番号=値」、値の中のコンマは \, )。
+  const fields = new Map<string, string>();
+  for (const line of subject.split("\n")) {
+    const at = line.indexOf("=");
+    if (at <= 0) continue;
+    const name = line.slice(0, at).trim();
+    if (!fields.has(name)) {
+      fields.set(
+        name,
+        line
+          .slice(at + 1)
+          .replace(/\\(.)/g, "$1")
+          .trim(),
+      );
+    }
+  }
+  const organization = fields.get("O");
+  const markType = fields.get(MARK_TYPE_OID) ?? fields.get("markType");
+  return organization && markType ? { organization, markType } : null;
+}
+
 /** 署名の連なりの 1 段 (証明書と、それに署名した発行元)。失効を確かめるのに使う。 */
 export type ChainLink = {
   certificate: X509Certificate;
@@ -138,7 +194,8 @@ export type ChainLink = {
 /**
  * BIMI の証明書を、通信せずに確かめられる範囲で確かめる。確かめられなければ null。
  * - 本人の証明書の用途が BIMI のロゴで、期限内であること。
- * - 証明書の名前 (subjectAltName) に、BIMI のレコードを置いたドメインがあること。
+ * - 証明書の名前 (subjectAltName) に、BIMI のレコードを置いたドメインか、その登録ドメインが
+ *   あること (markCertificateNames)。
  * - 信頼する発行元 (mark-roots.ts) まで、署名をたどれること。
  * 返す links は本人から発行元へ向かう順の連なりで、失効の確認 (verifyMarkCertificate) に使う。
  */
@@ -154,7 +211,8 @@ export function checkMarkCertificate(
   if (!leaf || leaf.ca) return null;
   if (!(leaf.keyUsage ?? []).includes(BIMI_EKU)) return null;
   if (!validAt(leaf, now)) return null;
-  if (!dnsNames(leaf).includes(domain.toLowerCase())) return null;
+  const accepted = markCertificateNames(domain);
+  if (!dnsNames(leaf).some((name) => accepted.includes(name))) return null;
 
   const links: ChainLink[] = [];
   let current = leaf;

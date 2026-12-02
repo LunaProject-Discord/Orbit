@@ -19,6 +19,7 @@ import {
   isAppOAuthReturn,
   usesAppOAuth,
 } from "@/lib/native/oauth";
+import { useOrbitPageTitle } from "@/lib/page-title";
 
 /** 結び付けのあとに戻る、設定の「ログインとセキュリティ」。 */
 const SECURITY_SETTINGS = "/settings/common/security";
@@ -76,6 +77,7 @@ function providerErrorOf(params: URLSearchParams): string {
  * 2 段階認証が要ればログイン画面へ、そうでなければ受信トレイへ移る。
  */
 export function SsoCallback() {
+  useOrbitPageTitle("ログイン");
   const auth = useAuth();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);

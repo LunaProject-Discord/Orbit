@@ -7,6 +7,8 @@ export * from "./calendar-store.js";
 export * from "./holiday-calendars.js";
 export * from "./image-filter-lists.js";
 export * from "./schema.js";
+export * from "./sender-brand-learning.js";
+export * from "./sender-brand-lists.js";
 export { schema };
 
 export type Database = ReturnType<typeof createDb>["db"];

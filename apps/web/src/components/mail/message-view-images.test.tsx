@@ -68,10 +68,12 @@ function setMessage({
   mailboxIds = ["inbox"],
   from = "news@shop.example",
   warnings = [],
+  body = BODY,
 }: {
   mailboxIds?: string[];
   from?: string;
   warnings?: string[];
+  body?: string;
 } = {}) {
   const thread: ThreadMessage = {
     id: "m1",
@@ -103,7 +105,7 @@ function setMessage({
     sentAt: null,
     size: 100,
     bodyText: null,
-    bodyHtml: BODY,
+    bodyHtml: body,
     bodyFetchedAt: "2026-12-01T00:00:00.000Z",
     attachments: [],
     imageCheck: null,
@@ -196,13 +198,19 @@ describe("本文の外部の画像", () => {
     render();
     expect(srcDoc()).toContain('img-src data:"');
     expect(container.textContent).toContain(
-      "迷惑メールのフォルダにあるため、外部の画像は表示していません。",
+      "迷惑メールのフォルダにあるため、外部の画像は表示していません。追跡用と判定した画像が 1 個あります。",
     );
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(srcDoc()).toContain("img-src data: https:");
     expect(srcDoc()).not.toContain("https://example.com/pixel.gif");
     // 自動の設定では、今後も表示するかは聞かない。
     expect(container.textContent).not.toContain("今後も画像を表示しますか?");
+    // 二段構え: 追跡用の画像は、次の帯から表示する。
+    expect(container.textContent).toContain(
+      "追跡用と判定した画像を 1 個表示していません。",
+    );
+    click("外した画像も表示");
+    expect(srcDoc()).toContain("https://example.com/pixel.gif");
   });
 
   it("すべて表示: 迷惑メールでもすべて表示し、帯を出さない", () => {
@@ -221,7 +229,7 @@ describe("本文の外部の画像", () => {
     setMessage();
     render();
     expect(srcDoc()).toContain('img-src data:"');
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(container.textContent).toContain("今後も画像を表示しますか?");
     expect(button("news@shop.example を常に表示")).toBeDefined();
     expect(button("shop.example を常に表示")).toBeDefined();
@@ -236,7 +244,7 @@ describe("本文の外部の画像", () => {
     updatePreferences({ remoteImages: "confirm" });
     setMessage({ from: "friend@gmail.com" });
     render();
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(button("friend@gmail.com を常に表示")).toBeDefined();
     expect(button("gmail.com を常に表示")).toBeUndefined();
     click("今回だけ");
@@ -263,7 +271,7 @@ describe("本文の外部の画像", () => {
     setMessage({ warnings: ["dmarc_fail"] });
     render();
     expect(srcDoc()).toContain('img-src data:"');
-    click("このメールの画像を表示");
+    click("追跡用以外の画像を表示");
     expect(container.textContent).not.toContain("今後も画像を表示しますか?");
   });
 
@@ -287,5 +295,29 @@ describe("本文の外部の画像", () => {
     render();
     expect(srcDoc()).toContain("img-src data: https:");
     expect(srcDoc()).not.toContain("https://example.com/pixel.gif");
+  });
+
+  const LINK_BODY =
+    '<p>本文</p><a href="https://evil.example/login">ログイン</a>';
+
+  it("迷惑メールのフォルダのメールはリンクを無効にし、「リンクを有効にする」で戻す", () => {
+    setMessage({ mailboxIds: ["spam"], body: LINK_BODY });
+    render();
+    expect(srcDoc()).not.toContain('href="https://evil.example/login"');
+    expect(srcDoc()).toContain('data-orbit-link="https://evil.example/login"');
+    expect(srcDoc()).toContain('title="https://evil.example/login"');
+    expect(container.textContent).toContain(
+      "迷惑メールのフォルダにあるため、リンクを無効にしています。",
+    );
+    click("リンクを有効にする");
+    expect(srcDoc()).toContain('href="https://evil.example/login"');
+    expect(container.textContent).not.toContain("リンクを無効にしています");
+  });
+
+  it("迷惑メールでなければリンクはそのままで、帯も出さない", () => {
+    setMessage({ body: LINK_BODY });
+    render();
+    expect(srcDoc()).toContain('href="https://evil.example/login"');
+    expect(container.textContent).not.toContain("リンクを無効にしています");
   });
 });

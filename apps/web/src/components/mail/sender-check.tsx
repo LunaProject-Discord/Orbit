@@ -1,5 +1,6 @@
 "use client";
 
+import { brandOfficialDomains } from "@orbit/core/sender-brands";
 import { cn } from "cn";
 import {
   ShieldAlertIcon,
@@ -42,6 +43,44 @@ function domainOf(address: Address | undefined): string {
   return value.slice(value.lastIndexOf("@") + 1).toLowerCase();
 }
 
+/**
+ * 名前の食い違い (name_mismatch) で、表示名が名乗っている相手。
+ * 会社やサービスの名前なら、画面にある表示名をそのまま見せ、判定に使った会社の名前が
+ * 表示名と違うとき (「e-Tax」→ 国税庁) だけ添える。
+ */
+function claimedParty(
+  check: SenderCheck,
+  from: Address | undefined,
+): {
+  /** 説明の主語 (「名前は「e－Tax」(国税庁) ですが」の「e－Tax」(国税庁) の部分)。 */
+  shown: string;
+  /** 「〜のものではありません」の〜。 */
+  owner: string;
+  /** 会社やサービスの公式のドメイン。表示名の中のドメインやアドレスなら null。 */
+  official: string[] | null;
+} {
+  const claimed = check.claimed ?? "";
+  // 判定したときの公式のドメインが結果にあればそれを使う (一覧はサーバーが更新するので、
+  // アプリに組み込んだ一覧には無い名前のことがある)。古い結果は組み込みの一覧から探す。
+  const official = check.claimedDomains?.length
+    ? check.claimedDomains
+    : brandOfficialDomains(claimed);
+  if (!official) {
+    return { shown: `「${claimed}」`, owner: claimed, official: null };
+  }
+  const name = from?.name?.trim() ?? "";
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
+  if (!name || normalize(name).includes(normalize(claimed))) {
+    return { shown: `「${name || claimed}」`, owner: claimed, official };
+  }
+  // 括弧で終わるときは、続く「ですが」との間を空ける。
+  return { shown: `「${name}」(${claimed}) `, owner: claimed, official };
+}
+
+function officialDomainsText(official: string[]): string {
+  return official.length > 1 ? `${official[0]} など` : (official[0] ?? "");
+}
+
 function warningText(
   warning: SenderWarning,
   check: SenderCheck,
@@ -55,8 +94,13 @@ function warningText(
       return `差出人のドメイン (${domain}) からの送信であることを確かめられませんでした (SPF に不合格で、DKIM の署名もありません)。`;
     case "no_auth":
       return `差出人のドメイン (${domain}) から送られたことを示す認証 (DMARC・SPF・DKIM) がありません。差出人は自由に書き換えられるので、本物の連絡かどうか注意してください。`;
-    case "name_mismatch":
-      return `名前は「${check.claimed ?? ""}」ですが、実際のアドレスは別のドメイン (${domain}) です。本物の連絡かどうか注意してください。`;
+    case "name_mismatch": {
+      const party = claimedParty(check, from);
+      if (party.official) {
+        return `名前は${party.shown}ですが、アドレスのドメイン (${domain}) は${party.owner}のもの (${officialDomainsText(party.official)}) ではありません。${party.owner}を装ったメールの可能性があります。リンクや添付ファイルを開く前に、本物の連絡かどうか確かめてください。`;
+      }
+      return `名前に${party.shown}とありますが、実際のアドレスは別のドメイン (${domain}) です。本物の連絡かどうか確かめてください。`;
+    }
   }
 }
 
@@ -236,6 +280,10 @@ export function AuthResultsRows({
     (warning) => warning === "dmarc_fail" || warning === "auth_fail",
   );
   const missing = warnings.includes("no_auth");
+  // DMARC に合格していても、名乗っている相手のドメインでなければ本物とは限らない。
+  const impersonating =
+    check?.verified === true && warnings.includes("name_mismatch");
+  const party = impersonating && check ? claimedParty(check, from) : null;
   // 緑の印は、ロゴの証明書 (BIMI) で確かめた送信元だけ。DMARC の合格は事実として書くだけにする。
   const status = bimi
     ? {
@@ -243,41 +291,49 @@ export function AuthResultsRows({
         tone: "text-emerald-600 dark:text-emerald-400",
         text: "確認済み (ロゴの証明書 BIMI で確認)",
       }
-    : failed
+    : party
       ? {
           Icon: ShieldAlertIcon,
           tone: "text-destructive",
-          text: "確認できませんでした",
+          text: party.official
+            ? `送信元のドメイン (${domainOf(from)}) は確認できましたが、${party.owner}のものではありません`
+            : `送信元のドメイン (${domainOf(from)}) は確認できましたが、名前にある ${party.owner} のものではありません`,
         }
-      : missing
+      : failed
         ? {
             Icon: ShieldAlertIcon,
-            tone: "text-amber-600 dark:text-amber-400",
-            text: "認証がありません",
+            tone: "text-destructive",
+            text: "確認できませんでした",
           }
-        : passed
+        : missing
           ? {
-              Icon: ShieldIcon,
-              tone: "text-muted-foreground",
-              text: "差出人のドメインから送信 (DMARC に合格)",
+              Icon: ShieldAlertIcon,
+              tone: "text-amber-600 dark:text-amber-400",
+              text: "認証がありません",
             }
-          : !check
+          : passed
             ? {
                 Icon: ShieldIcon,
                 tone: "text-muted-foreground",
-                text: "確認中",
+                text: "差出人のドメインから送信 (DMARC に合格)",
               }
-            : !auth
+            : !check
               ? {
                   Icon: ShieldIcon,
                   tone: "text-muted-foreground",
-                  text: "受信サーバーの判定結果がありません",
+                  text: "確認中",
                 }
-              : {
-                  Icon: ShieldIcon,
-                  tone: "text-muted-foreground",
-                  text: "確認の結果が足りません",
-                };
+              : !auth
+                ? {
+                    Icon: ShieldIcon,
+                    tone: "text-muted-foreground",
+                    text: "受信サーバーの判定結果がありません",
+                  }
+                : {
+                    Icon: ShieldIcon,
+                    tone: "text-muted-foreground",
+                    text: "差出人のドメインからの送信かどうかは確かめられません",
+                  };
   return (
     <>
       <dt className="text-muted-foreground">送信元の確認</dt>

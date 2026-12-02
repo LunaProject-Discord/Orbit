@@ -165,7 +165,8 @@ export class AccountManager {
         if (!payload || typeof payload.attachmentId !== "string") return;
         const sync = this.running.get(payload.accountId)?.sync;
         if (sync) {
-          sync.notifyAttachment(payload.attachmentId);
+          if (payload.source === true) sync.notifySource(payload.attachmentId);
+          else sync.notifyAttachment(payload.attachmentId);
         } else {
           // 同期していないアカウント (再ログインが必要、など)。待たせずに失敗を返す。
           void notifyAttachmentReady(

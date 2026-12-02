@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OWNER_LEAF } from "./mark-certificate.fixtures.js";
 import {
   acceptImage,
   createFetchBytes,
@@ -141,6 +142,52 @@ describe("fetchBimi", () => {
     expect(d.requested).toEqual(["https://example.co.jp/vmc.pem"]);
   });
 
+  it("証明書を確かめられたときだけ、ロゴの持ち主とドメインを記録する", async () => {
+    const make = () =>
+      deps(
+        { "https://example.co.jp/vmc.pem": OWNER_LEAF },
+        {
+          "default._bimi.example.co.jp": [
+            ["v=BIMI1; l=; a=https://example.co.jp/vmc.pem"],
+          ],
+        },
+      );
+    const recorded: unknown[] = [];
+    const d = make();
+    d.verifyMark = async () => LOGO;
+    d.recordMark = async (mark) => {
+      recorded.push(mark);
+    };
+    await fetchBimi(d, "mail.example.co.jp");
+    expect(recorded).toEqual([
+      {
+        domain: "example.co.jp",
+        organization: "株式会社SBI証券, Inc.",
+        markType: "Registered Mark",
+      },
+    ]);
+
+    // 確かめられなかった証明書は記録しない。
+    const bad = make();
+    bad.verifyMark = async () => null;
+    bad.recordMark = async (mark) => {
+      recorded.push(mark);
+    };
+    await fetchBimi(bad, "mail.example.co.jp");
+    expect(recorded).toHaveLength(1);
+
+    // 記録に失敗しても、ロゴは返す。
+    const broken = make();
+    broken.verifyMark = async () => LOGO;
+    broken.recordMark = async () => {
+      throw new Error("db");
+    };
+    const image = await fetchBimi(broken, "mail.example.co.jp");
+    expect(image && image !== "error" ? image.contentType : null).toBe(
+      "image/svg+xml",
+    );
+  });
+
   it("証明書が無い、または確かめられなければ使わない", async () => {
     const d = deps(
       {
@@ -259,6 +306,41 @@ describe("fetchFavicon", () => {
     expect(ico && ico !== "error" ? ico.contentType : null).toBe(
       "image/x-icon",
     );
+  });
+
+  it("www の無い名前につながらなくても、www のサイトから取る", async () => {
+    // jrepoint.jp の形: 「example.jp」は接続を切られ、「www.example.jp」はトップページを
+    // 断る (403) が、/favicon.ico は返す。
+    const d = deps({
+      "https://www.example.jp/favicon.ico": Buffer.from([0, 0, 1, 0, 1, 0]),
+    });
+    const inner = d.fetchBytes;
+    d.fetchBytes = async (url, options) => {
+      if (new URL(url).hostname === "example.jp") {
+        d.requested.push(url);
+        throw new TypeError("fetch failed");
+      }
+      return inner(url, options);
+    };
+    const image = await fetchFavicon(d, "example.jp");
+    expect(image && image !== "error" ? image.contentType : null).toBe(
+      "image/x-icon",
+    );
+    expect(d.requested).toEqual([
+      "https://example.jp/",
+      "https://example.jp/favicon.ico",
+      "https://www.example.jp/",
+      "https://www.example.jp/favicon.ico",
+    ]);
+  });
+
+  it("どこからも取れず、通信の失敗があったときは error", async () => {
+    const d = deps({});
+    d.fetchBytes = async () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await fetchFavicon(d, "example.jp")).toBe("error");
+    expect(await fetchFavicon(deps({}), "example.jp")).toBeNull();
   });
 
   it("画像でない応答は使わない", async () => {

@@ -97,10 +97,10 @@ import {
   senderAccount,
 } from "@/lib/compose";
 import { useDateStyle } from "@/lib/date-format-settings";
-import { setTitleBarTitle } from "@/lib/desktop/title-bar-menu";
 import { insertIntoField } from "@/lib/emoji/insert";
 import { formatScheduledDate, formatShortTime, formatSize } from "@/lib/format";
 import { sendMailOrQueue, useOnline } from "@/lib/offline";
+import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import { randomUuid } from "@/lib/uuid";
 
 function sendErrorOf(error: unknown, limit: number): string {
@@ -445,16 +445,10 @@ export function ComposeWindow({
     if (next) changeAccountRef.current(next.id);
   }, [open, draftAccountId, accounts]);
 
-  // 作成専用のウィンドウでは、件名をタイトルバーに出す (「件名 ― Orbit Mail」)。
+  // 作成専用のウィンドウでは、件名をタブの題名とタイトルバーに出す (「件名 - Orbit Mail」)。
+  // 同じウィンドウの中に重ねて出す作成画面では変えない。
   const windowName = draft ? draft.subject.trim() || titles[draft.mode] : null;
-  useEffect(() => {
-    if (!standalone) return;
-    setTitleBarTitle(windowName);
-  }, [standalone, windowName]);
-  useEffect(() => {
-    if (!standalone) return;
-    return () => setTitleBarTitle(null);
-  }, [standalone]);
+  usePageTitle(standalone ? windowName : null, PAGE_TITLE_PRIORITY.window);
 
   if (!draft || !open) return null;
 

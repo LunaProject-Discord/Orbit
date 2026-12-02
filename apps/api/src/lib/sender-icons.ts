@@ -8,7 +8,11 @@ import {
 import { type Database, senderIcons } from "@orbit/db";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
-import { verifyMarkCertificate } from "./mark-certificate.js";
+import {
+  type MarkOwner,
+  markOwner,
+  verifyMarkCertificate,
+} from "./mark-certificate.js";
 
 /**
  * 差出人のアイコンを、サーバーが外部から取得してキャッシュする。
@@ -166,6 +170,11 @@ export type IconDeps = {
     pem: string,
     domain: string,
   ) => Promise<string | null | "error">;
+  /**
+   * 証明書を確かめられたとき、ロゴの持ち主の組織とドメインを記録する (届いたメールから
+   * なりすましの判定の組織を学ぶのに使う。docs/sender-auth.md)。失敗しても取得は続ける。
+   */
+  recordMark?: (mark: MarkOwner & { domain: string }) => Promise<void>;
 };
 
 export function createFetchBytes({
@@ -516,7 +525,10 @@ export async function fetchBimi(
       maxBytes: MAX_MARK_CERTIFICATE_BYTES,
       accept: "application/pem-certificate-chain, application/x-pem-file, */*",
     });
-    if (!result) return null;
+    if (!result) {
+      warnBimi(domain, recordDomain, "証明書を取得できませんでした");
+      return null;
+    }
     const pem = result.body.toString("latin1");
     const svg = deps.verifyMark
       ? await deps.verifyMark(pem, recordDomain)
@@ -531,14 +543,45 @@ export async function fetchBimi(
               })
             )?.body ?? null,
         });
-    if (svg === "error") return "error";
-    if (!svg) return null;
+    if (svg === "error") {
+      warnBimi(domain, recordDomain, "失効リストで確かめられませんでした");
+      return "error";
+    }
+    if (!svg) {
+      warnBimi(
+        domain,
+        recordDomain,
+        "証明書が条件 (名前・用途・期限・発行元・失効) に合いません",
+      );
+      return null;
+    }
+    if (deps.recordMark) {
+      const owner = markOwner(pem);
+      if (owner) {
+        await deps
+          .recordMark({ ...owner, domain: recordDomain })
+          .catch(() => {});
+      }
+    }
     const image = acceptImage(Buffer.from(svg, "utf8"));
     // BIMI のロゴは SVG だけ。
-    return image?.contentType === "image/svg+xml" ? image : null;
-  } catch {
+    if (image?.contentType === "image/svg+xml") return image;
+    warnBimi(domain, recordDomain, "証明書の中のロゴを SVG として読めません");
+    return null;
+  } catch (error) {
+    warnBimi(domain, domain, `取得中に失敗しました (${String(error)})`);
     return "error";
   }
+}
+
+/**
+ * 証明書 (a=) のあるレコードなのに、ロゴを出せなかった理由をログに残す (結果は覚えるので、
+ * 同じドメインで出るのは覚えている期間に 1 回)。確認済みの印が出ない原因を調べるのに使う。
+ */
+function warnBimi(domain: string, recordDomain: string, reason: string) {
+  console.warn(
+    `BIMI のロゴを出せません: ${domain} (レコード: default._bimi.${recordDomain}) ${reason}`,
+  );
 }
 
 /**
@@ -644,36 +687,41 @@ export function findIconLinks(html: string, base: string): string[] {
   return [...new Set(links.map((link) => link.href))];
 }
 
-/** ドメインのサイトのアイコン。トップページの <link> を見て、無ければ /favicon.ico。 */
+/**
+ * ドメインのサイトのアイコン。トップページの <link> を見て、無ければ /favicon.ico。
+ * 「example.jp」には https でつながらず (接続を切られる、証明書が合わないなど)、
+ * 「www.example.jp」だけが応えるサイトがあるので、1 つの取得の失敗では止めずに次を試す
+ * (jrepoint.jp がこの形で、アイコンが出なかった)。どれも取れず、途中に通信の失敗が
+ * あったときだけ "error" (しばらくしてから取り直す)。
+ */
 export async function fetchFavicon(
   deps: IconDeps,
   domain: string,
 ): Promise<Lookup> {
-  try {
-    for (const host of [domain, `www.${domain}`]) {
-      const page = await deps.fetchBytes(`https://${host}/`, {
-        maxBytes: MAX_HTML_BYTES,
-        accept: "text/html",
-      });
-      const candidates = page
-        ? findIconLinks(page.body.toString("utf8"), page.url).slice(0, 3)
-        : [];
-      const origin = page ? new URL(page.url).origin : `https://${host}`;
-      candidates.push(`${origin}/favicon.ico`);
-      for (const url of candidates) {
-        const result = await deps.fetchBytes(url, {
-          maxBytes: MAX_IMAGE_BYTES,
-          accept: "image/*",
-        });
-        const image = result ? acceptImage(result.body) : null;
-        if (image) return image;
-      }
-      if (page) return null;
+  let failed = false;
+  const get = async (url: string, maxBytes: number, accept: string) => {
+    try {
+      return await deps.fetchBytes(url, { maxBytes, accept });
+    } catch {
+      failed = true;
+      return null;
     }
-    return null;
-  } catch {
-    return "error";
+  };
+  for (const host of [domain, `www.${domain}`]) {
+    const page = await get(`https://${host}/`, MAX_HTML_BYTES, "text/html");
+    const candidates = page
+      ? findIconLinks(page.body.toString("utf8"), page.url).slice(0, 3)
+      : [];
+    const origin = page ? new URL(page.url).origin : `https://${host}`;
+    candidates.push(`${origin}/favicon.ico`);
+    for (const url of candidates) {
+      const result = await get(url, MAX_IMAGE_BYTES, "image/*");
+      const image = result ? acceptImage(result.body) : null;
+      if (image) return image;
+    }
+    if (page) return null;
   }
+  return failed ? "error" : null;
 }
 
 // ---------------------------------------------------------------------------

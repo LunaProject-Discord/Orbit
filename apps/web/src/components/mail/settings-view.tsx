@@ -8,6 +8,7 @@ import {
 } from "@orbit/core/holiday-regions";
 import { ALL_DAY_DEFAULT_CHOICES } from "@orbit/core/reminders";
 import type { ImageSender, RemoteImageMode } from "@orbit/core/remote-images";
+import type { SenderBrandListStatus } from "@orbit/core/sender-brands";
 import { cn } from "cn";
 import {
   ArrowLeftIcon,
@@ -90,6 +91,7 @@ import type { CalendarStartView } from "@/lib/api";
 import {
   type Account,
   type ComposeFormat,
+  getSenderBrandListStatus,
   isReceiveOnly,
   type NotificationAction,
   oauthProviderOf,
@@ -158,6 +160,7 @@ import {
   useNotificationActions,
 } from "@/lib/notification-actions";
 import type { NotificationStatus } from "@/lib/notifications";
+import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import {
   BODY_FONT_SIZES,
   BODY_LINE_HEIGHTS,
@@ -168,6 +171,7 @@ import {
   updatePreferences,
   usePreferences,
 } from "@/lib/preferences";
+import { senderBrandListText } from "@/lib/sender-brand-status";
 import {
   changeSenderIconGravatar,
   useSenderIconGravatar,
@@ -438,6 +442,8 @@ type Props = {
  */
 export function SettingsView(props: Props) {
   const { page, onPageChange, accounts, onClose } = props;
+  // 開いている間は、タブの題名を「設定 - Orbit Mail」にする (ページごとには変えない)。
+  usePageTitle("設定", PAGE_TITLE_PRIORITY.dialog);
   const calendarSettings = useCalendarNotificationSettings();
   useEffect(() => {
     void refreshCalendarNotificationSettings();
@@ -1098,7 +1104,7 @@ function ReadingPage() {
       </Section>
       <Section
         title="差出人のアイコン"
-        description="送信元のロゴ (BIMI。認証局の証明書でロゴの持ち主を確かめられたものだけ)、Gravatar、送信元のサイトのアイコンの順に探し、無ければ名前の頭文字を表示します。なりすましの疑いがあるメールでは、ロゴとサイトのアイコンを使いません。画像はサーバーが取得するので、メールを開いたことは相手に伝わりません。"
+        description="送信元のロゴ (BIMI。認証局の証明書でロゴの持ち主を確かめられたものだけ)、Gravatar、送信元のサイトのアイコンの順に探し、無ければ人のアイコンを表示します。なりすましの疑いがあるメールでは、ロゴとサイトのアイコンを使いません。画像はサーバーが取得するので、メールを開いたことは相手に伝わりません。"
       >
         <SettingGroup>
           <SwitchRow
@@ -1139,6 +1145,12 @@ function ReadingPage() {
             の設定を保存できませんでした。通信の状態を確認して、もう一度お試しください。
           </p>
         )}
+      </Section>
+      <Section
+        title="なりすましの警告"
+        description="表示名が有名な会社やサービスの名前なのに、アドレスがその公式のドメインでないメールに警告を出します。判定に使う会社やサービスの一覧は、サーバーが 1 日 1 回更新します。"
+      >
+        <SenderBrandListNote />
       </Section>
       <Section title="見出しと返信">
         <SettingGroup>
@@ -1246,6 +1258,25 @@ function ImageSendersList() {
         </p>
       )}
     </>
+  );
+}
+
+/** なりすましの判定に使う組織の一覧の状態。取得できなければ何も出さない。 */
+function SenderBrandListNote() {
+  const dateStyle = useDateStyle();
+  const [status, setStatus] = useState<SenderBrandListStatus | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    getSenderBrandListStatus(controller.signal)
+      .then(setStatus)
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  if (!status) return null;
+  return (
+    <p className="text-muted-foreground text-xs">
+      {senderBrandListText(status, dateStyle)}
+    </p>
   );
 }
 

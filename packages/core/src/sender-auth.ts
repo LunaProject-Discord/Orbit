@@ -1,4 +1,5 @@
 import { getDomain, parse } from "tldts";
+import { activeBrands } from "./sender-brands.js";
 
 /**
  * 送信元の認証 (SPF・DKIM・DMARC) の結果と、なりすましの疑いの判定。
@@ -50,6 +51,12 @@ export type SenderCheck = {
   warnings: SenderWarning[];
   /** name_mismatch のとき、表示名から読み取った相手 (「Amazon」や「example.com」)。 */
   claimed: string | null;
+  /**
+   * claimed が会社やサービスの名前のとき、判定に使った公式のドメイン (先頭のいくつか)。
+   * 一覧はサーバーが更新するので、画面の説明には、アプリに組み込んだ一覧ではなくこれを使う。
+   * これを記録する前に判定したメールと、アドレスやドメインを名乗っていたときには無い。
+   */
+  claimedDomains?: string[];
   /**
    * 判定の決まりの版 (SENDER_CHECK_VERSION)。信頼する判定サーバーとの照合を入れる前に
    * 保存した結果には無い。版が古い結果は使わず、まだ確認していないもの (null) として扱う。
@@ -277,6 +284,17 @@ export function organizationalDomain(domain: string): string {
   return getDomain(lower, { allowPrivateDomains: false }) ?? lower;
 }
 
+/**
+ * 登録できるドメイン。organizationalDomain と違い、利用者に下の名前を貸し出すサービスの末尾
+ * (github.io など、公開サフィックスの一覧の私的な部分) も末尾として扱うので、
+ * 「someone.github.io」はそのまま返る。別の持ち主のものを同じ組織とみなしては困る照合
+ * (BIMI の証明書の名前など) に使う。判断できなければそのまま。
+ */
+export function registrableDomain(domain: string): string {
+  const lower = domain.toLowerCase().replace(/\.$/, "");
+  return getDomain(lower, { allowPrivateDomains: true }) ?? lower;
+}
+
 /** アドレスのドメイン部分 (小文字)。無ければ null。 */
 export function addressDomain(
   address: string | null | undefined,
@@ -286,202 +304,6 @@ export function addressDomain(
   if (at < 0) return null;
   return domainOf(address.slice(at + 1));
 }
-
-/**
- * 有名な会社やサービスの名前と、そのメールが実際に使うドメイン (組織のドメイン)。
- * 表示名がこれらの名前なのに、アドレスが別のドメインなら、なりすましを疑う。
- * 英字の名前は単語として一致したときだけ当てはめる。
- */
-const BRANDS: { names: string[]; domains: string[]; label: string }[] = [
-  {
-    label: "Amazon",
-    names: ["amazon", "アマゾン"],
-    domains: [
-      "amazon.co.jp",
-      "amazon.com",
-      "amazon.jp",
-      "amazon.de",
-      "amazon.co.uk",
-    ],
-  },
-  {
-    label: "Apple",
-    names: ["apple", "icloud", "アップル"],
-    domains: ["apple.com", "icloud.com", "me.com", "mac.com"],
-  },
-  {
-    label: "Google",
-    names: ["google", "gmail", "youtube", "グーグル"],
-    domains: [
-      "google.com",
-      "youtube.com",
-      "gmail.com",
-      "googlemail.com",
-      "google.co.jp",
-    ],
-  },
-  {
-    label: "Microsoft",
-    names: [
-      "microsoft",
-      "outlook",
-      "office 365",
-      "microsoft 365",
-      "マイクロソフト",
-    ],
-    domains: [
-      "microsoft.com",
-      "outlook.com",
-      "office.com",
-      "live.com",
-      "hotmail.com",
-      "microsoftonline.com",
-      "office365.com",
-      "microsoft365.com",
-    ],
-  },
-  {
-    label: "PayPal",
-    names: ["paypal", "ペイパル"],
-    domains: ["paypal.com", "paypal.jp", "paypal.co.jp"],
-  },
-  {
-    label: "楽天",
-    names: ["rakuten", "楽天"],
-    domains: [
-      "rakuten.co.jp",
-      "rakuten.com",
-      "rakuten.ne.jp",
-      "rakuten-card.co.jp",
-      "rakuten-bank.co.jp",
-      "rakuten-sec.co.jp",
-      "rakuten-mobile.co.jp",
-      "rakuten.jp",
-    ],
-  },
-  {
-    label: "三井住友",
-    names: ["三井住友", "smbc", "vpass"],
-    domains: [
-      "smbc.co.jp",
-      "smbc-card.com",
-      "vpass.ne.jp",
-      "smbc-gp.co.jp",
-      "smbcnikko.co.jp",
-      "smbc-olive.jp",
-    ],
-  },
-  {
-    label: "三菱UFJ",
-    names: ["三菱ufj", "mufg"],
-    domains: [
-      "mufg.jp",
-      "bk.mufg.jp",
-      "cr.mufg.jp",
-      "mufgcard.com",
-      "sc.mufg.jp",
-    ],
-  },
-  {
-    label: "みずほ",
-    names: ["みずほ", "mizuho"],
-    domains: ["mizuhobank.co.jp", "mizuho-fg.co.jp", "mizuho-sc.com"],
-  },
-  {
-    label: "日本郵便",
-    names: ["日本郵便", "ゆうちょ", "japan post", "郵便局"],
-    domains: ["japanpost.jp", "jp-bank.japanpost.jp", "post.japanpost.jp"],
-  },
-  {
-    label: "ヤマト運輸",
-    names: ["ヤマト運輸", "クロネコ", "kuroneko"],
-    domains: ["kuronekoyamato.co.jp", "yamato-hd.co.jp"],
-  },
-  {
-    label: "佐川急便",
-    names: ["佐川急便", "sagawa"],
-    domains: ["sagawa-exp.co.jp"],
-  },
-  {
-    label: "NTT ドコモ",
-    names: ["docomo", "ドコモ"],
-    domains: [
-      "docomo.ne.jp",
-      "nttdocomo.co.jp",
-      "docomo.co.jp",
-      "dcard.docomo.ne.jp",
-      "smt.docomo.ne.jp",
-    ],
-  },
-  {
-    label: "KDDI",
-    names: ["kddi"],
-    domains: ["kddi.com", "au.com", "ezweb.ne.jp"],
-  },
-  {
-    label: "ソフトバンク",
-    names: ["softbank", "ソフトバンク"],
-    domains: [
-      "softbank.jp",
-      "softbank.co.jp",
-      "softbank.ne.jp",
-      "mb.softbank.jp",
-      "ymobile.jp",
-    ],
-  },
-  {
-    label: "Netflix",
-    names: ["netflix", "ネットフリックス"],
-    domains: ["netflix.com"],
-  },
-  {
-    label: "メルカリ",
-    names: ["mercari", "メルカリ"],
-    domains: ["mercari.com", "mercari.jp"],
-  },
-  {
-    label: "JCB",
-    names: ["jcb"],
-    domains: ["jcb.co.jp", "jcb.jp", "qa.jcb.co.jp"],
-  },
-  {
-    label: "イオン",
-    names: ["aeon", "イオンカード", "イオン銀行"],
-    domains: ["aeon.co.jp", "aeon.com", "aeonbank.co.jp"],
-  },
-  {
-    label: "Yahoo! JAPAN",
-    names: ["yahoo", "ヤフー"],
-    domains: ["yahoo.co.jp", "yahoo.com", "mail.yahoo.co.jp", "lycorp.co.jp"],
-  },
-  {
-    label: "PayPay",
-    names: ["paypay", "ペイペイ"],
-    domains: ["paypay.ne.jp", "paypay-card.co.jp", "paypay-bank.co.jp"],
-  },
-  {
-    label: "Facebook",
-    names: ["facebook", "instagram", "フェイスブック", "インスタグラム"],
-    domains: [
-      "facebookmail.com",
-      "facebook.com",
-      "meta.com",
-      "instagram.com",
-      "mail.instagram.com",
-    ],
-  },
-  { label: "GitHub", names: ["github"], domains: ["github.com"] },
-  {
-    label: "国税庁",
-    names: ["国税庁", "e-tax"],
-    domains: ["nta.go.jp", "e-tax.nta.go.jp"],
-  },
-  {
-    label: "ETC",
-    names: ["etc利用照会", "etcマイレージ"],
-    domains: ["etc-meisai.jp", "smile-etc.jp"],
-  },
-];
 
 function normalizeName(value: string): string {
   return value.normalize("NFKC").toLowerCase();
@@ -506,6 +328,30 @@ function containsName(name: string, word: string): boolean {
   }
 }
 
+/**
+ * 表示名 (normalizeName でそろえたもの) から、先頭や末尾の飾りを除いた名前。
+ * 「【重要】SBI証券」「"SBI証券"」「[SBI証券]」は「sbi証券」。全体が一致するかを比べるのに使う。
+ */
+export function bareDisplayName(normalized: string): string {
+  let name = normalized.trim();
+  for (let step = 0; step < 4; step++) {
+    const before = name;
+    name = name
+      // 先頭の「【重要】」「[お知らせ]」「(公式)」などの飾り。
+      .replace(/^(?:【[^】]*】|\[[^\]]*\]|\([^)]*\)|<[^>]*>)\s*(?=\S)/u, "")
+      // 全体を囲むかっこや引用符。
+      .replace(/^["'「『【[(<]\s*(.+?)\s*["'」』】\])>]$/u, "$1")
+      .trim();
+    if (name === before) break;
+  }
+  return name.replace(/\s+/g, " ");
+}
+
+/** 判定と同じ形 (NFKC の小文字) にそろえた表示名。 */
+export function normalizeDisplayName(value: string): string {
+  return normalizeName(value);
+}
+
 /** 知られた末尾 (.com や .co.jp など、ICANN の一覧にあるもの) を持つドメインか。 */
 function isKnownDomain(value: string): boolean {
   const parsed = parse(value, { allowPrivateDomains: false });
@@ -516,14 +362,25 @@ function sameOrganization(a: string, b: string): boolean {
   return organizationalDomain(a) === organizationalDomain(b);
 }
 
+/** 結果に残す公式のドメインの数 (画面の説明には先頭だけを使う)。 */
+const CLAIMED_DOMAINS_LIMIT = 5;
+
+/** 表示名が名乗っている相手と、会社やサービスならその公式のドメイン。 */
+export type NameMismatch = {
+  /** 表示名から読み取った相手 (「Amazon」や「example.com」)。 */
+  claimed: string;
+  /** 会社やサービスの名前なら、公式のドメイン (先頭のいくつか)。アドレスやドメインなら null。 */
+  domains: string[] | null;
+};
+
 /**
  * 表示名が名乗っている相手が、実際のアドレスのドメインと食い違っていれば、その相手を返す。
- * 例: 「Amazon <info@amaz0n-security.example>」なら「Amazon」。
+ * 会社やサービスの名前は、いま使っている一覧 (sender-brands の activeBrands) から探す。
  */
-export function displayNameMismatch(
+export function nameMismatch(
   displayName: string | null | undefined,
   address: string | null | undefined,
-): string | null {
+): NameMismatch | null {
   const domain = addressDomain(address);
   const name = displayName?.trim();
   if (!domain || !name) return null;
@@ -540,15 +397,38 @@ export function displayNameMismatch(
     // アドレスの形ならそのまま比べ、ドメインだけのものは、知られた末尾を持つものだけを比べる
     // (「Next.js」「v1.2」などの語を、ドメインと取り違えないように)。
     if (!claimed || (!token.includes("@") && !isKnownDomain(claimed))) continue;
-    if (!sameOrganization(claimed, domain)) return token;
+    if (!sameOrganization(claimed, domain)) {
+      return { claimed: token, domains: null };
+    }
   }
 
-  for (const brand of BRANDS) {
-    if (!brand.names.some((word) => containsName(normalized, word))) continue;
+  const whole = bareDisplayName(normalized);
+  for (const brand of activeBrands()) {
+    const named =
+      brand.match === "exact"
+        ? brand.names.includes(whole)
+        : brand.names.some((word) => containsName(normalized, word));
+    if (!named) continue;
     const own = brand.domains.some((item) => sameOrganization(item, domain));
-    if (!own) return brand.label;
+    if (!own) {
+      return {
+        claimed: brand.label,
+        domains: brand.domains.slice(0, CLAIMED_DOMAINS_LIMIT),
+      };
+    }
   }
   return null;
+}
+
+/**
+ * 表示名が名乗っている相手が、実際のアドレスのドメインと食い違っていれば、その相手を返す。
+ * 例: 「Amazon <info@amaz0n-security.example>」なら「Amazon」。
+ */
+export function displayNameMismatch(
+  displayName: string | null | undefined,
+  address: string | null | undefined,
+): string | null {
+  return nameMismatch(displayName, address)?.claimed ?? null;
 }
 
 /**
@@ -600,9 +480,44 @@ export function checkSender(
       warnings.push("no_auth");
     }
   }
-  const claimed = displayNameMismatch(from?.name, from?.address);
-  if (claimed) warnings.push("name_mismatch");
-  return { verified, warnings, claimed, version: SENDER_CHECK_VERSION };
+  const mismatch = nameMismatch(from?.name, from?.address);
+  if (mismatch) warnings.push("name_mismatch");
+  return {
+    verified,
+    warnings,
+    claimed: mismatch?.claimed ?? null,
+    // 会社やサービスの名前のときだけ、判定に使った公式のドメインを残す。
+    ...(mismatch?.domains ? { claimedDomains: mismatch.domains } : {}),
+    version: SENDER_CHECK_VERSION,
+  };
+}
+
+/**
+ * 組織の一覧が変わったとき、保存済みの確認結果の「名前の食い違い」だけを、いまの一覧で決め直す
+ * (認証の結果は変えない)。結果が変わらなければ null。
+ */
+export function reapplyNameMismatch(
+  check: SenderCheck,
+  from: { name?: string | null; address: string } | null | undefined,
+): SenderCheck | null {
+  const mismatch = nameMismatch(from?.name, from?.address);
+  const { claimedDomains: before, ...rest } = check;
+  const warnings: SenderWarning[] = rest.warnings.filter(
+    (item) => item !== "name_mismatch",
+  );
+  if (mismatch) warnings.push("name_mismatch");
+  const next: SenderCheck = {
+    ...rest,
+    warnings,
+    claimed: mismatch?.claimed ?? null,
+    ...(mismatch?.domains ? { claimedDomains: mismatch.domains } : {}),
+  };
+  const same =
+    next.claimed === check.claimed &&
+    warnings.length === check.warnings.length &&
+    JSON.stringify(next.claimedDomains ?? null) ===
+      JSON.stringify(before ?? null);
+  return same ? null : next;
 }
 
 /* ------------------------------------------------------------------ */

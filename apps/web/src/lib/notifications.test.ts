@@ -10,17 +10,7 @@ import {
   parseNotificationAction,
   rsvpActions,
   toDesktopCalendarNotification,
-  unreadTitle,
 } from "@/lib/notifications";
-
-describe("unreadTitle", () => {
-  it("未読があれば、題名の先頭に数を付ける", () => {
-    expect(unreadTitle(0)).toBe("Orbit");
-    expect(unreadTitle(3)).toBe("(3) Orbit");
-    expect(unreadTitle(999)).toBe("(999) Orbit");
-    expect(unreadTitle(1000)).toBe("(999+) Orbit");
-  });
-});
 
 describe("inboxUnreadCount", () => {
   it("全アカウントの受信トレイの未読数を合計する (他のフォルダは数えない)", () => {

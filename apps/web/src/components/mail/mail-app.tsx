@@ -45,6 +45,7 @@ import {
   MessageList,
   type MessageListHandle,
 } from "@/components/mail/message-list";
+import { MessageSourceHost } from "@/components/mail/message-source-dialog";
 import { MessageView } from "@/components/mail/message-view";
 import { MoveDialog } from "@/components/mail/move-dialog";
 import {
@@ -235,6 +236,7 @@ import {
   useQueuedSends,
   warmConversation,
 } from "@/lib/offline";
+import { usePageTitle } from "@/lib/page-title";
 import { adjustUnreadCounts, insertPendingMoves } from "@/lib/pending-moves";
 import { markRowsRead, PendingOverlay } from "@/lib/pending-overlay";
 import { createPendingShare } from "@/lib/pending-share";
@@ -657,6 +659,8 @@ const MailView = memo(function MailView({
   const [searchScreen, setSearchScreen] = useState(false);
   /** 値が増えると、表示中のメールを印刷する (デスクトップ版の Ctrl+P)。 */
   const [printRequest, setPrintRequest] = useState(0);
+  /** 値が増えると、表示しているメールのソースを開く (デスクトップ版の Ctrl+U)。 */
+  const [sourceRequest, setSourceRequest] = useState(0);
   /** 開いているメールの中の検索を開く要求 (検索欄の候補やショートカットキーから)。 */
   const [findRequest, setFindRequest] = useState<{
     text: string;
@@ -3352,6 +3356,15 @@ const MailView = memo(function MailView({
             message.threadMessageIds.includes(selectedMessageId),
         ))) ||
     null;
+  // タブの題名 (「受信トレイ - Orbit Mail」)。メールを開いている間は、その行の件名にする。
+  // カレンダーの上の設定 (host) では、カレンダーの題名を変えない。
+  usePageTitle(
+    host
+      ? null
+      : selectedMessage
+        ? selectedMessage.subject || "(件名なし)"
+        : heading,
+  );
   /** メールではないものの一覧 (下書き、送信待ち) を表示している。選択は同じ仕組みで行う。 */
   const itemList = draftsSelected
     ? "drafts"
@@ -3447,6 +3460,9 @@ const MailView = memo(function MailView({
       case "print":
         // 印刷できるのは、メールを表示しているときだけ。
         if (showingMessage) setPrintRequest((count) => count + 1);
+        break;
+      case "viewSource":
+        if (showingMessage) setSourceRequest((count) => count + 1);
         break;
       case "findInMessage":
         findInMessage();
@@ -4174,8 +4190,11 @@ const MailView = memo(function MailView({
         </div>
       </aside>
 
+      {/* data-sidebar-resize: サイドバーと帯を入れ替える間、幅を少しずつ変える (globals.css)。 */}
+      {/* 変わる幅は、サイドバーの幅から帯の幅 (md:w-12) を引いた分。 */}
       <main
-        className="flex min-h-0 min-w-0 flex-1 [view-transition-name:app-main]"
+        data-sidebar-resize=""
+        className="flex min-h-0 min-w-0 flex-1 [--sidebar-resize-delta:calc(var(--sidebar-width)-3rem)] [view-transition-name:app-main]"
         // 作成専用のウィンドウでは、作成画面がこの上を覆うので、ここの上部の行はタイトルバーにしない
         // (細いタイトルバーを出す)。
         data-titlebar-off={standaloneCompose ? "" : undefined}
@@ -4643,6 +4662,7 @@ const MailView = memo(function MailView({
                 }
                 findRequest={findRequest}
                 printRequest={printRequest}
+                sourceRequest={sourceRequest}
               />
             ) : (
               <>
@@ -4775,6 +4795,7 @@ const MailView = memo(function MailView({
           void loadMailboxes();
         }}
       />
+      <MessageSourceHost />
       <PermanentDeleteDialog
         request={deleteConfirm}
         onClose={() => setDeleteConfirm(null)}

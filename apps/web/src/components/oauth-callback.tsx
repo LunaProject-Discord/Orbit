@@ -16,6 +16,7 @@ import {
   isAppOAuthReturn,
   usesAppOAuth,
 } from "@/lib/native/oauth";
+import { useOrbitPageTitle } from "@/lib/page-title";
 
 const names: Record<OAuthProvider, string> = {
   google: "Google",
@@ -71,6 +72,7 @@ function providerErrorOf(
  * URL に付いてきた code と state を API に渡してアカウントを追加し、受信トレイへ移る。
  */
 export function OAuthCallback({ provider }: { provider: OAuthProvider }) {
+  useOrbitPageTitle("アカウントの追加");
   const auth = useAuth();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);

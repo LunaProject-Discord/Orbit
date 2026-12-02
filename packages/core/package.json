@@ -65,6 +65,11 @@
       "mail-source": "./src/remote-images.ts",
       "types": "./dist/remote-images.d.ts",
       "default": "./dist/remote-images.js"
+    },
+    "./sender-brands": {
+      "mail-source": "./src/sender-brands.ts",
+      "types": "./dist/sender-brands.d.ts",
+      "default": "./dist/sender-brands.js"
     }
   },
   "scripts": {

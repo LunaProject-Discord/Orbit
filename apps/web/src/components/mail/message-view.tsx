@@ -12,11 +12,13 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  FileCodeIcon,
   FolderInputIcon,
   ForwardIcon,
   ImageIcon,
   ImageOffIcon,
   InfoIcon,
+  Link2OffIcon,
   MailCheckIcon,
   MailIcon,
   MailOpenIcon,
@@ -54,6 +56,7 @@ import {
   type MessageSwipeSide,
   SwipeSurfaceContext,
 } from "@/components/mail/message-swipe";
+import { PlainTextBody } from "@/components/mail/plain-text-body";
 import {
   type ProfileActions,
   ProfileName,
@@ -68,7 +71,7 @@ import {
   VerifiedSenderMark,
 } from "@/components/mail/sender-check";
 import { swipeLooks } from "@/components/mail/swipe-row";
-import { showNotice } from "@/components/mail/toasts";
+import { showDisabledLink, showNotice } from "@/components/mail/toasts";
 import {
   ToolbarButton,
   ToolbarSeparator,
@@ -76,12 +79,19 @@ import {
 } from "@/components/toolbar-button";
 import { Button } from "@/components/ui/button";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -111,7 +121,11 @@ import { type ComposeMode, senderAccount } from "@/lib/compose";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { attachTextMenu } from "@/lib/desktop/text-menu";
-import { setTitleBarTitle } from "@/lib/desktop/title-bar-menu";
+import {
+  DISABLED_LINK_STYLE,
+  disabledLinkOf,
+  disableLinks,
+} from "@/lib/disabled-links";
 import {
   externalLinkOf,
   handlesExternalLinks,
@@ -124,8 +138,10 @@ import {
   formatListDate,
 } from "@/lib/format";
 import { addImageSender, useImageSenders } from "@/lib/image-senders";
+import { findLinks, linkifyHtml } from "@/lib/linkify";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
+import { openMessageSource, sourceShortcutLabel } from "@/lib/message-source";
 import {
   fetchAttachment,
   getMessage,
@@ -137,6 +153,7 @@ import {
   peekThread,
   warmConversation,
 } from "@/lib/offline";
+import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import {
   type ActionHandler,
   type ActionOptions,
@@ -164,7 +181,7 @@ import { DESKTOP_SCROLLBARS_ATTRIBUTE } from "@/lib/scrollbar-hover";
 import { shortcutLabels } from "@/lib/shortcuts";
 import { findContactRule, findThreadRule } from "@/lib/signatures";
 import { resolveSwipe, useSwipeSettings } from "@/lib/swipe";
-import { filterTrackingImages } from "@/lib/tracking-images";
+import { filterTrackingImages, serializeForBody } from "@/lib/tracking-images";
 import { unsubscribeLinks } from "@/lib/unsubscribe";
 import {
   isWebFontStylesheet,
@@ -327,6 +344,8 @@ type Props = {
   findRequest?: { text: string; nonce: number } | null;
   /** 値が増えると、表示しているメールを印刷する (デスクトップ版の Ctrl+P)。 */
   printRequest?: number;
+  /** 値が増えると、表示しているメールのソースを開く (デスクトップ版の Ctrl+U)。 */
+  sourceRequest?: number;
 };
 
 type State =
@@ -365,6 +384,7 @@ export function MessageView({
   toolbarEnd,
   findRequest,
   printRequest = 0,
+  sourceRequest = 0,
 }: Props) {
   /** メールの中の検索。開いていなければ null。 */
   const [find, setFind] = useState<{ text: string; request: number } | null>(
@@ -466,6 +486,24 @@ export function MessageView({
       }),
     );
   }, [printRequest]);
+
+  /**
+   * メールのソースを開く。会話では、本文を開いているうちの最新のメール (無ければ最新の 1 通)。
+   * 会話の中の特定のメールは、その見出しの右クリックから開く。
+   */
+  const showSource = () => {
+    if (state.status !== "ready") return;
+    const opened = state.thread.filter((item) => expanded.has(item.id));
+    const target = opened.at(-1) ?? state.thread.at(-1);
+    if (target) openMessageSource({ id: target.id, subject: target.subject });
+  };
+  const handledSource = useRef(sourceRequest);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ソースは sourceRequest が増えたときだけ開く
+  useEffect(() => {
+    if (sourceRequest === handledSource.current) return;
+    handledSource.current = sourceRequest;
+    showSource();
+  }, [sourceRequest]);
 
   preferencesRef.current = preferences;
   const swipeSettings = useSwipeSettings();
@@ -848,15 +886,9 @@ export function MessageView({
           }
         : { left: null, right: null };
 
-  // メールだけを出すウィンドウでは、件名をタイトルバーに出す (「件名 ― Orbit Mail」)。
+  // メールだけを出すウィンドウでは、件名をタブの題名とタイトルバーに出す (「件名 - Orbit Mail」)。
   const windowName = first ? first.subject || "(件名なし)" : null;
-  useEffect(() => {
-    if (standalone && windowName) setTitleBarTitle(windowName);
-  }, [standalone, windowName]);
-  useEffect(() => {
-    if (!standalone) return;
-    return () => setTitleBarTitle(null);
-  }, [standalone]);
+  usePageTitle(standalone ? windowName : null, PAGE_TITLE_PRIORITY.window);
 
   return (
     <OwnAddressesContext.Provider value={own}>
@@ -897,6 +929,7 @@ export function MessageView({
               onAction={act}
               onCompose={compose}
               onFind={openFind}
+              onSource={thread && first ? showSource : null}
               signatureSet={
                 threadKey !== null &&
                 conversation !== null &&
@@ -1191,106 +1224,123 @@ function ThreadItem({
   const recipients = [...message.to, ...message.cc];
   return (
     <li className="border-b last:border-b-0">
-      {/* 行を押すと本文を開閉する。詳細のボタンは、行のボタンの外に並べる。 */}
-      <div className="flex items-center transition-colors focus-within:bg-muted/40 hover:bg-muted/60">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left outline-none focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset sm:pl-6"
+      {/* 行を押すと本文を開閉する。詳細のボタンは、行のボタンの外に並べる。
+          右クリック (長押し) で、このメールだけの操作 (ソースの表示) を出す。 */}
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            <div className="flex items-center transition-colors focus-within:bg-muted/40 hover:bg-muted/60" />
+          }
         >
-          <SenderAvatar
-            address={sender}
-            check={message.senderCheck}
-            enabled={preferences.senderIconInMessage}
-            badge
-            className="size-9 text-sm"
-          />
-          <span className="min-w-0 flex-1">
-            <span
-              className={cn(
-                "block truncate text-sm",
-                (expanded || !message.seen) && "font-medium",
-              )}
-            >
-              {!message.seen && <span className="sr-only">未読 </span>}
-              {name}
-              {expanded && sender?.name && (
-                <span className="font-normal text-muted-foreground">
-                  {" "}
-                  &lt;{sender.address}&gt;
-                </span>
-              )}
-            </span>
-            <span className="block truncate text-muted-foreground text-xs">
-              {expanded
-                ? `${
-                    recipients.length > 0
-                      ? `宛先: ${recipients.map(addressLabel).join("、")} · `
-                      : ""
-                  }${formatFullDate(message.receivedAt, dateStyle)}`
-                : message.snippet}
-            </span>
-          </span>
-          <SenderWarningMark
-            check={message.senderCheck}
-            // アイコン (頭文字のときも) の右下に同じ印を重ねているので、読み上げだけにする。
-            srOnly
-          />
-          {message.flagged && (
-            <StarIcon
-              className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
-              aria-label="スター付き"
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={onToggle}
+            className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-4 text-left outline-none focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset sm:pl-6"
+          >
+            <SenderAvatar
+              address={sender}
+              check={message.senderCheck}
+              enabled={preferences.senderIconInMessage}
+              badge
+              className="size-9 text-sm"
             />
-          )}
-          {!expanded && message.hasAttachments && (
-            <PaperclipIcon
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-label="添付ファイルあり"
+            <span className="min-w-0 flex-1">
+              <span
+                className={cn(
+                  "block truncate text-sm",
+                  (expanded || !message.seen) && "font-medium",
+                )}
+              >
+                {!message.seen && <span className="sr-only">未読 </span>}
+                {name}
+                {expanded && sender?.name && (
+                  <span className="font-normal text-muted-foreground">
+                    {" "}
+                    &lt;{sender.address}&gt;
+                  </span>
+                )}
+              </span>
+              <span className="block truncate text-muted-foreground text-xs">
+                {expanded
+                  ? `${
+                      recipients.length > 0
+                        ? `宛先: ${recipients.map(addressLabel).join("、")} · `
+                        : ""
+                    }${formatFullDate(message.receivedAt, dateStyle)}`
+                  : message.snippet}
+              </span>
+            </span>
+            <SenderWarningMark
+              check={message.senderCheck}
+              // アイコン (人のアイコンのときも) の右下に同じ印を重ねているので、読み上げだけにする。
+              srOnly
             />
-          )}
-          {!expanded && (
-            <ExactTime
-              value={message.receivedAt}
-              className="shrink-0 text-muted-foreground text-xs tabular-nums"
-            >
-              {formatListDate(message.receivedAt, new Date(), dateStyle)}
-            </ExactTime>
-          )}
-        </button>
-        {expanded && (
-          <Hint label={details ? "詳細を隠す" : "詳細を表示"}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-expanded={details}
-              aria-label={details ? "詳細を隠す" : "詳細を表示"}
-              onClick={() => setDetails((shown) => !shown)}
-              className={cn(
-                "shrink-0 text-muted-foreground",
-                details && "bg-muted text-foreground",
-              )}
-            >
-              <InfoIcon />
-            </Button>
-          </Hint>
-        )}
-        {/* 矢印を押しても開閉できる。キーボードと読み上げでは、行のボタンを使う。 */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={onToggle}
-          className="flex shrink-0 self-stretch items-center pr-4 pl-2 outline-none sm:pr-6"
-        >
-          <ChevronDownIcon
-            className={cn(
-              "size-4 text-muted-foreground transition-transform",
-              expanded && "rotate-180",
+            {message.flagged && (
+              <StarIcon
+                className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
+                aria-label="スター付き"
+              />
             )}
-          />
-        </button>
-      </div>
+            {!expanded && message.hasAttachments && (
+              <PaperclipIcon
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-label="添付ファイルあり"
+              />
+            )}
+            {!expanded && (
+              <ExactTime
+                value={message.receivedAt}
+                className="shrink-0 text-muted-foreground text-xs tabular-nums"
+              >
+                {formatListDate(message.receivedAt, new Date(), dateStyle)}
+              </ExactTime>
+            )}
+          </button>
+          {expanded && (
+            <Hint label={details ? "詳細を隠す" : "詳細を表示"}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-expanded={details}
+                aria-label={details ? "詳細を隠す" : "詳細を表示"}
+                onClick={() => setDetails((shown) => !shown)}
+                className={cn(
+                  "shrink-0 text-muted-foreground",
+                  details && "bg-muted text-foreground",
+                )}
+              >
+                <InfoIcon />
+              </Button>
+            </Hint>
+          )}
+          {/* 矢印を押しても開閉できる。キーボードと読み上げでは、行のボタンを使う。 */}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={onToggle}
+            className="flex shrink-0 self-stretch items-center pr-4 pl-2 outline-none sm:pr-6"
+          >
+            <ChevronDownIcon
+              className={cn(
+                "size-4 text-muted-foreground transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-56">
+          <ContextMenuItem
+            onClick={() =>
+              openMessageSource({ id: message.id, subject: message.subject })
+            }
+          >
+            <FileCodeIcon />
+            ソースを表示
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {expanded && (
         <LoadedMessage
           id={message.id}
@@ -1321,11 +1371,14 @@ function MessageToolbar({
   onAction,
   onCompose,
   onFind,
+  onSource,
   signatureSet,
   onSignature,
 }: {
   /** このメールの中の検索を開く。 */
   onFind: () => void;
+  /** メールのソースを開く。読み込み中は null。 */
+  onSource: (() => void) | null;
   /** この会話に署名を決めてあるか。 */
   signatureSet: boolean;
   /** この会話の署名を決める画面を開く。会話のキーが分からなければ null (ボタンを出さない)。 */
@@ -1356,6 +1409,7 @@ function MessageToolbar({
   }, [moveRequest]);
   const act = (input: MessageActionInput, options?: ActionOptions) =>
     onAction(targetIds, input, options);
+  const sourceShortcut = sourceShortcutLabel();
 
   return (
     <TooltipProvider>
@@ -1475,8 +1529,8 @@ function MessageToolbar({
                   variant="ghost"
                   size="icon-sm"
                   aria-label="その他の操作"
-                  // スマホ幅では、迷惑メールと削除の後ろ (右端) に置く。
-                  className="order-last sm:hidden"
+                  // 迷惑メールと削除の後ろ (右端) に置く。
+                  className="order-last"
                 />
               }
             >
@@ -1484,15 +1538,25 @@ function MessageToolbar({
             </DropdownMenuTrigger>
           </ToolbarTooltip>
           <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem onClick={() => onCompose("reply")}>
+            {/* ツールバーに並べているもの (広い画面) は、スマホ幅でだけ出す。 */}
+            <DropdownMenuItem
+              onClick={() => onCompose("reply")}
+              className="sm:hidden"
+            >
               <ReplyIcon />
               返信
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onCompose("replyAll")}>
+            <DropdownMenuItem
+              onClick={() => onCompose("replyAll")}
+              className="sm:hidden"
+            >
               <ReplyAllIcon />
               全員に返信
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onCompose("forward")}>
+            <DropdownMenuItem
+              onClick={() => onCompose("forward")}
+              className="sm:hidden"
+            >
               <ForwardIcon />
               転送
             </DropdownMenuItem>
@@ -1501,15 +1565,22 @@ function MessageToolbar({
               このメールの中を検索
             </DropdownMenuItem>
             {onSignature && (
-              <DropdownMenuItem onClick={onSignature}>
+              <DropdownMenuItem onClick={onSignature} className="sm:hidden">
                 <SignatureIcon />
                 {signatureSet ? "この会話の署名を変更" : "この会話の署名を設定"}
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem disabled={!onSource} onClick={() => onSource?.()}>
+              <FileCodeIcon />
+              ソースを表示
+              {sourceShortcut && (
+                <DropdownMenuShortcut>{sourceShortcut}</DropdownMenuShortcut>
+              )}
+            </DropdownMenuItem>
             {destinations.length > 0 && (
               <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
+                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuGroup className="sm:hidden">
                   <DropdownMenuLabel>移動</DropdownMenuLabel>
                   {destinations.map((entry) => (
                     <DropdownMenuItem
@@ -1658,6 +1729,8 @@ function BodyFrame({
   const measured = useRef<Document | null>(null);
   /** リンクのクリックを受け取るようにした文書 (読み込み直すと別の文書になる)。 */
   const linked = useRef<Document | null>(null);
+  /** 無効にしたリンクのクリックを受け取るようにした文書。 */
+  const disabledLinked = useRef<Document | null>(null);
   const refit = useRef<(() => void) | null>(null);
   const urls = useRef(embeddedUrls);
   urls.current = embeddedUrls;
@@ -1825,6 +1898,16 @@ function BodyFrame({
     const element = frame.current;
     const doc = element?.contentDocument;
     if (!element || !doc) return;
+    // 無効にしたリンク (迷惑メール) を押したら、開かずに URL を知らせる。
+    if (disabledLinked.current !== doc) {
+      disabledLinked.current = doc;
+      doc.addEventListener("click", (event) => {
+        const url = disabledLinkOf(event.target);
+        if (!url) return;
+        event.preventDefault();
+        showDisabledLink(url);
+      });
+    }
     // アプリの中では、本文のリンクを既定のブラウザーで開く (枠の中からは新しいウィンドウを開けない)。
     if (handlesExternalLinks() && linked.current !== doc) {
       linked.current = doc;
@@ -1887,6 +1970,8 @@ function MessageContent({
     id: string;
     level: ImageLevel;
   } | null>(null);
+  /** 迷惑メールで、利用者がリンクを有効にしたメールの ID。別のメールを開くと元に戻る。 */
+  const [linksEnabledFor, setLinksEnabledFor] = useState<string | null>(null);
   /** 「今後も画像を表示しますか?」を聞いているメールの ID。 */
   const [askingFor, setAskingFor] = useState<string | null>(null);
   const preferences = usePreferences();
@@ -1912,12 +1997,14 @@ function MessageContent({
   // cid: の参照は残すので、この後の replaceCidReferences と BodyFrame の差し込みはそのまま働く。
   const tracking = useMemo(
     () =>
-      message.bodyHtml && imageLevel === "filtered"
+      // 表示していない間 (none) も数えて、帯で「追跡用の画像が N 個ある」と知らせる。
+      message.bodyHtml && imageLevel !== "all"
         ? filterTrackingImages(message.bodyHtml, blockedImages ?? [])
         : null,
     [message.bodyHtml, imageLevel, blockedImages],
   );
-  const shownHtml = tracking?.html ?? message.bodyHtml;
+  const shownHtml =
+    imageLevel === "filtered" && tracking ? tracking.html : message.bodyHtml;
   const frameStyle = bodyStyle(preferences);
   // Android アプリでは、本文に使う端末のフォントのファイルを、本文の枠の中でも読み込む。
   const faceCss = useFontFaceCss(
@@ -1950,20 +2037,50 @@ function MessageContent({
   // 組み立てた時点で届いている分だけを入れ、後から届いた分は BodyFrame が差し込む。
   const embeddedUrlsRef = useRef(embeddedUrls);
   embeddedUrlsRef.current = embeddedUrls;
-  const srcDoc = useMemo(
+  // 迷惑メールのリンクは、本文を組み立てる最後に無効にする (本文に手を加えた後のリンクも含めるため)。
+  const linksDisabled = junk && linksEnabledFor !== message.id;
+  // テキストの本文で、リンクにできる URL やメールアドレスがあるか (無効にしたことを帯で知らせる)。
+  const textHasLinks = useMemo(
     () =>
-      shownHtml
-        ? buildSrcDoc(
-            replaceCidReferences(shownHtml, embeddedUrlsRef.current),
-            showImages,
-            frameStyle,
-            frameCss,
-            fontSrc,
-            webFonts,
-          )
-        : null,
-    [shownHtml, showImages, frameStyle, frameCss, fontSrc, webFonts],
+      linksDisabled &&
+      message.bodyText !== null &&
+      findLinks(message.bodyText).some((part) => part.kind === "link"),
+    [linksDisabled, message.bodyText],
   );
+  const { srcDoc, disabledLinks } = useMemo(() => {
+    if (!shownHtml) return { srcDoc: null, disabledLinks: 0 };
+    let html = replaceCidReferences(
+      // <a> になっていない URL やメールアドレスをリンクにする。
+      // リンクを無効にするときは、文字のままで押せないので手を加えない。
+      linksDisabled ? shownHtml : linkifyHtml(shownHtml, serializeForBody),
+      embeddedUrlsRef.current,
+    );
+    let disabled = 0;
+    if (linksDisabled) {
+      const result = disableLinks(html);
+      html = result.html;
+      disabled = result.disabled;
+    }
+    return {
+      srcDoc: buildSrcDoc(
+        html,
+        showImages,
+        frameStyle,
+        linksDisabled ? frameCss + DISABLED_LINK_STYLE : frameCss,
+        fontSrc,
+        webFonts,
+      ),
+      disabledLinks: disabled,
+    };
+  }, [
+    shownHtml,
+    showImages,
+    frameStyle,
+    frameCss,
+    fontSrc,
+    webFonts,
+    linksDisabled,
+  ]);
   const remoteImages =
     message.bodyHtml !== null && hasRemoteImages(message.bodyHtml);
   const removedImages = tracking?.removed ?? 0;
@@ -2276,14 +2393,22 @@ function MessageContent({
           ) : imageLevel === "none" && remoteImages ? (
             <ImageBanner
               icon={ImageOffIcon}
-              text={
+              text={`${
                 junk
                   ? "迷惑メールのフォルダにあるため、外部の画像は表示していません。"
                   : "外部の画像は表示していません。表示すると、開封したことが差出人に伝わる場合があります。"
-              }
+              }${
+                removedImages > 0
+                  ? `追跡用と判定した画像が ${removedImages} 個あります。`
+                  : ""
+              }`}
             >
+              {/* 追跡用の画像があるときは二段構え: まず追跡用以外を表示し、
+                  追跡用は次の帯の「外した画像も表示」で表示する。 */}
               <Button variant="outline" size="sm" onClick={showMessageImages}>
-                このメールの画像を表示
+                {removedImages > 0
+                  ? "追跡用以外の画像を表示"
+                  : "このメールの画像を表示"}
               </Button>
             </ImageBanner>
           ) : imageLevel === "filtered" && removedImages > 0 ? (
@@ -2300,6 +2425,20 @@ function MessageContent({
               </Button>
             </ImageBanner>
           ) : null}
+          {linksDisabled && disabledLinks > 0 && (
+            <ImageBanner
+              icon={Link2OffIcon}
+              text="迷惑メールのフォルダにあるため、リンクを無効にしています。リンクを押すと URL を確認できます。"
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLinksEnabledFor(message.id)}
+              >
+                リンクを有効にする
+              </Button>
+            </ImageBanner>
+          )}
           {/* スクリプトの実行もこのアプリのデータへのアクセスも禁止する。
               許可するのは、本文内のリンクを新しいタブで開くことだけ。 */}
           <BodyFrame
@@ -2309,18 +2448,33 @@ function MessageContent({
           />
         </>
       ) : message.bodyText ? (
-        <div className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}>
-          <p
-            className="whitespace-pre-wrap break-words"
-            style={{
-              fontFamily: bodyFontFamily(preferences),
-              fontSize: preferences.bodyFontSize,
-              lineHeight: preferences.bodyLineHeight,
-            }}
-          >
-            {message.bodyText}
-          </p>
-        </div>
+        <>
+          {linksDisabled && textHasLinks && (
+            <ImageBanner
+              icon={Link2OffIcon}
+              text="迷惑メールのフォルダにあるため、本文の URL をリンクにしていません。"
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLinksEnabledFor(message.id)}
+              >
+                リンクを有効にする
+              </Button>
+            </ImageBanner>
+          )}
+          <div className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}>
+            <PlainTextBody
+              links={!linksDisabled}
+              text={message.bodyText}
+              style={{
+                fontFamily: bodyFontFamily(preferences),
+                fontSize: preferences.bodyFontSize,
+                lineHeight: preferences.bodyLineHeight,
+              }}
+            />
+          </div>
+        </>
       ) : (
         <p className="p-4 text-muted-foreground text-sm sm:p-6">
           本文はありません。

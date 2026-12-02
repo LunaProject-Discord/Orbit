@@ -143,7 +143,7 @@ export function filterTrackingImages(
  * 元の HTML を <body> の中に入れたとき、メール側の <html …> と <body …> の属性は外側の要素に
  * 合流し、<head> の中身 (<style> など) は body の中に入る。それと同じ結果になる形にする。
  */
-function serializeForBody(doc: Document): string {
+export function serializeForBody(doc: Document): string {
   const startTag = (element: Element) => {
     const copy = element.cloneNode(false) as Element;
     return copy.outerHTML.replace(/<\/[^>]+>$/, "");

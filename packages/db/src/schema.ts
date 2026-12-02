@@ -54,8 +54,20 @@ export type StoredSenderCheck = {
   verified: boolean;
   warnings: ("dmarc_fail" | "auth_fail" | "no_auth" | "name_mismatch")[];
   claimed: string | null;
+  /** claimed が会社やサービスの名前のとき、判定に使った公式のドメイン (@orbit/core の SenderCheck)。 */
+  claimedDomains?: string[];
+  /** 判定の決まりの版 (@orbit/core の SENDER_CHECK_VERSION)。 */
+  version?: number;
   /** 信頼しない判定サーバーの結果だけがあったときの、その名前 (@orbit/core の SenderCheck)。 */
   ignoredAuthservId?: string | null;
+};
+
+/** なりすましの判定に使う組織 (@orbit/core の Brand と同じ形)。 */
+export type StoredBrand = {
+  label: string;
+  names: string[];
+  domains: string[];
+  match?: "exact";
 };
 
 // ---------------------------------------------------------------------------
@@ -1370,6 +1382,88 @@ export const imageFilterLists = pgTable("image_filter_lists", {
   lastError: text(),
   createdAt: createdAt(),
 });
+
+/**
+ * なりすましの判定に使う組織の一覧 (@orbit/core の sender-brands.json) の、取得した内容。
+ * worker が取得元 (環境変数 SENDER_BRAND_LIST_URL、標準はリポジトリの main) から 1 日 1 回取得する。
+ * 行は取得元の URL ごとに 1 つで、いま設定されている URL の行だけを残す。
+ */
+export const senderBrandLists = pgTable("sender_brand_lists", {
+  /** 取得元。 */
+  url: text().primaryKey(),
+  /** 最後に取得できた一覧 (確かめて整えたもの)。まだ取得できていなければ null。 */
+  brands: jsonb().$type<StoredBrand[]>(),
+  /** 一覧の版 (中身を変えるたびに上がる番号)。 */
+  revision: integer(),
+  etag: text(),
+  lastModified: text(),
+  /** 最後に内容を受け取った日時。変わっていない (304) ときは進めない。 */
+  fetchedAt: timestamp({ withTimezone: true }),
+  /** 最後に確認した日時 (取得できなかったときも進める)。 */
+  checkedAt: timestamp({ withTimezone: true }),
+  /** 次に確認する日時。 */
+  nextCheckAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  /** 取得に失敗し続けているとき、最初に失敗した日時。 */
+  failingSince: timestamp({ withTimezone: true }),
+  /** 最後に失敗したときの理由。取得できたら null に戻す。 */
+  lastError: text(),
+  createdAt: createdAt(),
+});
+
+/**
+ * BIMI のロゴの証明書 (VMC) で確かめた、ロゴの持ち主の組織とドメイン。API が証明書を確かめる
+ * たびに書き、worker が「届いたメールから学ぶ」のに読む (packages/db の sender-brand-learning.ts)。
+ */
+export const senderMarks = pgTable("sender_marks", {
+  /** BIMI のレコードを置いたドメイン。 */
+  domain: text().primaryKey(),
+  /** 証明書の組織名 (subject の O)。 */
+  organization: text().notNull(),
+  /** 証明書のロゴの種類 (Registered Mark など)。 */
+  markType: text().notNull(),
+  /** 最後に証明書を確かめられた日時。 */
+  verifiedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * 届いたメールから自動で足した、なりすましの判定に使う組織 (@orbit/core の LearnedBrand)。
+ * 証明書の組織名ごとに 1 行。worker が足すだけで、自動では消さない
+ * (消すと、過去のメールに付けた警告が外れるため)。間違って覚えた組織は行を消せば外れる。
+ */
+export const senderBrandLearned = pgTable("sender_brand_learned", {
+  /** 証明書の組織名。 */
+  organization: text().primaryKey(),
+  /** 画面に出す名前。 */
+  label: text().notNull(),
+  names: jsonb().$type<string[]>().notNull(),
+  domains: jsonb().$type<string[]>().notNull(),
+  createdAt: createdAt(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * いま判定に使っている組織の一覧と、保存済みのメールへの当てはめの状態 (1 行だけ)。
+ * worker が、取得した一覧と組み込みの一覧から使う方を決めて書く。一覧が前回当てはめたもの
+ * (appliedBrands) から変わっていたら、変わった組織に関わるメールだけを判定し直す。
+ */
+export const senderBrandState = pgTable(
+  "sender_brand_state",
+  {
+    /** 常に 1 (1 行だけにする)。 */
+    id: integer().primaryKey().default(1),
+    /** いま使っている一覧の出どころ (fetched = 取得した一覧、builtin = 組み込みの一覧)。 */
+    source: text().$type<"fetched" | "builtin">().notNull(),
+    /** いま使っている一覧の版と組織の数。 */
+    revision: integer().notNull(),
+    brandCount: integer().notNull(),
+    /** 保存済みのメールに当てはめ終えた一覧。 */
+    appliedBrands: jsonb().$type<StoredBrand[]>().notNull(),
+    /** いま使っている一覧のうち、届いたメールから自動で足した組織の数。 */
+    learnedCount: integer().notNull().default(0),
+    appliedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("sender_brand_state_single", sql`${t.id} = 1`)],
+);
 
 /** 画像を常に表示する差出人の決め方 (@orbit/core の ImageSenderKind と同じ)。 */
 export type ImageAllowedSenderKind = "address" | "domain";

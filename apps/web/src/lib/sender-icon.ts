@@ -141,7 +141,7 @@ function load(
 
 /**
  * 差出人のアイコンの URL (端末の中の blob: URL)。無い、まだ取れていない、
- * または enabled が false なら null で、呼び出し側は頭文字を出す。
+ * または enabled が false なら null で、呼び出し側は人のアイコンを出す。
  */
 export function useSenderIcon(
   address: string | null | undefined,

@@ -179,6 +179,11 @@ export class GraphAccountSync {
     if (!this.stopped) this.attachmentRequests.request(attachmentId);
   }
 
+  /** メール全体の原文 (MIME) を取得してほしい。 */
+  notifySource(messageId: string) {
+    if (!this.stopped) this.attachmentRequests.requestSource(messageId);
+  }
+
   private log(message: string) {
     console.log(`[${this.account.email}] ${message}`);
   }

@@ -1,6 +1,7 @@
 import { DEFAULT_IMAGE_FILTER_LISTS } from "@orbit/core";
 import { asc, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { Database } from "./index.js";
+import { fetchListText, type ListFetchResult } from "./list-fetch.js";
 import { imageFilterLists } from "./schema.js";
 
 /**
@@ -58,16 +59,6 @@ export type ImageFilterRefreshOptions = {
   log?: (message: string, error?: unknown) => void;
 };
 
-type FetchResult =
-  | {
-      status: "ok";
-      content: string;
-      etag: string | null;
-      lastModified: string | null;
-    }
-  | { status: "not_modified" }
-  | { status: "error"; message: string };
-
 /** リストの規則の数 (空行・注釈 (!)・見出し ([Adblock ...]) を除いた行)。 */
 export function countFilterRules(content: string): number {
   let rules = 0;
@@ -111,76 +102,23 @@ async function fetchFilterList(
   url: string,
   validators: { etag: string | null; lastModified: string | null } | null,
   fetchImpl: typeof fetch,
-): Promise<FetchResult> {
-  const headers: Record<string, string> = {
+): Promise<ListFetchResult> {
+  const result = await fetchListText(url, {
+    validators,
     accept: "text/plain, */*;q=0.5",
-    "user-agent": "Orbit/1.0 (filter list updater)",
-  };
-  if (validators?.etag) headers["if-none-match"] = validators.etag;
-  if (validators?.lastModified) {
-    headers["if-modified-since"] = validators.lastModified;
-  }
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      headers,
-      redirect: "follow",
-      signal: AbortSignal.timeout(IMAGE_FILTER_TIMEOUT_MS),
-    });
-  } catch {
-    return { status: "error", message: "接続できませんでした。" };
-  }
-  try {
-    if (response.status === 304) {
-      await response.body?.cancel();
-      return { status: "not_modified" };
-    }
-    if (!response.ok) {
-      await response.body?.cancel();
-      return {
-        status: "error",
-        message: `取得できませんでした (HTTP ${response.status})。`,
-      };
-    }
-    const tooLarge = {
-      status: "error",
-      message: `リストが大きすぎます (${IMAGE_FILTER_MAX_BYTES / 1024 / 1024} MB まで)。`,
-    } as const;
-    const length = Number(response.headers.get("content-length") ?? 0);
-    if (length > IMAGE_FILTER_MAX_BYTES) {
-      await response.body?.cancel();
-      return tooLarge;
-    }
-    const reader = response.body?.getReader();
-    if (!reader) return { status: "error", message: "応答が空でした。" };
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > IMAGE_FILTER_MAX_BYTES) {
-        await reader.cancel();
-        return tooLarge;
-      }
-      chunks.push(value);
-    }
-    const content = new TextDecoder().decode(Buffer.concat(chunks));
-    if (!looksLikeFilterList(content)) {
-      return {
-        status: "error",
-        message: "フィルタリングリストの形式ではありません。",
-      };
-    }
+    userAgent: "Orbit/1.0 (filter list updater)",
+    maxBytes: IMAGE_FILTER_MAX_BYTES,
+    timeoutMs: IMAGE_FILTER_TIMEOUT_MS,
+    tooLargeMessage: `リストが大きすぎます (${IMAGE_FILTER_MAX_BYTES / 1024 / 1024} MB まで)。`,
+    fetchImpl,
+  });
+  if (result.status === "ok" && !looksLikeFilterList(result.content)) {
     return {
-      status: "ok",
-      content,
-      etag: response.headers.get("etag"),
-      lastModified: response.headers.get("last-modified"),
+      status: "error",
+      message: "フィルタリングリストの形式ではありません。",
     };
-  } catch {
-    return { status: "error", message: "受信の途中で接続が切れました。" };
   }
+  return result;
 }
 
 const after = (now: Date, seconds: number) =>

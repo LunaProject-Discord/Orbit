@@ -36,6 +36,7 @@ import {
   messageActionBody,
 } from "../lib/message-actions.js";
 import {
+  ensureMessageSource,
   ensureReceivedAttachment,
   statusOfFetchError,
 } from "../lib/received-attachments.js";
@@ -410,6 +411,45 @@ export function messageRoutes({
           "Content-Type": sanitizeContentType(attachment.contentType),
           "Content-Length": String(info.size),
           "Content-Disposition": `attachment; filename*=UTF-8''${filename}`,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+          "Cache-Control": "private, max-age=3600",
+        },
+      );
+    },
+  );
+
+  /**
+   * メール全体の原文 (RFC 822 のソース)。置き場に無ければ、同期ワーカーがメールサーバーから
+   * 取得し終えるのを待ってから返す。中身は差出人が自由に決められるので、添付ファイルと同じく
+   * 必ず「ファイルとして保存」の扱いで返す (画面では文字として読んで表示する)。
+   */
+  app.get(
+    "/:id/source",
+    zValidator("param", z.object({ id: z.uuid() })),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const result = await ensureMessageSource(
+        { db, hub, dir },
+        c.var.user.id,
+        id,
+      );
+      if (!result.ok) {
+        return c.json(
+          { error: result.error },
+          statusOfFetchError(result.error),
+        );
+      }
+      const path = attachmentPath(dir, result.storageKey);
+      const info = await stat(path).catch(() => null);
+      if (!info) return c.json({ error: "fetch_failed" }, 502);
+      return c.body(
+        Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>,
+        200,
+        {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(info.size),
+          "Content-Disposition": 'attachment; filename="message.eml"',
           "X-Content-Type-Options": "nosniff",
           "Content-Security-Policy": "sandbox; default-src 'none'",
           "Cache-Control": "private, max-age=3600",

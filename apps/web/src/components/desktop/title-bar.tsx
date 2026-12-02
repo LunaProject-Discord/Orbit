@@ -19,7 +19,6 @@ import {
   showSystemMenu,
 } from "@/lib/desktop/app";
 import { titleBarHeight } from "@/lib/desktop/title-bar-height";
-import { useTitleBarTitle, windowTitle } from "@/lib/desktop/title-bar-menu";
 import {
   type CaptionArea,
   isTopRow,
@@ -28,6 +27,7 @@ import {
   rowInsets,
   TITLE_BAR_ROW_ATTRIBUTE,
 } from "@/lib/desktop/title-bar-rows";
+import { usePageTitleState, windowTitleOf } from "@/lib/page-title";
 
 /**
  * Windows のキャプションボタンの字形 (Segoe Fluent Icons / Segoe MDL2 Assets)。
@@ -170,6 +170,8 @@ function LinuxSystemMenu({
 }
 
 const INTEGRATED_ATTRIBUTE = "data-titlebar-integrated";
+/** 余白の幅をこの差 (px) までは変えない。 */
+const INSET_TOLERANCE = 1;
 
 function setInset(
   row: HTMLElement,
@@ -185,7 +187,16 @@ function setInset(
     return;
   }
   const next = `${value}px`;
-  if (row.getAttribute(attribute) === next) return;
+  const current = row.getAttribute(attribute);
+  if (current === next) return;
+  // サイドバーの開閉などで行の幅が少しずつ変わる間、測った位置が 1px に満たない分だけ揺れて、
+  // 切り上げた値が 1px ずつ行き来することがある (中身が小刻みに揺れる)。わずかな差では変えない。
+  if (
+    current !== null &&
+    Math.abs(Number.parseFloat(current) - value) <= INSET_TOLERANCE
+  ) {
+    return;
+  }
   row.setAttribute(attribute, next);
   row.style.setProperty(property, next);
 }
@@ -348,7 +359,10 @@ export function DesktopTitleBar() {
   /** 上端に上部の行があるか (細いタイトルバーを出さないか)。 */
   const [integrated, setIntegrated] = useState(false);
   const linuxMenuRef = useRef<HTMLDivElement>(null);
-  const title = windowTitle(useTitleBarTitle());
+  // 開いている画面の名前 (「受信トレイ - Orbit Mail」など)。未読数はタスクバーのバッジで出すので付けない。
+  const page = usePageTitleState();
+  const title = windowTitleOf(page);
+  const brand = page.brand ?? "orbit";
 
   useEffect(() => {
     if (!isDesktopApp()) return;
@@ -426,7 +440,7 @@ export function DesktopTitleBar() {
               mac ? "absolute inset-x-0 justify-center" : "ml-3",
             )}
           >
-            <OrbitMark className="size-4 shrink-0" />
+            <OrbitMark product={brand} className="size-4 shrink-0" />
             <span className="truncate text-xs">{title}</span>
           </span>
         </div>

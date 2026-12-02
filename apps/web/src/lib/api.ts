@@ -22,6 +22,7 @@ import type {
   ImageSenderKind,
   RemoteImageSettings,
 } from "@orbit/core/remote-images";
+import type { SenderBrandListStatus } from "@orbit/core/sender-brands";
 import type { AccountIconName } from "@/lib/account-icons";
 import {
   AUTH_STATE_HEADER,
@@ -425,6 +426,11 @@ export type SenderCheck = {
   warnings: SenderWarning[];
   /** name_mismatch のとき、表示名が名乗っている相手。 */
   claimed: string | null;
+  /**
+   * claimed が会社やサービスの名前のとき、サーバーが判定に使った公式のドメイン (先頭のいくつか)。
+   * これを記録する前の結果と、アドレスやドメインを名乗っていたときには無い。
+   */
+  claimedDomains?: string[];
   /** 判定の決まりの版 (@orbit/core の SENDER_CHECK_VERSION)。古い結果には無い。 */
   version?: number;
   /**
@@ -1472,6 +1478,8 @@ export type Contact = {
   lastAt: string | null;
   /** 並べる順の目安 (送った回数を重く、新しいほど重い)。 */
   score: number;
+  /** 自分のアカウントのアドレス。候補では他の相手より後ろに並べる。 */
+  own?: boolean;
 };
 
 /**
@@ -1998,6 +2006,13 @@ export async function getRemoteImageSettings(
   return apiJson<RemoteImageSettings>("/v1/remote-images", { signal });
 }
 
+/** なりすましの判定に使う組織の一覧の状態を取得する。 */
+export async function getSenderBrandListStatus(
+  signal?: AbortSignal,
+): Promise<SenderBrandListStatus> {
+  return apiJson<SenderBrandListStatus>("/v1/sender-brands", { signal });
+}
+
 /** 画像を常に表示する差出人を足す。 */
 export async function createImageSender(
   kind: ImageSenderKind,
@@ -2482,6 +2497,20 @@ export async function fetchAttachment(
     `/v1/messages/${messageId}/attachments/${attachmentId}`,
     { signal },
   );
+  return response.blob();
+}
+
+/**
+ * メール全体の原文 (RFC 822 のソース) を取得する。
+ * サーバーがまだ持っていなければ、メールサーバーから取得し終えるまで待つ。
+ */
+export async function fetchMessageSource(
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await apiFetch(`/v1/messages/${messageId}/source`, {
+    signal,
+  });
   return response.blob();
 }
 

@@ -767,19 +767,57 @@ html[data-transition="sidebar"]::view-transition-new(app-main) {
   animation: none;
 }
 /*
- * Calendar の右側 (data-sidebar-resize) は、サイドバーの開閉の間、絵の枠だけでなく実際の幅を
- * 少しずつ変える (日や時間の列が、広がる・縮むのに合わせて並び直る)。新しい状態の要素の左の余白を
- * サイドバーの幅の分から 0 へ動かし、絵の枠はその要素の今の位置と大きさにそのまま合わせる
- * (枠を別に動かすと二重に動く)。時間と緩急はサイドバーの開閉と同じ。
+ * 右側 (data-sidebar-resize。Mail と Calendar) は、サイドバーの開閉の間、絵の枠だけでなく実際の
+ * 幅を少しずつ変える (中身が、広がる・縮むのに合わせて並び直る。右端にそろえた検索欄などは
+ * 動かない)。時間と緩急はサイドバーの開閉と同じ。
+ *
+ * 要素の枠 (絵の枠) は、開閉の間ずっと「広いほう」の位置と大きさのまま動かさず、左の透明な線の
+ * 太さを変わる幅の分 (--sidebar-resize-delta) から 0 へ (開くときは 0 から) 変えて、中身の幅を
+ * 変える。新しい形の絵を左上に固定して枠だけ動かすと右端の検索欄などが枠と一緒に横へ滑り、
+ * 枠ごと余白で動かすと絵が画面の点の途中に置かれて 1〜2 点ずつ揺れる。
+ * 線の太さは画面の点の倍数に丸める (--device-px は lib/view-transition.ts が入れる 1 点の長さ。
+ * 拡大率が 125% などのときも、中身がいつも点にそろう)。
+ * 地の色は線の内側だけに敷き、線の所 (サイドバーが見える所) は透かす。
  */
+@property --orbit-main-shift {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+:root {
+  /* サイドバーの開閉で、右側の幅が変わる量。Mail は帯 (3rem) が残るので、その分だけ少ない。 */
+  --sidebar-resize-delta: var(--sidebar-width);
+}
 @keyframes orbit-main-widen {
   from {
-    margin-left: var(--sidebar-width);
+    --orbit-main-shift: var(--sidebar-resize-delta);
+  }
+  to {
+    --orbit-main-shift: 0px;
   }
 }
 @keyframes orbit-main-narrow {
   from {
-    margin-left: calc(var(--sidebar-width) * -1);
+    --orbit-main-shift: 0px;
+  }
+  to {
+    --orbit-main-shift: var(--sidebar-resize-delta);
+  }
+}
+html[data-transition="sidebar"][data-transition-phase="new"]
+  [data-sidebar-resize] {
+  border-left: var(--orbit-main-shift) solid transparent;
+  background-color: var(--background);
+  background-clip: padding-box;
+}
+@supports (width: round(down, 1px, 1px)) {
+  html[data-transition="sidebar"][data-transition-phase="new"]
+    [data-sidebar-resize] {
+    border-left-width: round(
+      down,
+      var(--orbit-main-shift),
+      var(--device-px, 1px)
+    );
   }
 }
 html[data-transition="sidebar"][data-transition-phase="new"][data-transition-detail="close"]
@@ -788,12 +826,18 @@ html[data-transition="sidebar"][data-transition-phase="new"][data-transition-det
 }
 html[data-transition="sidebar"][data-transition-phase="new"][data-transition-detail="open"]
   [data-sidebar-resize] {
+  margin-left: calc(var(--sidebar-resize-delta) * -1);
   animation: orbit-main-narrow 300ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 html[data-transition="sidebar"]:has(
     [data-sidebar-resize]
   )::view-transition-group(app-main) {
   animation: none;
+}
+html[data-transition="sidebar"]:has([data-sidebar-resize])::view-transition-new(
+    app-main
+  ) {
+  background: none;
 }
 
 /*
