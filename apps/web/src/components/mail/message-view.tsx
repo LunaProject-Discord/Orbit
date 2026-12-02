@@ -55,6 +55,7 @@ import {
   type MessageSwipeSide,
   SwipeSurfaceContext,
 } from "@/components/mail/message-swipe";
+import { PlainTextBody } from "@/components/mail/plain-text-body";
 import {
   type ProfileActions,
   ProfileName,
@@ -129,6 +130,7 @@ import {
   formatListDate,
 } from "@/lib/format";
 import { addImageSender, useImageSenders } from "@/lib/image-senders";
+import { findLinks, linkifyHtml } from "@/lib/linkify";
 import { useFontFaceCss } from "@/lib/local-fonts";
 import { actionTargets, mailboxLabel, useMailboxes } from "@/lib/mailboxes";
 import {
@@ -170,7 +172,7 @@ import { DESKTOP_SCROLLBARS_ATTRIBUTE } from "@/lib/scrollbar-hover";
 import { shortcutLabels } from "@/lib/shortcuts";
 import { findContactRule, findThreadRule } from "@/lib/signatures";
 import { resolveSwipe, useSwipeSettings } from "@/lib/swipe";
-import { filterTrackingImages } from "@/lib/tracking-images";
+import { filterTrackingImages, serializeForBody } from "@/lib/tracking-images";
 import { unsubscribeLinks } from "@/lib/unsubscribe";
 import {
   isWebFontStylesheet,
@@ -1968,9 +1970,22 @@ function MessageContent({
   embeddedUrlsRef.current = embeddedUrls;
   // 迷惑メールのリンクは、本文を組み立てる最後に無効にする (本文に手を加えた後のリンクも含めるため)。
   const linksDisabled = junk && linksEnabledFor !== message.id;
+  // テキストの本文で、リンクにできる URL やメールアドレスがあるか (無効にしたことを帯で知らせる)。
+  const textHasLinks = useMemo(
+    () =>
+      linksDisabled &&
+      message.bodyText !== null &&
+      findLinks(message.bodyText).some((part) => part.kind === "link"),
+    [linksDisabled, message.bodyText],
+  );
   const { srcDoc, disabledLinks } = useMemo(() => {
     if (!shownHtml) return { srcDoc: null, disabledLinks: 0 };
-    let html = replaceCidReferences(shownHtml, embeddedUrlsRef.current);
+    let html = replaceCidReferences(
+      // <a> になっていない URL やメールアドレスをリンクにする。
+      // リンクを無効にするときは、文字のままで押せないので手を加えない。
+      linksDisabled ? shownHtml : linkifyHtml(shownHtml, serializeForBody),
+      embeddedUrlsRef.current,
+    );
     let disabled = 0;
     if (linksDisabled) {
       const result = disableLinks(html);
@@ -2364,18 +2379,33 @@ function MessageContent({
           />
         </>
       ) : message.bodyText ? (
-        <div className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}>
-          <p
-            className="whitespace-pre-wrap break-words"
-            style={{
-              fontFamily: bodyFontFamily(preferences),
-              fontSize: preferences.bodyFontSize,
-              lineHeight: preferences.bodyLineHeight,
-            }}
-          >
-            {message.bodyText}
-          </p>
-        </div>
+        <>
+          {linksDisabled && textHasLinks && (
+            <ImageBanner
+              icon={Link2OffIcon}
+              text="迷惑メールのフォルダにあるため、本文の URL をリンクにしていません。"
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLinksEnabledFor(message.id)}
+              >
+                リンクを有効にする
+              </Button>
+            </ImageBanner>
+          )}
+          <div className={inThread ? "px-4 pb-4 sm:px-6" : "flex-1 p-4 sm:p-6"}>
+            <PlainTextBody
+              links={!linksDisabled}
+              text={message.bodyText}
+              style={{
+                fontFamily: bodyFontFamily(preferences),
+                fontSize: preferences.bodyFontSize,
+                lineHeight: preferences.bodyLineHeight,
+              }}
+            />
+          </div>
+        </>
       ) : (
         <p className="p-4 text-muted-foreground text-sm sm:p-6">
           本文はありません。
