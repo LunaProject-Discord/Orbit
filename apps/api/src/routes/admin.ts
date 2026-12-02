@@ -28,6 +28,7 @@ import {
 import { withoutCookies } from "../context.js";
 import type { SetupCode } from "../lib/admin-setup.js";
 import { withAuthStateCookie, withAuthStateHeader } from "../lib/auth-state.js";
+import { deleteUser } from "../lib/delete-user.js";
 import {
   disableUser,
   enableUser,
@@ -339,6 +340,19 @@ export function adminRoutes({
       return c.body(null, 204);
     },
   );
+
+  /**
+   * 利用者を削除する。元に戻せない。メールアカウント・カレンダー・連絡先など、
+   * その人が Orbit に保存したものはすべて消える (メールサーバーなどにある原本はそのまま)。
+   */
+  authed.delete("/users/:id", zValidator("param", userParam), async (c) => {
+    const { id } = c.req.valid("param");
+    if (!(await deleteUser(db, id))) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    console.log(`管理者 ${c.var.admin.username} が利用者 ${id} を削除しました`);
+    return c.body(null, 204);
+  });
 
   /** 一般の利用者のログインの設定 (パスワードでのログインを許すか)。 */
   authed.get("/login-settings", async (c) => {

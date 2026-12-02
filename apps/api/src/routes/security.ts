@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Auth } from "../auth.js";
 import { type AppEnv, withoutCookies } from "../context.js";
+import { deleteUser } from "../lib/delete-user.js";
 import { canSelfRegister, passwordLoginEnabled } from "../lib/login-policy.js";
 import { listEnabledSsoProviders } from "../lib/sso-providers.js";
 import type { SystemMailer } from "../lib/system-mail.js";
@@ -27,6 +28,17 @@ const nameBody = z.object({
 const setPasswordBody = z.object({
   newPassword: z.string().min(1).max(1024),
 });
+
+const deleteAccountBody = z.object({
+  /** パスワードを持つ利用者は必須。持たない利用者 (IdP で作った人) は省く。 */
+  password: z.string().min(1).max(1024).optional(),
+});
+
+/**
+ * パスワードを持たない利用者がアカウントを削除するときに求める、ログインしてからの時間。
+ * パスワードで本人を確かめられないので、ログインし直した直後の端末だけにする。
+ */
+export const DELETE_ACCOUNT_FRESH_MS = 10 * 60_000;
 
 const emailBody = z.object({
   newEmail: z.email().max(320),
@@ -135,6 +147,73 @@ export function securityRoutes({
     await db.update(users).set({ name }).where(eq(users.id, c.var.user.id));
     return c.json({ name });
   });
+
+  /**
+   * Orbit のアカウントを削除する。元に戻せない。
+   * パスワードを持つ利用者はパスワードを、持たない利用者はログインし直した直後であることを確かめる。
+   * メールアカウント・カレンダー・連絡先など、Orbit に保存したものはすべて消える
+   * (メールサーバーなどにある原本はそのまま)。
+   */
+  app.post(
+    "/delete-account",
+    zValidator("json", deleteAccountBody),
+    async (c) => {
+      const user = c.var.user;
+      const headers = c.req.raw.headers;
+      const { password } = c.req.valid("json");
+      if (await hasPassword(db, user.id)) {
+        if (!password) return c.json({ error: "invalid_password" }, 400);
+        try {
+          await auth.api.verifyPassword({
+            body: { password },
+            headers: withoutCookies(headers),
+          });
+        } catch (error) {
+          if (isAPIError(error)) {
+            return c.json({ error: "invalid_password" }, 400);
+          }
+          throw error;
+        }
+      } else {
+        const session = await auth.api.getSession({
+          headers: withoutCookies(headers),
+        });
+        if (
+          !session ||
+          Date.now() - new Date(session.session.createdAt).getTime() >
+            DELETE_ACCOUNT_FRESH_MS
+        ) {
+          return c.json({ error: "SESSION_NOT_FRESH" }, 403);
+        }
+      }
+      if (!(await deleteUser(db, user.id))) {
+        return c.json({ error: "not_found" }, 404);
+      }
+      console.log(`利用者 ${user.id} が自分のアカウントを削除しました`);
+      // 本人でなかった場合に気付けるよう、削除したことを知らせる。届かなくても削除は済んでいる。
+      void mailer
+        ?.send({
+          to: user.email,
+          subject: "Orbit のアカウントを削除しました",
+          lines: [
+            `${user.name} さん`,
+            "Orbit のアカウントを削除しました。Orbit に保存していたメールアカウント・カレンダー・連絡先・設定は、すべて削除されています。",
+            "メールサーバーやカレンダーのサービスにあるメールや予定はそのまま残っています。",
+          ],
+          footer: [
+            "Orbit をご利用いただき、ありがとうございました。",
+            "心当たりがない場合は、Orbit の管理者にお問い合わせください。",
+          ],
+        })
+        .catch((error: unknown) => {
+          console.error(
+            "アカウントの削除の知らせを送れませんでした:",
+            error instanceof Error ? error.message : error,
+          );
+        });
+      return c.body(null, 204);
+    },
+  );
 
   app.post("/email", zValidator("json", emailBody), async (c) => {
     if (!mailEnabled) return c.json({ error: "mail_disabled" }, 400);

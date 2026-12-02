@@ -129,6 +129,11 @@ export type SecurityClient = {
   setPassword?: ((newPassword: string) => Promise<void>) | null;
   /** null なら「ログインに使うサービス」を出さない。 */
   sso?: SsoLinkClient | null;
+  /**
+   * Orbit のアカウントを削除する (一般の利用者だけ)。null なら出さない。
+   * パスワードを持たない利用者は null を渡す。
+   */
+  deleteAccount?: ((password: string | null) => Promise<void>) | null;
 };
 
 /** 一般の利用者のログインの設定 (refreshUser は画面側で useAuth から足す)。 */
@@ -211,10 +216,10 @@ type Props = {
  * Orbit へのログインに使うメールアドレス、パスワード、2 段階認証、パスキーを扱う。
  */
 export function SecuritySettings({ user }: Props) {
-  const { refreshUser } = useAuth();
+  const { refreshUser, deleteAccount } = useAuth();
   const client = useMemo<SecurityClient>(
-    () => ({ ...userSecurityClient, refreshUser }),
-    [refreshUser],
+    () => ({ ...userSecurityClient, refreshUser, deleteAccount }),
+    [refreshUser, deleteAccount],
   );
   return (
     <SecurityPanel
@@ -277,6 +282,7 @@ function SecurityRows({
     | "two-factor-disable"
     | "backup-codes"
     | "passkey-add"
+    | "delete-account"
   >(null);
   const [renameTarget, setRenameTarget] = useState<Passkey | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Passkey | null>(null);
@@ -556,6 +562,26 @@ function SecurityRows({
         )}
       </div>
 
+      {client.deleteAccount && (
+        <div className="flex flex-col rounded-lg border" data-delete-account>
+          <Row
+            label="Orbit のアカウントを削除"
+            description="Orbit のアカウントと、Orbit に追加したメールアカウント・カレンダー・連絡先・設定をすべて削除します。メールサーバーやカレンダーのサービスにあるメールや予定は消えません。"
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              disabled={!status}
+              onClick={() => setDialog("delete-account")}
+            >
+              <Trash2Icon />
+              削除する
+            </Button>
+          </Row>
+        </div>
+      )}
+
       <AlertDialog
         open={unlinkTarget !== null}
         onOpenChange={(open) => {
@@ -636,6 +662,14 @@ function SecurityRows({
         }}
       />
       <BackupCodesDialog open={dialog === "backup-codes"} onClose={close} />
+      {client.deleteAccount && (
+        <DeleteOrbitAccountDialog
+          open={dialog === "delete-account"}
+          email={email}
+          hasPassword={status?.hasPassword !== false}
+          onClose={close}
+        />
+      )}
       <PasskeyAddDialog
         open={dialog === "passkey-add"}
         onClose={close}
@@ -1532,6 +1566,124 @@ function PasswordConfirmForm(props: {
           disabled={busy}
         >
           {busy ? "処理中…" : props.actionLabel}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Orbit のアカウントの削除
+// ---------------------------------------------------------------------------
+
+function DeleteOrbitAccountDialog(props: {
+  open: boolean;
+  email: string | null;
+  hasPassword: boolean;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <FreshDialog open={props.open} busy={busy} onClose={props.onClose}>
+      <DeleteOrbitAccountForm {...props} onBusy={setBusy} />
+    </FreshDialog>
+  );
+}
+
+function DeleteOrbitAccountForm(props: {
+  email: string | null;
+  hasPassword: boolean;
+  onClose: () => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const client = useSecurityClient();
+  const confirmId = useId();
+  const [password, setPassword] = useState("");
+  const [understood, setUnderstood] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client.deleteAccount || !understood) return;
+    setError(null);
+    setBusy(true);
+    props.onBusy(true);
+    try {
+      // 成功すると、この端末もログアウトしてログイン画面に移る。
+      await client.deleteAccount(props.hasPassword ? password : null);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && cause.code === "SESSION_NOT_FRESH"
+          ? "安全のため、ログインしてから 10 分以内の端末でしか削除できません。一度ログアウトし、ログインし直してからお試しください。"
+          : messageOf(cause),
+      );
+      setBusy(false);
+      props.onBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="contents">
+      <DialogHeader>
+        <DialogTitle>Orbit のアカウントを削除しますか？</DialogTitle>
+        <DialogDescription>
+          {props.email ? `${props.email} の ` : ""}
+          Orbit のアカウントを削除します。Orbit
+          に追加したメールアカウント・カレンダー・連絡先・署名・設定はすべて削除され、元に戻せません。すべての端末からログアウトします。
+        </DialogDescription>
+      </DialogHeader>
+      <p className="text-muted-foreground text-sm leading-relaxed">
+        メールサーバーやカレンダーのサービス (Gmail、Microsoft など)
+        にあるメールや予定は削除されません。Orbit
+        の中だけに作ったカレンダーや連絡先は失われます。
+      </p>
+      {props.hasPassword ? (
+        <Field label="現在のパスワード">
+          {(id) => (
+            <Input
+              id={id}
+              type="password"
+              autoComplete="current-password"
+              required
+              autoFocus
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+        </Field>
+      ) : (
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          パスワードを設定していないため、ログインしてから 10
+          分以内の端末でだけ削除できます。
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id={confirmId}
+          checked={understood}
+          onCheckedChange={(checked) => setUnderstood(checked === true)}
+        />
+        <Label htmlFor={confirmId} className="font-normal">
+          削除すると元に戻せないことを理解しました
+        </Label>
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={props.onClose}
+        >
+          キャンセル
+        </Button>
+        <Button
+          type="submit"
+          variant="destructive"
+          disabled={busy || !understood}
+        >
+          {busy ? "削除中…" : "削除する"}
         </Button>
       </DialogFooter>
     </form>

@@ -287,6 +287,11 @@ export async function disableMember(id: string): Promise<void> {
   await adminFetch(`/v1/admin/users/${id}/disable`, { method: "POST" });
 }
 
+/** 利用者を削除する。元に戻せない。 */
+export async function deleteMember(id: string): Promise<void> {
+  await adminFetch(`/v1/admin/users/${id}`, { method: "DELETE" });
+}
+
 /** 無効にした利用者を戻す。 */
 export async function enableMember(id: string): Promise<void> {
   await adminFetch(`/v1/admin/users/${id}/enable`, { method: "POST" });
