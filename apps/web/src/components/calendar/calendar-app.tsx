@@ -1623,6 +1623,10 @@ export function CalendarApp({ user }: { user: User }) {
         onSelectDay={(day) =>
           day.month === date.month ? setDate(day) : goTo(day)
         }
+        // 一覧を払って移るときは、枠が自分で動かしているので、画面の切り替えの動きは付けない。
+        onShiftDay={(day) =>
+          day.month === date.month ? setDate(day) : goTo(day, undefined, false)
+        }
         onShiftMonth={(direction) =>
           goTo(shiftDate("month", date, direction), undefined, false)
         }
