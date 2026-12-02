@@ -325,7 +325,7 @@ export function CalendarSidebar({
                             type="button"
                             aria-label={`${group.name} のカレンダーだけ表示`}
                             onClick={() => onShowOnlyGroup(group.calendars)}
-                            className="absolute top-1 right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 group-hover/account:opacity-100 pointer-coarse:top-1.5 pointer-coarse:size-9 [@media(hover:none)]:opacity-100"
+                            className="absolute top-0.5 right-1 flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 group-hover/account:opacity-100 pointer-coarse:top-1 pointer-coarse:size-9 [@media(hover:none)]:opacity-100"
                           >
                             <EyeIcon className="size-4" />
                           </button>
