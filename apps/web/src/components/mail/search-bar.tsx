@@ -1037,7 +1037,7 @@ export function SearchBox<T extends { text: string }>({
       : null;
 
   return (
-    <search ref={rootRef} className={searchRootClass(screen, className)}>
+    <search ref={rootRef} className={searchRootClass(screen, className, room)}>
       <div
         ref={wrapperRef}
         data-room={room ? "" : undefined}
