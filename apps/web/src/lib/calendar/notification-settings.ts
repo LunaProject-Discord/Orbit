@@ -488,17 +488,25 @@ export function setDeviceCalendarNotifications(enabled: boolean) {
 }
 
 /**
- * 新しい予定の「既定の通知を使う」で、カレンダーの既定の代わりに設定の既定を予定に書き込むときの分。
- * Google・Outlook のカレンダーの既定 (時刻のある予定) はそれぞれのサービスの値なので、
- * 設定の「時刻のある予定の既定の通知」に行が 1 つでもあれば、それを予定ごとの通知として保存する
- * (サービス側の通知も同じ時刻になる)。書き込まないときは null。
+ * 新しい予定の「既定の通知を使う」で、既定の通知を予定ごとの通知として書き込むときの分。書き込まないときは null。
+ * - Google・Outlook (時刻のある予定): カレンダーの既定はそれぞれのサービスの値なので、設定の
+ *   「時刻のある予定の既定の通知」に行が 1 つでもあれば、それを書き込む (サービス側の通知も同じ時刻になる)。
+ * - CalDAV (iCloud など): 予定に VALARM が無いと iPhone などほかの端末では鳴らないので、Orbit が使う既定
+ *   (カレンダーの既定、無ければ設定の既定。終日も) を VALARM として書き込む (2026-12-02 あおいさん依頼)。
  */
 export function newEventDefaultMinutes(
-  calendar: Pick<Calendar, "source"> | undefined,
+  calendar:
+    | Pick<Calendar, "source" | "defaultReminders" | "defaultAllDayReminders">
+    | undefined,
   allDay: boolean,
   settings: CalendarNotificationSettingsState,
 ): number[] | null {
-  if (allDay || settings.status !== "ready") return null;
+  if (settings.status !== "ready") return null;
+  if (calendar?.source === "caldav") {
+    const minutes = calendarDefaultMinutes(calendar, allDay, settings);
+    return minutes.length > 0 ? minutes : null;
+  }
+  if (allDay) return null;
   if (calendar?.source !== "google" && calendar?.source !== "microsoft") {
     return null;
   }

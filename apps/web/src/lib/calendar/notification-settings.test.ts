@@ -13,6 +13,7 @@ import {
   currentCalendarNotificationSettings,
   defaultMinutesText,
   deviceCalendarEnabledFrom,
+  newEventDefaultMinutes,
   nextReminderMinutes,
   overlayCalendar,
   parseTimeInput,
@@ -335,5 +336,53 @@ describe("カレンダーごとの通知", () => {
     expect(overlayCalendar(listed, undefined, { notify: false }).notify).toBe(
       false,
     );
+  });
+});
+
+describe("新しい予定に書き込む既定の通知", () => {
+  const withTimed = {
+    ...READY,
+    value: {
+      ...READY.value,
+      calendarNotifications: {
+        ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+        timedReminders: [{ minutes: 10, enabled: true }],
+      },
+    },
+  };
+
+  it("CalDAV (iCloud など) は、終日も時刻ありも Orbit の既定を VALARM として書き込む", () => {
+    const icloud = calendar({
+      source: "caldav",
+      defaultReminders: null,
+      defaultAllDayReminders: null,
+    });
+    expect(newEventDefaultMinutes(icloud, false, withTimed)).toEqual([10]);
+    expect(newEventDefaultMinutes(icloud, true, withTimed)).toEqual([-540]);
+    // カレンダーの既定があればそちら。
+    expect(
+      newEventDefaultMinutes(
+        {
+          ...icloud,
+          defaultReminders: [{ method: "display", minutes: 30 }],
+        },
+        false,
+        withTimed,
+      ),
+    ).toEqual([30]);
+    // 既定が無ければ書き込まない。
+    expect(newEventDefaultMinutes(icloud, false, READY)).toBeNull();
+  });
+
+  it("Google・Outlook は時刻のある予定だけ、Orbit 内のカレンダーは書き込まない", () => {
+    expect(
+      newEventDefaultMinutes(calendar({ source: "google" }), false, withTimed),
+    ).toEqual([10]);
+    expect(
+      newEventDefaultMinutes(calendar({ source: "google" }), true, withTimed),
+    ).toBeNull();
+    expect(
+      newEventDefaultMinutes(calendar({ source: "local" }), false, withTimed),
+    ).toBeNull();
   });
 });
