@@ -1945,7 +1945,7 @@ function CalendarNotificationSection() {
         />
         <ReminderRowsSetting
           label="時刻のある予定の既定の通知"
-          description="「既定の通知を使う」にしている時刻のある予定に使います。開始の何分・何時間・何日・何週前かで決めます。Google・Outlook のカレンダーは、それぞれのサービスの既定の通知に従います。"
+          description="「既定の通知を使う」にしている時刻のある予定に使います。開始の何分・何時間・何日・何週前かで決めます。Google・Outlook のカレンダーでは、新しく作る予定にこの通知を書き込みます (通知が 1 つも無いときは、それぞれのサービスの既定)。"
           allDay={false}
           rows={value.timedReminders}
           onChange={(timedReminders) => change({ timedReminders })}

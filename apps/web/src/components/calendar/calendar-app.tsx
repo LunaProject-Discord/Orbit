@@ -110,6 +110,7 @@ import {
   viewTitle,
   weekTitleParts,
 } from "@/lib/calendar/dates";
+import { defaultCalendarFor } from "@/lib/calendar/default-calendar";
 import {
   attendeeEditableChanges,
   type EventForm,
@@ -913,10 +914,7 @@ export function CalendarApp({ user }: { user: User }) {
     setSelected({ item, anchor });
   };
 
-  const defaultCalendarId = () => {
-    const visible = writable.find((calendar) => calendar.visible);
-    return (visible ?? writable[0])?.id ?? null;
-  };
+  const defaultCalendarId = () => defaultCalendarFor(writable);
 
   const openCreate = (day: Temporal.PlainDate, minutes: number | null) => {
     const calendarId = defaultCalendarId();

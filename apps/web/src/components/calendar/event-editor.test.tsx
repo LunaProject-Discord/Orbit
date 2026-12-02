@@ -456,6 +456,126 @@ describe("編集画面の終日の予定の通知", () => {
   });
 });
 
+describe("新しい予定の既定の通知 (Google・Outlook の時刻のある予定)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    resetCalendarNotificationSettingsForTest();
+  });
+
+  const ready = (timed: { minutes: number; enabled: boolean }[]) =>
+    resetCalendarNotificationSettingsForTest({
+      status: "ready",
+      value: {
+        calendarNotifications: {
+          ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+          timedReminders: timed,
+        },
+        timeZone: "Asia/Tokyo",
+      },
+    });
+
+  function renderNew(
+    cal: Calendar,
+    onSave: (form: EventForm) => void,
+    existing = false,
+  ) {
+    const form: EventForm = {
+      ...formOf(event()),
+      calendarId: cal.id,
+      useDefaultReminders: true,
+      reminders: [],
+    };
+    act(() =>
+      root.render(
+        <EventEditor
+          open
+          title="予定を作成"
+          initial={form}
+          existing={existing}
+          calendars={[cal]}
+          colorOf={() => "#4f46e5"}
+          timeZone="Asia/Tokyo"
+          busy={false}
+          error={null}
+          onSave={onSave}
+          onClose={() => {}}
+        />,
+      ),
+    );
+  }
+
+  const text = () => document.body.textContent ?? "";
+  const submit = () =>
+    act(() =>
+      document.body
+        .querySelector<HTMLButtonElement>('button[type="submit"]')
+        ?.click(),
+    );
+  const google = () =>
+    calendar({
+      source: "google",
+      defaultReminders: [{ method: "display", minutes: 30 }],
+    });
+
+  it("設定の既定を指し、予定ごとの通知として保存する", () => {
+    ready([
+      { minutes: 10, enabled: true },
+      { minutes: 60, enabled: true },
+      { minutes: 120, enabled: false },
+    ]);
+    const onSave = vi.fn();
+    renderNew(google(), onSave);
+    expect(text()).toContain("(10 分前、1 時間前)");
+    submit();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      useDefaultReminders: false,
+      reminders: [
+        { method: "display", minutes: 10 },
+        { method: "display", minutes: 60 },
+      ],
+    });
+  });
+
+  it("設定に既定の行が無ければ、サービスの既定のまま", () => {
+    ready([]);
+    const onSave = vi.fn();
+    renderNew(google(), onSave);
+    submit();
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      useDefaultReminders: true,
+      reminders: [],
+    });
+  });
+
+  it("既にある予定や Orbit のカレンダーでは、既定の通知を使うまま", () => {
+    ready([{ minutes: 10, enabled: true }]);
+    const onSave = vi.fn();
+    renderNew(google(), onSave, true);
+    submit();
+    act(() => root.unmount());
+    root = createRoot(container);
+    renderNew(calendar(), onSave);
+    submit();
+    expect(
+      onSave.mock.calls.map((call) => call[0].useDefaultReminders),
+    ).toEqual([true, true]);
+  });
+});
+
 describe("switchedReminders (終日 ⇄ 時刻ありの切り替え)", () => {
   const display = (minutes: number) => ({
     method: "display" as const,

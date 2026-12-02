@@ -29,6 +29,11 @@ export type FakeCaldavOptions = {
   autoSchedule?: boolean;
   /** OPTIONS に返す状態コード (失敗を再現する)。既定は 200。 */
   optionsStatus?: number;
+  /**
+   * 既定のカレンダーのパス (受信箱の schedule-default-calendar-URL。iCloud のように)。
+   * 省くと principal に schedule-inbox-URL を出さない。
+   */
+  defaultCalendar?: string;
 };
 
 type Resource = { etag: string; data: string };
@@ -238,7 +243,23 @@ ${this.options.syncCollection ? `<D:sync-token>http://fake/sync/${this.version -
       return this.multistatus([
         this.ok(
           "/principals/user/",
-          `<C:calendar-home-set><D:href>${this.homeOrigin === this.origin ? "" : this.homeOrigin}/cal/user/</D:href></C:calendar-home-set>`,
+          `<C:calendar-home-set><D:href>${this.homeOrigin === this.origin ? "" : this.homeOrigin}/cal/user/</D:href></C:calendar-home-set>${
+            this.options.defaultCalendar
+              ? `<C:schedule-inbox-URL><D:href>${this.homeOrigin === this.origin ? "" : this.homeOrigin}/cal/user/inbox/</D:href></C:schedule-inbox-URL>`
+              : ""
+          }`,
+        ),
+      ]);
+    }
+    if (path === "/cal/user/inbox/" && depth === "0") {
+      return this.multistatus([
+        this.ok(
+          "/cal/user/inbox/",
+          `<D:resourcetype><D:collection/><C:schedule-inbox/></D:resourcetype>${
+            this.options.defaultCalendar
+              ? `<C:schedule-default-calendar-URL><D:href>${this.options.defaultCalendar}</D:href></C:schedule-default-calendar-URL>`
+              : ""
+          }`,
         ),
       ]);
     }

@@ -52,6 +52,7 @@ import {
   ALL_DAY_REMINDER_NEW,
   calendarDefaultMinutes,
   defaultMinutesText,
+  newEventDefaultMinutes,
   nextReminderMinutes,
   refreshCalendarNotificationSettings,
   useCalendarNotificationSettings,
@@ -240,13 +241,34 @@ export function EventEditor({
   // 予定の通知に対応したサーバーだけが、終日の予定の「当日 ○時」(負の分) を受け付ける。
   const notificationsReady = notificationSettings.status === "ready";
   // 既定の通知: カレンダーの既定 (終日・時刻ありそれぞれ) か、無ければ利用者ごとの既定。
-  const defaultMinutes = notificationsReady
-    ? calendarDefaultMinutes(
+  // 新しい予定で、Google・Outlook の時刻のある予定なら設定の既定を予定に書き込む。
+  const writtenDefault = existing
+    ? null
+    : newEventDefaultMinutes(
         selectedCalendar,
         form.allDay,
         notificationSettings,
-      )
+      );
+  const defaultMinutes = notificationsReady
+    ? (writtenDefault ??
+      calendarDefaultMinutes(
+        selectedCalendar,
+        form.allDay,
+        notificationSettings,
+      ))
     : null;
+  // 保存する値。設定の既定を書き込むときは、予定ごとの通知にする。
+  const saved = (): EventForm =>
+    form.useDefaultReminders && writtenDefault
+      ? {
+          ...form,
+          useDefaultReminders: false,
+          reminders: writtenDefault.map((minutes) => ({
+            method: "display",
+            minutes,
+          })),
+        }
+      : form;
   // 終日に切り替えたときの通知の値: 終日の既定のうち当日にいちばん近いもの (無ければ当日 9:00)。
   // 古いサーバーは前日 9:00。
   const switchedAllDayMinutes = notificationsReady
@@ -332,7 +354,7 @@ export function EventEditor({
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto max-sm:px-4 max-sm:pt-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:-m-1 sm:max-h-[min(70dvh_+_0.5rem,648px)] sm:p-1"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canSave && !busy) onSave(form);
+            if (canSave && !busy) onSave(saved());
           }}
         >
           <Input
