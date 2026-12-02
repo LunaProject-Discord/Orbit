@@ -35,6 +35,8 @@ export function agendaDays(
   from: Temporal.PlainDate,
   to: Temporal.PlainDate,
   style?: DateFormats,
+  /** 予定の無い日も含める (rows は空)。 */
+  keepEmpty = false,
 ): { day: Temporal.PlainDate; rows: Row[] }[] {
   const result: { day: Temporal.PlainDate; rows: Row[] }[] = [];
   for (const day of daysBetween(from, to)) {
@@ -67,7 +69,7 @@ export function agendaDays(
         Temporal.ZonedDateTime.compare(a.item.local.start, b.item.local.start)
       );
     });
-    if (rows.length > 0) result.push({ day, rows });
+    if (rows.length > 0 || keepEmpty) result.push({ day, rows });
   }
   return result;
 }
@@ -84,6 +86,7 @@ export function AgendaList({
   emptyLabel = "この期間に予定はありません。",
   emptyAtTop = false,
   monthHeaders = true,
+  showEmptyDays = false,
   onSelect,
 }: {
   items: DisplayItem[];
@@ -103,12 +106,17 @@ export function AgendaList({
    * 一緒に流れる。日付はその日の予定の間、上に留める。
    */
   monthHeaders?: boolean;
+  /**
+   * 予定の無い日も日付の見出しを出し、その下に emptyLabel を出す (月の下の 1 日分の一覧。
+   * 横に払って日を移ったときも、どの日を見ているか分かるように)。
+   */
+  showEmptyDays?: boolean;
   onSelect: SelectHandler;
 }) {
   const dateStyle = useDateStyle();
   const days = useMemo(
-    () => agendaDays(items, from, to, dateStyle),
-    [items, from, to, dateStyle],
+    () => agendaDays(items, from, to, dateStyle, showEmptyDays),
+    [items, from, to, dateStyle, showEmptyDays],
   );
   if (days.length === 0) {
     return (
@@ -179,6 +187,11 @@ export function AgendaList({
           </p>
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
+          {rows.length === 0 && (
+            <p className="px-1 py-1.5 text-muted-foreground text-sm">
+              {emptyLabel}
+            </p>
+          )}
           {rows.map(({ item, time, title }) => {
             // 終日 (と、日をまたぐ予定の途中の日) は行全体をカレンダーの色で塗って白い文字、
             // 時刻付きは先頭の色の丸と題名 (地の色は付けない)。

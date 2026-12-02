@@ -441,6 +441,7 @@ export function MobileMonth({
                       emptyLabel="予定はありません。"
                       emptyAtTop
                       monthHeaders={false}
+                      showEmptyDays
                       onSelect={onSelect}
                     />
                   </div>
