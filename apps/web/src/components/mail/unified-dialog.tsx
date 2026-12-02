@@ -262,7 +262,7 @@ export function UnifiedDialog({
               </DialogTitle>
               <DialogDescription>
                 {builtin
-                  ? "サイドバーに表示する名前・アイコン・色を変えられます。表示されるメールは変わりません。この設定は、すべての端末で共通です。"
+                  ? "サイドバーに表示する名前・アイコン・色を変えられます。表示されるメールは変わりません。"
                   : "複数のアカウントやフォルダのメールを、1 つの一覧にまとめます。メール自体は、元のフォルダから移動しません。"}
               </DialogDescription>
             </DialogHeader>
