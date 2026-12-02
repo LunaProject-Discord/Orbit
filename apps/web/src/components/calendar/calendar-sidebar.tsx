@@ -5,8 +5,6 @@ import {
   BellIcon,
   BellOffIcon,
   BellRingIcon,
-  CalendarDaysIcon,
-  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -19,7 +17,6 @@ import {
   PaletteIcon,
   PlusIcon,
   RefreshCwIcon,
-  RssIcon,
   SendIcon,
   SettingsIcon,
   Trash2Icon,
@@ -31,6 +28,7 @@ import {
   type DefaultRemindersChanges,
   DefaultRemindersDialog,
 } from "@/components/calendar/default-reminders-dialog";
+import { CalendarGroupMark } from "@/components/calendar/group-mark";
 import { MiniMonth } from "@/components/calendar/mini-month";
 import { Hint } from "@/components/hint";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
@@ -54,7 +52,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AccountMark } from "@/lib/account-icons";
 import type { User } from "@/lib/api";
 import {
   type Calendar,
@@ -273,7 +270,7 @@ export function CalendarSidebar({
                 aria-hidden="true"
               />
             ) : (
-              <GroupMark group={group} />
+              <CalendarGroupMark group={group} />
             );
             const label = (
               <span className="min-w-0 flex-1">
@@ -620,25 +617,6 @@ export function CalendarSidebar({
 /** まとまりの見出し (名前と補足の 2 行)。メールのアカウントの行 (SidebarItem) と同じ作り。 */
 const GROUP_LABEL =
   "flex min-w-0 flex-1 items-start gap-2 rounded-md py-1.5 pr-2 pl-1 text-left text-sm pointer-coarse:py-3";
-
-/** まとまりの印。アカウントならメールと同じアカウントの印、それ以外は種類のアイコン。 */
-function GroupMark({ group }: { group: CalendarGroup }) {
-  if (group.mark) {
-    return (
-      <AccountMark
-        accounts={group.mark.accounts}
-        account={group.mark.account}
-      />
-    );
-  }
-  const Icon =
-    group.key === "local"
-      ? CalendarIcon
-      : group.key === "ics"
-        ? RssIcon
-        : CalendarDaysIcon;
-  return <Icon className="size-4 text-muted-foreground" aria-hidden="true" />;
-}
 
 /**
  * まとまりの印。印の上にポインターを置くか、キーボードで選ぶと開閉の矢印に入れ替わり、
