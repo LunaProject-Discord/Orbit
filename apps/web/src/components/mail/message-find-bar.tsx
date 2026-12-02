@@ -341,7 +341,7 @@ export function MessageFindField({
     <search
       ref={searchRef}
       aria-label="このメールの中を検索"
-      className={searchRootClass(false, className)}
+      className={searchRootClass(false, className, room)}
     >
       <div
         data-room={room ? "" : undefined}
