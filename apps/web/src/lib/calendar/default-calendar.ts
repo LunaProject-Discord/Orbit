@@ -5,16 +5,23 @@ import {
 } from "@/lib/calendar/merged-calendars";
 
 /**
- * 新しい予定を入れるカレンダー。書き込めるカレンダー (並び順) のうち表示中の先頭、無ければ先頭を選び、
- * そのアカウントに表示中の既定のカレンダー (Google の primary、Microsoft の既定の予定表、
- * iCloud など CalDAV のサーバーが知らせる既定) があれば、そちらにする。
+ * 新しい予定を入れるカレンダー。
+ * 1. 前回追加したカレンダー (lastId) が、書き込めて表示中なら、それ
+ * 2. 書き込めるカレンダー (並び順) のうち表示中の先頭、無ければ先頭を選び、そのアカウントに表示中の
+ *    既定のカレンダー (Google の primary、Microsoft の既定の予定表、iCloud など CalDAV のサーバーが
+ *    知らせる既定) があれば、そちら
  */
 export function defaultCalendarFor(
   writable: readonly Pick<
     Calendar,
     "id" | "accountId" | "visible" | "accountDefault"
   >[],
+  lastId: string | null = null,
 ): string | null {
+  if (lastId) {
+    const last = writable.find((calendar) => calendar.id === lastId);
+    if (last?.visible) return last.id;
+  }
   const first = writable.find((calendar) => calendar.visible) ?? writable[0];
   if (!first) return null;
   if (first.accountId) {

@@ -130,6 +130,10 @@ import {
   useHolidaySettings,
 } from "@/lib/calendar/holiday-settings";
 import {
+  readLastCalendarId,
+  writeLastCalendarId,
+} from "@/lib/calendar/last-calendar";
+import {
   dedupeMerged,
   mergeCalendars,
   mergeColorSource,
@@ -914,7 +918,9 @@ export function CalendarApp({ user }: { user: User }) {
     setSelected({ item, anchor });
   };
 
-  const defaultCalendarId = () => defaultCalendarFor(writable);
+  // 前回追加したカレンダーを既定にする (端末ごと)。
+  const defaultCalendarId = () =>
+    defaultCalendarFor(writable, readLastCalendarId());
 
   const openCreate = (day: Temporal.PlainDate, minutes: number | null) => {
     const calendarId = defaultCalendarId();
@@ -1035,6 +1041,7 @@ export function CalendarApp({ user }: { user: User }) {
           id: randomUuid(),
           calendarId: form.calendarId,
         });
+        writeLastCalendarId(form.calendarId);
       } else if (!applyChanges(opened, item, form, chosen, "editor")) {
         return;
       }
