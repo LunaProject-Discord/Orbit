@@ -10,8 +10,13 @@ import {
 } from "react";
 import {
   createWheelGate,
+  createWheelMotion,
   createWheelStepper,
   insideVerticalScroller,
+  isFingerUp,
+  WHEEL_GAP_MS,
+  WHEEL_NOTCH_PX,
+  WHEEL_RELEASE_HOLD_MS,
   WHEEL_STALL_MS,
   wheelAxis,
   wheelSample,
@@ -28,12 +33,11 @@ import {
 const SETTLE_MS = 180;
 /** 画面の右端から始めた横の動きは、端末の「戻る」などの操作に任せる (px)。 */
 const EDGE_PX = 20;
-/** ホイールやタッチパッドで、ここまでずらしたらすぐ隣の期間へ移る (px。隣までの半分が上限)。 */
-const WHEEL_REACH_PX = 200;
-/** 1 回の入力がこれ以上なら (マウスのホイールの 1 目盛り、勢いよく払った)、すぐ隣の期間へ移る (px)。 */
-const WHEEL_FLICK_PX = 50;
-/** ホイールやタッチパッドの動きが止まったとき、これ以上ずらしていれば隣の期間へ移る (px)。 */
-const WHEEL_LIGHT_PX = 48;
+/**
+ * タッチパッドの指を離したとき、これ以上ずらしていれば隣の期間へ移る (px)。これより少なくても、
+ * 勢いよく払っていれば移る (shouldCommit)。
+ */
+const WHEEL_COMMIT_PX = 64;
 /** ホイールやタッチパッドの入力がこれだけ途切れたら、動きが止まったとみなす (ms)。 */
 const WHEEL_IDLE_MS = 120;
 /** 別の向きにスクロールした直後は、この向きの動きを期間の移動にしない (ms)。 */
@@ -73,9 +77,11 @@ function motionOff(): boolean {
  * 隣の期間までの距離は、中身の印から測る。次へは [data-pan-current] (今の期間) の大きさ、
  * 前へは [data-pan-prev] (前の期間) があればその大きさ、無ければ今の期間と同じ。
  *
- * マウスのホイールやタッチパッドでも同じように動かせる。決めた向きのホイール (横の枠なら、
- * タッチパッドの 2 本指の横の動きや Shift + ホイール) は、動かした分だけ中身をずらし、十分に
- * ずらすか動きが止まったところで隣の期間へ移る (少しだけなら元へ戻す)。crossWheel が true の
+ * タッチパッドでも同じように動かせる。決めた向きの動き (横の枠なら 2 本指の横の動き) は、
+ * 動かした分だけ中身をずらし、指を離したところ (指を離した印の入力が届いた、慣性に変わった、
+ * 入力が止まった) で、十分にずらしていたか勢いがあれば隣の期間へ移る (そうでなければ元へ戻す)。
+ * 離したあとの慣性の続きでは動かさない。マウスのホイール (横の枠なら Shift + ホイール) は、
+ * 1 目盛りで 1 つ移る。crossWheel が true の
  * 横の枠では、縦のホイールでも前後へ移る (中に縦にスクロールできる枠があれば、そちらに任せる)。
  */
 export function PeriodSwipe({
@@ -255,8 +261,14 @@ export function PeriodSwipe({
     // マウスのホイール・タッチパッド。
     const gate = createWheelGate();
     const stepper = createWheelStepper();
-    /** ホイールでずらしている量 (px)。 */
+    /** タッチパッドでずらしている量 (px)。 */
     let wheelOffset = 0;
+    /** タッチパッドでずらしている途中なら、その動き。 */
+    let motion: ReturnType<typeof createWheelMotion> | null = null;
+    /** ずらしている途中の、いまの速さ (px/ms。中身の動く向き)。 */
+    let wheelVelocity = 0;
+    /** この枠の向きの、前の入力の時刻。 */
+    let ownWheelTime = Number.NEGATIVE_INFINITY;
     let wheelIdle: ReturnType<typeof setTimeout> | null = null;
     let otherAxisTime = Number.NEGATIVE_INFINITY;
     /**
@@ -313,6 +325,11 @@ export function PeriodSwipe({
         return;
       }
       const own = latest.current.axis;
+      if (event.deltaX === 0 && event.deltaY === 0) {
+        // 指を離した印。ずらしている途中なら、ここで終える。
+        if (motion && isFingerUp(event)) releaseWheel();
+        return;
+      }
       const eventAxis = wheelAxis(event);
       const sample = wheelSample(event, eventAxis);
       if (!sample) return;
@@ -323,13 +340,13 @@ export function PeriodSwipe({
         event.preventDefault();
         // 動かしている間の入力も数える (慣性の続きかどうかを見分けるため)。
         const direction = stepper.push(sample, stalled(), quiet());
-        if (direction && !timer.current) {
+        if (direction && !timer.current && !motion) {
           watchFrames();
           shiftBy(direction);
         }
         return;
       }
-      if (wheelOffset === 0) {
+      if (!motion) {
         // 縦にスクロールしている途中の、わずかな横の動きでは移らない。
         if (sample.time - otherAxisTime < WHEEL_AXIS_HOLD_MS) return;
         if (
@@ -346,40 +363,69 @@ export function PeriodSwipe({
       }
       // ブラウザーの「戻る・進む」(横に払う) にもしない。
       event.preventDefault();
+      const isolated = sample.time - ownWheelTime > WHEEL_GAP_MS;
+      ownWheelTime = sample.time;
       const accepted = gate.accepts(sample, stalled(), quiet());
       if (timer.current || gesture?.locked || !accepted) return;
+      if (!motion) {
+        // マウスのホイールの 1 目盛り (間を空けて届く大きな入力) は、すぐに 1 つ移る。
+        if (
+          sample.notch ||
+          (isolated && Math.abs(sample.delta) >= WHEEL_NOTCH_PX)
+        ) {
+          gate.close();
+          watchFrames();
+          shiftBy(sample.delta > 0 ? 1 : -1);
+          return;
+        }
+        motion = createWheelMotion(own);
+        wheelVelocity = 0;
+      }
       const next = distance(1);
       const prev = distance(-1);
       wheelOffset = Math.max(-next, Math.min(prev, wheelOffset - sample.delta));
       if (wheelIdle) clearTimeout(wheelIdle);
       wheelIdle = null;
-      const reach = Math.min(
-        WHEEL_REACH_PX,
-        (wheelOffset < 0 ? next : prev) / 2,
-      );
-      if (
-        sample.notch ||
-        Math.abs(sample.delta) >= WHEEL_FLICK_PX ||
-        Math.abs(wheelOffset) >= reach
-      ) {
-        endWheel(true);
-        return;
-      }
       place(wheelOffset, false);
-      wheelIdle = setTimeout(() => {
-        wheelIdle = null;
-        endWheel(Math.abs(wheelOffset) >= WHEEL_LIGHT_PX);
-      }, WHEEL_IDLE_MS);
-    };
-
-    /** ホイールでずらすのを終える。commit なら隣の期間へ移り、そうでなければ元の位置へ戻す。 */
-    const endWheel = (commit: boolean) => {
-      const offset = wheelOffset;
-      wheelOffset = 0;
-      if (commit && offset !== 0) {
+      if (wheelOffset <= -next || wheelOffset >= prev) {
+        // 隣の期間が収まるところまでずらしたら、指を離すのを待たずに移る (もう動かす分が無い)。
+        const direction = wheelOffset < 0 ? 1 : -1;
+        motion = null;
+        wheelOffset = 0;
         gate.close();
         watchFrames();
-        shiftBy(offset < 0 ? 1 : -1);
+        latest.current.onShift(direction);
+        return;
+      }
+      const state = motion.push(sample);
+      wheelVelocity = -state.velocity;
+      if (state.momentum) {
+        releaseWheel();
+        return;
+      }
+      wheelIdle = setTimeout(releaseWheel, WHEEL_IDLE_MS);
+    };
+
+    /**
+     * タッチパッドの指を離した。十分にずらしていたか勢いがあれば隣の期間へ移り、そうでなければ
+     * 元の位置へ戻す。このあとに続く慣性の入力は、次の動きが始まるまで捨てる。
+     */
+    const releaseWheel = () => {
+      if (wheelIdle) clearTimeout(wheelIdle);
+      wheelIdle = null;
+      const offset = wheelOffset;
+      const velocity = wheelVelocity;
+      motion = null;
+      wheelOffset = 0;
+      gate.close(WHEEL_RELEASE_HOLD_MS);
+      if (offset === 0) return;
+      const direction = offset < 0 ? 1 : -1;
+      if (
+        Math.abs(offset) >= WHEEL_COMMIT_PX ||
+        shouldCommit(offset, distance(direction), velocity)
+      ) {
+        watchFrames();
+        shiftBy(direction);
         return;
       }
       place(0, true);

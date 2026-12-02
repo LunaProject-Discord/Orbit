@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   createWheelGate,
+  createWheelMotion,
   createWheelStepper,
+  isFingerUp,
+  WHEEL_RELEASE_HOLD_MS,
   wheelAxis,
   wheelSample,
 } from "@/lib/calendar/wheel-shift";
@@ -221,5 +224,59 @@ describe("createWheelStepper", () => {
     expect(stepper.push(px(40, 0))).toBeNull();
     expect(stepper.push(px(40, 1000))).toBeNull();
     expect(stepper.push(px(30, 1016))).toBe(1);
+  });
+});
+
+describe("isFingerUp", () => {
+  it("動いた量が 0 で deltaX が -0 の入力を、指を離した印と見る", () => {
+    expect(isFingerUp({ deltaX: -0, deltaY: 0 })).toBe(true);
+    expect(isFingerUp({ deltaX: 0, deltaY: 0 })).toBe(false);
+    expect(isFingerUp({ deltaX: -0, deltaY: 3 })).toBe(false);
+  });
+});
+
+describe("createWheelMotion", () => {
+  it("強まっていく間は慣性と見ず、弱まり続けたら慣性と見る", () => {
+    const motion = createWheelMotion("x");
+    let time = 0;
+    let state = { momentum: false, velocity: 0 };
+    for (const delta of [2, 6, 15, 30, 55, 90, 120, 100]) {
+      time += 16;
+      state = motion.push({ delta, time, notch: false });
+      expect(state.momentum).toBe(false);
+    }
+    expect(state.velocity).toBeGreaterThan(0.6);
+    let delta = 95;
+    for (let i = 0; i < 20 && !state.momentum; i++, delta *= 0.95) {
+      time += 16;
+      state = motion.push({ delta, time, notch: false });
+    }
+    expect(state.momentum).toBe(true);
+  });
+
+  it("逆向きの動きは、速さが負になる", () => {
+    const motion = createWheelMotion("y");
+    let state = { momentum: false, velocity: 0 };
+    for (let i = 1; i <= 8; i++) {
+      state = motion.push({ delta: -40, time: i * 16, notch: false });
+    }
+    expect(state.velocity).toBeLessThan(-0.6);
+    expect(state.momentum).toBe(false);
+  });
+});
+
+describe("createWheelGate の close(hold)", () => {
+  it("待ち時間を短くすると、その後は間の空いた入力を受け付ける", () => {
+    const gate = createWheelGate();
+    gate.accepts({ delta: 10, time: 0, notch: false });
+    gate.close(WHEEL_RELEASE_HOLD_MS);
+    expect(gate.accepts({ delta: 8, time: 16, notch: false })).toBe(false);
+    expect(
+      gate.accepts({
+        delta: 5,
+        time: WHEEL_RELEASE_HOLD_MS + 60,
+        notch: false,
+      }),
+    ).toBe(true);
   });
 });
