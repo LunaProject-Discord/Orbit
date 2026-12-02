@@ -319,7 +319,7 @@ export function MessageFindField({
 }) {
   const searchRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const room = useSearchRoom(searchRef, true);
+  const { room, animate } = useSearchRoom(searchRef, true);
   const [text, setText] = useState(initialText);
   const [shownInitial, setShownInitial] = useState(initialText);
   if (shownInitial !== initialText) {
@@ -341,7 +341,7 @@ export function MessageFindField({
     <search
       ref={searchRef}
       aria-label="このメールの中を検索"
-      className={searchRootClass(false, className, room)}
+      className={searchRootClass(false, className, room, animate)}
     >
       <div
         data-room={room ? "" : undefined}
