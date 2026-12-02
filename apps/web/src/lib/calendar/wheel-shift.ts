@@ -12,8 +12,12 @@
  *   (合わせて 100px) として届く。目盛りごとの大きな入力ではない。
  *
  * そこで、流れの始まりから中身を動かし、十分にずれたら 1 つだけ移して、そのあとは
- * 「次の動き」が始まるまで入力を捨てる。次の動きは、長く間が空いたか、入力の速さが直前より
- * はっきり上がったことで見分ける。
+ * 「次の動き」が始まるまで入力を捨てる。次の動きは、長く間が空いたか、動いた量が直前より
+ * はっきり増えたことで見分ける。
+ *
+ * MX Master を勢いよく空回りさせると、300〜2700px の入力が 5〜12 秒続く。途中で処理が詰まると、
+ * 入力が間引かれたあとに何回分かがまとまって届く (1 つの入力だけ見ると急に強まったように
+ * 見える) ので、1 つずつではなく一定の時間に動いた量の合計で比べる。
  */
 
 /** 行単位の入力 (マウスのホイールの 1 目盛り) を px に直すときの 1 行の高さ。 */
@@ -38,15 +42,31 @@ export const WHEEL_FLICK_SPEED = 0.6;
 export const WHEEL_HOLD_MS = 200;
 /** 入力がこれだけ途切れたら (ms)、次の入力は新しい動き。慣性の終わりぎわの間 (〜0.3 秒) より長く。 */
 export const WHEEL_NEW_GAP_MS = 400;
-/** 速さを比べる、直前の入力の範囲 (ms)。その前の同じ長さの範囲とも比べる。 */
-export const WHEEL_RECENT_MS = 100;
+/** 動いた量を比べる範囲の長さ (ms)。直前のこの長さと、その前のこの長さ (2 つ分) を比べる。 */
+export const WHEEL_WINDOW_MS = 150;
+/** 指を離した印のあと (タッチパッドの慣性) で比べる範囲の長さ (ms)。 */
+export const WHEEL_RELEASED_WINDOW_MS = 100;
 /**
- * 入力の速さが直前 (WHEEL_RECENT_MS) のいちばん速いときの何倍になり、かつ量が直前のいちばん
- * 大きい入力と同じだけ (下限 WHEEL_RISE_MIN_PX、上限 WHEEL_RISE_PX) 増えたら、新しい動きと見るか。慣性やホイールの空回りは弱まっていくので、はっきり強まったら次の動き。
+ * 直前に動いた量が、その前の何倍になり、かつ何 px 増えたら (前の量と同じだけ。下限
+ * WHEEL_RISE_MIN_PX、上限 WHEEL_RISE_PX)、新しい動きと見るか。慣性やホイールの空回りは
+ * 弱まっていくので、はっきり強まったら次の動き。
  */
 export const WHEEL_RISE_RATIO = 2;
-export const WHEEL_RISE_PX = 10;
-export const WHEEL_RISE_MIN_PX = 3;
+/** 指を離した印の無い流れでの倍率。まとまって届いた入力で 1.6 倍ほどにはなるので、余裕を持たせる。 */
+export const WHEEL_RISE_RATIO_UNRELEASED = 3;
+export const WHEEL_RISE_PX = 20;
+export const WHEEL_RISE_MIN_PX = 6;
+/**
+ * 流れの中で、これだけ間を空けて (ms) 届いた、これ以上の入力 (px) は、目盛りのあるマウスの
+ * 次の 1 目盛り。慣性や空回りの入力は 1 コマごとに届き、間が空くのは終わりぎわの 1px だけ。
+ */
+export const WHEEL_NOTCH_GAP_MS = 120;
+export const WHEEL_NOTCH_PX = 10;
+/**
+ * 目盛りと見るのは、直前 (WHEEL_WINDOW_MS の 3 倍) の入力が、この入力を含めてこの数までの
+ * とき。空回りの途中で入力が途切れただけ (前後に入力が詰まっている) なら、目盛りではない。
+ */
+export const WHEEL_NOTCH_COUNT = 4;
 /** 向きが変わったと見るのに要る、逆向きの入力の続く数。 */
 export const WHEEL_REVERSE_COUNT = 2;
 
@@ -133,57 +153,64 @@ export function createWheelPan() {
   let blockedSign = 0;
   let reversed = 0;
   let lastTime = Number.NEGATIVE_INFINITY;
-  /** 直前 (WHEEL_RECENT_MS) の入力。 */
-  let recent: { time: number; abs: number; rate: number }[] = [];
+  /** 直前 (WHEEL_WINDOW_MS の 3 倍) の入力。 */
+  let recent: { time: number; abs: number }[] = [];
   let lastRate = 0;
+  /** 移した (戻した) あとに、指を離した印が届いたか (続く入力は、指を離したあとの慣性)。 */
+  let released = false;
+  /** 強まったかを見るのに使った、入力の範囲の長さ (ms)。 */
+  let roseSpan = 0;
 
   /** 入力を控え、新しい動きの始まりに見えるかを返す。 */
-  const note = (sample: WheelSample): boolean => {
+  const note = (sample: WheelSample) => {
     const abs = Math.abs(sample.delta);
     const gap = sample.time - lastTime;
     recent = recent.filter(
-      (entry) => sample.time - entry.time < WHEEL_RECENT_MS * 2,
+      (entry) => sample.time - entry.time < WHEEL_WINDOW_MS * 3,
     );
-    // 間の詰まった入力 (まとまって届いた) で速さが跳ねないよう、間は 8ms を下限にする。
-    const rate = abs / Math.max(Math.min(gap, WHEEL_RECENT_MS), 8);
-    /** entries のいちばん速い・大きい入力より、はっきり強まったか。 */
-    const above = (entries: typeof recent) => {
-      const base = entries.reduce((max, entry) => Math.max(max, entry.rate), 0);
-      const baseAbs = entries.reduce(
-        (max, entry) => Math.max(max, entry.abs),
-        0,
-      );
-      // 増え方は、直前が小さいとき (慣性の終わりぎわ) は小さくても見る。
-      const rise = Math.max(
-        WHEEL_RISE_MIN_PX,
-        Math.min(baseAbs, WHEEL_RISE_PX),
-      );
-      return abs >= baseAbs + rise && rate >= base * WHEEL_RISE_RATIO;
-    };
-    const near = recent.filter(
-      (entry) => sample.time - entry.time < WHEEL_RECENT_MS,
-    );
-    const far = recent.filter(
-      (entry) => sample.time - entry.time >= WHEEL_RECENT_MS,
-    );
-    // 急に強まった (直前と比べる) か、じわじわ強まった (その前と比べる。捨てている入力が
-    // 直前を押し上げるので、ゆっくりした動きは直前との比べでは見つからない)。
-    const rose = above(near) || (far.length > 0 && above(far));
+    recent.push({ time: sample.time, abs });
+    // 直前のある長さに動いた量と、その前、さらにその前の同じ長さに動いた量を比べる。
+    // 1 つずつの入力は、揺れたり、何回分かがまとまって届いたりするので、合計で比べる。前の 2 つは
+    // 大きいほうを使う (入力が間引かれたあとにまとまって届くことがあり、間引かれたところと
+    // 比べると、強まったように見えるため)。
+    // 指を離したあとの慣性はなめらかに弱まるので、短い範囲で比べて、次の払いを早く見つける。
+    const span = released ? WHEEL_RELEASED_WINDOW_MS : WHEEL_WINDOW_MS;
+    let now = 0;
+    let before = 0;
+    let earlier = 0;
+    for (const entry of recent) {
+      const age = sample.time - entry.time;
+      if (age < span) now += entry.abs;
+      else if (age < span * 2) before += entry.abs;
+      else if (age < span * 3) earlier += entry.abs;
+    }
+    const base = Math.max(before, earlier);
+    // 増え方は、前が小さいとき (慣性の終わりぎわ) は小さくても見る。
+    const rise = Math.max(WHEEL_RISE_MIN_PX, Math.min(base, WHEEL_RISE_PX));
+    const ratio = released ? WHEEL_RISE_RATIO : WHEEL_RISE_RATIO_UNRELEASED;
+    const rose = now >= base * ratio && now >= base + rise;
+    roseSpan = span * 3;
     const sign = Math.sign(sample.delta);
     reversed = blockedSign !== 0 && sign !== blockedSign ? reversed + 1 : 0;
-    recent.push({ time: sample.time, abs, rate });
-    lastRate = rate;
+    // 間の詰まった入力で速さが跳ねないよう、間は 8ms を下限にする。
+    lastRate = abs / Math.max(gap, 8);
     lastTime = sample.time;
-    return (
-      sample.notch ||
-      gap >= WHEEL_NEW_GAP_MS ||
-      rose ||
-      reversed >= WHEEL_REVERSE_COUNT
-    );
+    return {
+      /** 流れが途切れたあとの入力か (長い間、または間を空けて届いた目盛り)。 */
+      apart:
+        sample.notch ||
+        gap >= WHEEL_NEW_GAP_MS ||
+        (gap >= WHEEL_NOTCH_GAP_MS &&
+          abs >= WHEEL_NOTCH_PX &&
+          recent.length <= WHEEL_NOTCH_COUNT),
+      rose,
+      turned: reversed >= WHEEL_REVERSE_COUNT,
+    };
   };
 
-  const block = (time: number, sign: number) => {
+  const block = (time: number, sign: number, up = false) => {
     phase = "blocked";
+    released = up;
     blockedAt = time;
     blockedSign = sign;
     reversed = 0;
@@ -210,9 +237,13 @@ export function createWheelPan() {
      * 入力を足す。next / prev: 次 / 前の期間までの距離 (px)。そこより先へはずらさない。
      */
     push(sample: WheelSample, next: number, prev: number): WheelPanResult {
-      const fresh = note(sample);
+      const seen = note(sample);
       if (phase === "blocked") {
-        if (sample.time - blockedAt < WHEEL_HOLD_MS || !fresh) return NONE;
+        const since = sample.time - blockedAt;
+        // 強まったかは、比べる前の範囲が、移したあとの入力だけになってから見る。
+        const fresh =
+          seen.apart || seen.turned || (seen.rose && since >= roseSpan);
+        if (since < WHEEL_HOLD_MS || !fresh) return NONE;
         phase = "idle";
       }
       if (phase === "idle") {
@@ -237,11 +268,12 @@ export function createWheelPan() {
     },
     /** タッチパッドから指を離した。このあとに続く慣性は捨てる。 */
     fingerUp(): WheelPanResult {
+      if (phase === "blocked") released = true;
       if (phase !== "tracking") return NONE;
       const from = offset;
       const flick =
         Math.abs(from) >= WHEEL_FLICK_PX && lastRate >= WHEEL_FLICK_SPEED;
-      block(lastTime, -Math.sign(from));
+      block(lastTime, -Math.sign(from), true);
       if (flick) return { type: "commit", direction: from < 0 ? 1 : -1 };
       return { type: "revert", from };
     },
