@@ -4462,7 +4462,10 @@ const MailView = memo(function MailView({
                           className="-ml-2 hidden md:in-[[data-desktop=macos]]:inline-flex"
                         />
                       )}
-                      <h1 className="min-w-0 shrink truncate font-semibold text-lg">
+                      <h1
+                        data-search-fill=""
+                        className="min-w-0 shrink truncate font-semibold text-lg"
+                      >
                         {heading}
                       </h1>
                       <p
