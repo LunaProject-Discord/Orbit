@@ -145,7 +145,7 @@ export function SsoSettings() {
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
-            <h3 className="font-semibold text-base">ログイン方法</h3>
+            <h3 className="font-semibold text-base">ログインに使うサービス</h3>
             <p className="text-muted-foreground text-sm">
               有効なものが、ログイン画面に「〇〇
               でログイン」のボタンとして並びます。
@@ -214,9 +214,6 @@ export function SsoSettings() {
         )}
       </section>
 
-      {/* IdP の数や結び付きで影響が変わるので、一覧を読み直すたびに数え直す。 */}
-      <PasswordLoginSection refreshKey={data} />
-
       <ProviderDialog
         target={editing}
         onClose={() => setEditing(null)}
@@ -272,14 +269,13 @@ export function SsoSettings() {
  * 一般の利用者のパスワードでのログインを許すか。止めると、ログイン画面からパスワードの入力欄が消え、
  * パスワードの再設定と招待リンクでの登録も使えなくなる。管理者のログインには関係しない。
  */
-function PasswordLoginSection({ refreshKey }: { refreshKey: unknown }) {
+export function PasswordLoginSettings() {
   const switchId = useId();
   const [settings, setSettings] = useState<LoginSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey が変わったら数え直す
   useEffect(() => {
     const controller = new AbortController();
     fetchLoginSettings(controller.signal)
@@ -294,7 +290,7 @@ function PasswordLoginSection({ refreshKey }: { refreshKey: unknown }) {
         setError(messageOf(cause));
       });
     return () => controller.abort();
-  }, [refreshKey]);
+  }, []);
 
   async function save(passwordLogin: boolean) {
     setSaving(true);
@@ -319,7 +315,7 @@ function PasswordLoginSection({ refreshKey }: { refreshKey: unknown }) {
       <div className="flex flex-col gap-1">
         <h3 className="font-semibold text-base">パスワードでのログイン</h3>
         <p className="text-muted-foreground text-sm">
-          止めると、一般の利用者はシングルサインオンかパスキーでだけログインできます。パスワードの再設定と、招待リンクからの登録も使えなくなります。ログイン済みの端末はそのまま使えます。管理者のログインには影響しません。
+          止めると、一般の利用者はシングルサインオンかパスキーでだけログインできます。パスワードの再設定、招待リンクからの登録、招待なしの新規登録も使えなくなります。ログイン済みの端末はそのまま使えます。
         </p>
       </div>
       {error && (

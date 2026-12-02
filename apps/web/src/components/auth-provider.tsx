@@ -261,10 +261,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const onAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
   /** 接続先サーバーの設定画面 (同梱アプリ用)。ログインの前後どちらでも開ける。 */
   const onServerPage = pathname === "/server" || pathname === "/server/";
-  /** パスワードの再設定と、招待リンクからの登録の画面。ログインしていなくても、していても開ける。 */
+  /** パスワードの再設定と、招待リンク・公開サーバーでの登録の画面。ログインしていなくても、していても開ける。 */
   const onPasswordPage =
     pathname === "/invite" ||
     pathname === "/invite/" ||
+    pathname === "/signup" ||
+    pathname === "/signup/" ||
     pathname === "/forgot-password" ||
     pathname === "/forgot-password/" ||
     pathname === "/reset-password" ||

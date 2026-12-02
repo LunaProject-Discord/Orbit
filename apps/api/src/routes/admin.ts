@@ -31,7 +31,9 @@ import { withAuthStateCookie, withAuthStateHeader } from "../lib/auth-state.js";
 import {
   disableUser,
   enableUser,
+  openRegistrationEnabled,
   passwordLoginEnabled,
+  setOpenRegistration,
   setPasswordLogin,
 } from "../lib/login-policy.js";
 import type { SsoClientResolver } from "../lib/sso-providers.js";
@@ -358,6 +360,30 @@ export function adminRoutes({
       return c.json({
         passwordLogin,
         ...(await loginMethodCounts(db)),
+      });
+    },
+  );
+
+  /** インスタンスの公開 (招待なしの新規登録を受け付けるか)。 */
+  authed.get("/registration", async (c) => {
+    return c.json({
+      openRegistration: await openRegistrationEnabled(db),
+      passwordLogin: await passwordLoginEnabled(db),
+    });
+  });
+
+  authed.put(
+    "/registration",
+    zValidator("json", z.object({ openRegistration: z.boolean() })),
+    async (c) => {
+      const { openRegistration } = c.req.valid("json");
+      await setOpenRegistration(db, openRegistration);
+      console.log(
+        `管理者 ${c.var.admin.username} がインスタンスを${openRegistration ? "公開" : "非公開に"}しました`,
+      );
+      return c.json({
+        openRegistration,
+        passwordLogin: await passwordLoginEnabled(db),
       });
     },
   );

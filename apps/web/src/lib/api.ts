@@ -820,6 +820,19 @@ export async function acceptInvitation(input: {
   });
 }
 
+/** 招待なしで利用者を作る (インスタンスを公開しているサーバーだけ)。このあと、通常の手順でログインする。 */
+export async function signUp(input: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<void> {
+  await apiFetch("/v1/sign-up", {
+    method: "POST",
+    body: input,
+    handle401: false,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // ログインまわりの設定 (パスワード、メールアドレス、2 段階認証、パスキー)
 // ---------------------------------------------------------------------------
@@ -831,6 +844,8 @@ export type AuthFeatures = {
   sso: SsoProviderOption[];
   /** パスワードでログインできる (管理者が止めていない)。 */
   passwordLogin: boolean;
+  /** 招待なしで新規登録できる (管理者がインスタンスを公開している)。 */
+  signUp: boolean;
 };
 
 export type SsoProviderOption = { id: string; name: string };
@@ -848,6 +863,7 @@ export async function fetchAuthFeatures(
     mail: data.mail === true,
     sso: data.sso ?? [],
     passwordLogin: data.passwordLogin !== false,
+    signUp: data.signUp === true,
   };
 }
 

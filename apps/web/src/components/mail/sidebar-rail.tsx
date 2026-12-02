@@ -948,7 +948,14 @@ function RailItem({
                 onClick();
               },
             }
-          : {})}
+          : {
+              // アカウントのアイコンは、押しても閉じず、開く方へだけ働かせる。乗せて開いた
+              // ポップアップを押して閉じてしまうと、フォルダを見ようとしたのに消えてしまう。
+              onClick: (event: BaseUIEvent<React.MouseEvent>) => {
+                event.preventBaseUIHandler();
+                flyout.onOpenChange(true);
+              },
+            })}
         // メニューがあるときの中身は、外側の ContextMenuTrigger から渡す
         // (ここで children を undefined と書くと、渡された中身を打ち消してしまう)。
         {...(menu ? {} : { children: content })}
