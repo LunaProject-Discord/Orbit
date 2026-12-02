@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useMemo } from "react";
+import { LINKS_OFF_ATTRIBUTE } from "@/lib/desktop/text-menu";
 import { findLinks } from "@/lib/linkify";
 
 /**
@@ -23,7 +24,12 @@ export function PlainTextBody({
     [text, links],
   );
   return (
-    <p className="whitespace-pre-wrap break-words" style={style}>
+    <p
+      className="whitespace-pre-wrap break-words"
+      style={style}
+      // 右クリックのメニューでも、選んだ URL の文字を開かないようにする (lib/desktop/text-menu.ts)。
+      {...{ [LINKS_OFF_ATTRIBUTE]: links ? undefined : "" }}
+    >
       {parts.map((part, index) =>
         part.kind === "text" ? (
           part.text

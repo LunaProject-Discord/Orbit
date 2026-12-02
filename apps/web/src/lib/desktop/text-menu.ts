@@ -8,7 +8,17 @@
  *
  * メール一覧やサイドバーのように独自の右クリックメニューを持つ場所は、
  * そちらが先に既定の動作を止めるので、ここでは何もしない。
+ *
+ * 文字を選んでいるときは「Google で検索」を出す。選んだ文字が URL やメールアドレスだけのときは、
+ * リンクの上と同じく「リンクを開く」も出す (リンクになっていない URL を開けるように)。
+ * ただし、リンクを無効にしている範囲 (迷惑メールの本文。LINKS_OFF_ATTRIBUTE を付ける) では、
+ * 選んだ文字からはリンクを開かない。
  */
+
+import { findLinks } from "@/lib/linkify";
+
+/** 選んだ文字をリンクとして開かない範囲に付ける属性 (迷惑メールの本文など)。 */
+export const LINKS_OFF_ATTRIBUTE = "data-orbit-links-off";
 
 /** 右クリックした場所について、メニューに出す項目を決めるための情報。 */
 export type TextMenuTarget = {
@@ -105,24 +115,52 @@ function fieldSelection(editable: EditableTarget | null): string | null {
 }
 
 /**
+ * 選んだ文字が、前後の空白を除いて 1 つの URL かメールアドレスだけなら、そのリンク先。
+ * 「www.」で始まるものは https:// を補い、メールアドレスは mailto: にする (lib/linkify.ts と同じ規則)。
+ */
+export function selectionLink(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const parts = findLinks(trimmed);
+  const only = parts.length === 1 ? parts[0] : undefined;
+  return only?.kind === "link" && only.text === trimmed ? only.href : null;
+}
+
+/**
  * 右クリックした場所の情報。
  * linkOf はリンクの URL を返す関数 (外部へのリンクだけを対象にするかどうかは呼ぶ側が決める)。
+ * urlOf を渡すと、選んだ文字が URL のときにも、それを urlOf に通した URL をリンクとして扱う
+ * (null を返したものは開かない)。
  */
 export function describeTextMenuTarget(
   target: EventTarget | null,
   doc: Document,
   linkOf: (target: EventTarget | null) => string | null,
+  urlOf?: (href: string) => string | null,
 ): TextMenuTarget {
   const element = asElement(target);
   const editable = element ? editableOf(element) : null;
   const selectedText =
     fieldSelection(editable) ?? doc.getSelection()?.toString() ?? "";
-  return {
-    selectedText,
-    editable,
-    linkUrl: editable ? null : linkOf(target),
-    doc,
-  };
+  let linkUrl: string | null = null;
+  if (!editable) {
+    linkUrl = linkOf(target);
+    if (!linkUrl && urlOf && !element?.closest(`[${LINKS_OFF_ATTRIBUTE}]`)) {
+      const href = selectionLink(selectedText);
+      linkUrl = href ? urlOf(href) : null;
+    }
+  }
+  return { selectedText, editable, linkUrl, doc };
+}
+
+/** 検索に使う文字。空白をまとめ、長すぎるものは切る (URL が長くなりすぎないように)。 */
+export function searchQuery(text: string): string {
+  return Array.from(text.replace(/\s+/g, " ").trim()).slice(0, 500).join("");
+}
+
+/** 選んだ文字を Google で検索する URL。 */
+export function googleSearchUrl(text: string): string {
+  return `https://www.google.com/search?q=${encodeURIComponent(searchQuery(text))}`;
 }
 
 /** メニューに出す項目。 */
@@ -135,17 +173,21 @@ export type TextMenuItem =
   | "selectAll"
   | "emoji"
   | "openLink"
-  | "copyLink";
+  | "copyLink"
+  | "searchWeb";
 
 /** 出す項目の並び。null は区切り線。何も出さないときは空の配列。 */
 export function textMenuItems(target: TextMenuTarget): (TextMenuItem | null)[] {
   const items: (TextMenuItem | null)[] = [];
   const hasSelection = target.selectedText.length > 0;
+  // 空白だけを選んでいるときは、検索しても意味が無いので出さない。
+  const searchable = searchQuery(target.selectedText).length > 0;
   if (target.editable) {
     if (!target.editable.readOnly) items.push("undo", "redo", null, "cut");
     items.push("copy");
     if (!target.editable.readOnly) items.push("paste");
     items.push(null, "selectAll");
+    if (searchable) items.push(null, "searchWeb");
     // 絵文字を選ぶ画面を開き、選んだ絵文字を右クリックした位置に入れる。
     if (!target.editable.readOnly) items.push(null, "emoji");
     return items;
@@ -154,6 +196,7 @@ export function textMenuItems(target: TextMenuTarget): (TextMenuItem | null)[] {
   if (hasSelection) {
     if (items.length > 0) items.push(null);
     items.push("copy");
+    if (searchable) items.push("searchWeb");
   }
   return items;
 }
@@ -177,19 +220,21 @@ export function setTextMenuOpener(next: Opener | null): void {
 
 /**
  * 文書の右クリックを受け取り、標準のメニューの代わりにアプリのメニューを出す。
- * frame を渡すと、その枠 (本文の iframe) の位置の分だけ座標をずらす。戻り値の関数で解除する。
+ * frame を渡すと、その枠 (本文の iframe) の位置の分だけ座標をずらす。
+ * urlOf は describeTextMenuTarget と同じ (選んだ文字の URL を開くかどうか)。戻り値の関数で解除する。
  */
 export function attachTextMenu(
   doc: Document,
   linkOf: (target: EventTarget | null) => string | null,
   frame?: HTMLIFrameElement,
+  urlOf?: (href: string) => string | null,
 ): () => void {
   const onContextMenu = (event: MouseEvent) => {
     // 一覧やサイドバーの独自のメニューが受け取った右クリック。
     if (event.defaultPrevented) return;
     event.preventDefault();
     if (!opener) return;
-    const target = describeTextMenuTarget(event.target, doc, linkOf);
+    const target = describeTextMenuTarget(event.target, doc, linkOf, urlOf);
     if (textMenuItems(target).length === 0) return;
     const offset = frame?.getBoundingClientRect();
     opener(

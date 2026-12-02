@@ -120,7 +120,7 @@ import {
 import { type ComposeMode, senderAccount } from "@/lib/compose";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
-import { attachTextMenu } from "@/lib/desktop/text-menu";
+import { attachTextMenu, LINKS_OFF_ATTRIBUTE } from "@/lib/desktop/text-menu";
 import {
   DISABLED_LINK_STYLE,
   disabledLinkOf,
@@ -128,6 +128,7 @@ import {
 } from "@/lib/disabled-links";
 import {
   externalLinkOf,
+  externalUrl,
   handlesExternalLinks,
   interceptExternalLinks,
 } from "@/lib/external-links";
@@ -1713,9 +1714,12 @@ function BodyFrame({
   srcDoc,
   fill,
   embeddedUrls,
+  linksDisabled = false,
 }: {
   srcDoc: string;
   fill: boolean;
+  /** リンクを無効にした本文 (迷惑メール)。右クリックで、選んだ URL の文字も開かないようにする。 */
+  linksDisabled?: boolean;
   /** 本文に埋め込む画像 (cid:) の URL。後から届いた分は、読み込み直さずに差し込む。 */
   embeddedUrls: ReadonlyMap<string, string>;
 }) {
@@ -1898,6 +1902,7 @@ function BodyFrame({
     const element = frame.current;
     const doc = element?.contentDocument;
     if (!element || !doc) return;
+    doc.documentElement.toggleAttribute(LINKS_OFF_ATTRIBUTE, linksDisabled);
     // 無効にしたリンク (迷惑メール) を押したら、開かずに URL を知らせる。
     if (disabledLinked.current !== doc) {
       disabledLinked.current = doc;
@@ -1918,6 +1923,7 @@ function BodyFrame({
           doc,
           (node) => externalLinkOf(node, window.location.origin),
           element,
+          (href) => externalUrl(href, window.location.origin),
         );
       }
     }
@@ -2445,6 +2451,7 @@ function MessageContent({
             srcDoc={srcDoc}
             fill={!inThread}
             embeddedUrls={embeddedUrls}
+            linksDisabled={linksDisabled}
           />
         </>
       ) : message.bodyText ? (
