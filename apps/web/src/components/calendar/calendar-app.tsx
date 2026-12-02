@@ -118,7 +118,11 @@ import {
   newEventForm,
   shiftMasterTime,
 } from "@/lib/calendar/event-form";
-import { groupCalendars } from "@/lib/calendar/groups";
+import {
+  groupCalendars,
+  inSidebarOrder,
+  reorderChanges,
+} from "@/lib/calendar/groups";
 import {
   colorsDaysAsHoliday,
   refreshHolidaySettings,
@@ -712,9 +716,15 @@ export function CalendarApp({ user }: { user: User }) {
     (text: string) => calendarNameSuggestions(groups, text),
     [groups],
   );
+  // 書き込めるカレンダー。サイドバーと同じ順 (アカウントの並び → アカウントの中の並び) にし、
+  // 予定を作るときの既定 (先頭) や選択肢の順を、サイドバーで並び替えた順に合わせる。
   const writable = useMemo(
-    () => (calendars ?? []).filter((calendar) => !calendar.readOnly),
-    [calendars],
+    () =>
+      inSidebarOrder(
+        (calendars ?? []).filter((calendar) => !calendar.readOnly),
+        groups,
+      ),
+    [calendars, groups],
   );
 
   const eventsById = useMemo(
@@ -1176,6 +1186,32 @@ export function CalendarApp({ user }: { user: User }) {
         mergedMembers(target).map((member) => [member.id, visible] as const),
       ),
     );
+  /**
+   * アカウント (まとまり) の中のカレンダーを並び替えた。ids はまとまりの新しい表示順。
+   * 並び順はメールのフォルダと同じく、どの端末でも同じにする (表示順 sortOrder をサーバーへ
+   * 保存する)。端末の送信待ちを通すので、つながっていなくてもすぐ並びが変わり、後で送る。
+   */
+  const reorderCalendars = (group: readonly Calendar[], ids: string[]) => {
+    try {
+      for (const [id, sortOrder] of reorderChanges(group, ids)) {
+        client?.updateCalendar(id, { sortOrder });
+      }
+    } catch {
+      showNotice("並び順を保存できませんでした。");
+    }
+  };
+  /** 並び替えたカレンダーを、既定の順 (名前の順) に戻す。 */
+  const resetCalendarOrder = (group: readonly Calendar[]) => {
+    try {
+      for (const calendar of group) {
+        if (calendar.sortOrder !== null) {
+          client?.updateCalendar(calendar.id, { sortOrder: null });
+        }
+      }
+    } catch {
+      showNotice("並び順を保存できませんでした。");
+    }
+  };
   /** そのカレンダーだけを表示し、ほかのカレンダーを隠す。 */
   const showOnlyCalendar = (calendar: Calendar) =>
     showOnlyCalendars([calendar]);
@@ -1685,6 +1721,8 @@ export function CalendarApp({ user }: { user: User }) {
       onShowOnly={showOnlyCalendar}
       onShowOnlyGroup={showOnlyCalendars}
       onSetVisible={setCalendarsVisible}
+      onReorder={reorderCalendars}
+      onResetOrder={resetCalendarOrder}
       onAddCalendar={() => {
         setSidebarOpen(false);
         setAddError(null);

@@ -119,3 +119,57 @@ export function groupCalendars(
   }
   return groups;
 }
+
+/**
+ * まとまりの中のカレンダーを並び替えられるか。「その他」には、まとめた「祝日」「誕生日」
+ * (中身が複数のカレンダー) が入るので並び替えない。
+ */
+export function groupSortable(group: CalendarGroup): boolean {
+  return group.key !== "other" && group.calendars.length > 1;
+}
+
+/**
+ * まとまりの中の新しい並び (ids) を、カレンダーごとの表示順 (sortOrder) の変更にする。
+ * 表示順はまとまりの中だけで比べるので、0 から振り直す。値が変わらないものは含めない。
+ */
+export function reorderChanges(
+  calendars: readonly Calendar[],
+  ids: readonly string[],
+): [id: string, sortOrder: number][] {
+  const byId = new Map(calendars.map((calendar) => [calendar.id, calendar]));
+  return ids.flatMap((id, index) =>
+    byId.has(id) && byId.get(id)?.sortOrder !== index
+      ? [[id, index] as [string, number]]
+      : [],
+  );
+}
+
+/** まとまりの中で、並び替えたことがある (表示順を持つ) カレンダーがあるか。 */
+export function groupReordered(group: CalendarGroup): boolean {
+  return group.calendars.some((calendar) => calendar.sortOrder !== null);
+}
+
+/**
+ * カレンダーをサイドバーと同じ順に並べる (予定を作るときの既定のカレンダーや、
+ * カレンダーの選択肢に使う)。サイドバーに出ていないもの (アカウントの一覧を読み込む前など)
+ * は、元の順のまま後ろに付ける。
+ */
+export function inSidebarOrder(
+  calendars: readonly Calendar[],
+  groups: readonly CalendarGroup[],
+): Calendar[] {
+  const position = new Map<string, number>();
+  for (const group of groups) {
+    for (const calendar of group.calendars) {
+      if (!position.has(calendar.id)) position.set(calendar.id, position.size);
+    }
+  }
+  return calendars
+    .map((calendar, index) => ({ calendar, index }))
+    .sort(
+      (a, b) =>
+        (position.get(a.calendar.id) ?? position.size + a.index) -
+        (position.get(b.calendar.id) ?? position.size + b.index),
+    )
+    .map(({ calendar }) => calendar);
+}

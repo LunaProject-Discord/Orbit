@@ -305,3 +305,88 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
     expect(rows()).toBe(0);
   });
 });
+
+describe("アカウントの中のカレンダーの並び替え", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  function render(
+    key: string,
+    calendars: Calendar[],
+    onReorder: (calendars: readonly Calendar[], ids: string[]) => void,
+  ) {
+    const today = Temporal.PlainDate.from("2026-11-27");
+    act(() =>
+      root.render(
+        <CalendarSidebar
+          user={{ id: "u1", email: "aoi@example.com", name: "あおい" }}
+          groups={[{ key, name: "仕事", sub: null, error: null, calendars }]}
+          colorOf={() => "#4f46e5"}
+          today={today}
+          selected={today}
+          selectedRange={{ from: today, to: today }}
+          busyDays={new Set()}
+          canCreate
+          onSelectDate={() => {}}
+          onCreateEvent={() => {}}
+          onToggleCalendar={() => {}}
+          onShowOnly={() => {}}
+          onShowOnlyGroup={() => {}}
+          onSetVisible={() => {}}
+          onReorder={onReorder}
+          onAddCalendar={() => {}}
+          onRefreshCalendar={() => {}}
+          onRemoveCalendar={() => {}}
+          onOpenSettings={() => {}}
+          onToggleSidebar={null}
+        />,
+      ),
+    );
+  }
+
+  const press = (id: string, key: string) => {
+    const row = container.querySelector<HTMLElement>(
+      `[data-calendar-sort-id="${id}"]`,
+    );
+    act(() => {
+      row?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }),
+      );
+    });
+  };
+
+  it("Alt+↓ / Alt+↑ で、まとまりの中の新しい並びを渡す", () => {
+    const first = calendar({ id: "c1", name: "仕事" });
+    const second = calendar({ id: "c2", name: "会議" });
+    const moves: string[][] = [];
+    render("a1", [first, second], (_list, ids) => moves.push(ids));
+    press("c1", "ArrowDown");
+    press("c2", "ArrowUp");
+    // 端ではそれ以上動かない。
+    press("c1", "ArrowUp");
+    expect(moves).toEqual([
+      ["c2", "c1"],
+      ["c2", "c1"],
+    ]);
+  });
+
+  it("「その他」(まとめた祝日・誕生日) は並び替えない", () => {
+    render("other", [calendar({ id: "c1" }), calendar({ id: "c2" })], () => {});
+    expect(container.querySelector("[data-calendar-sort-id]")).toBeNull();
+  });
+});
