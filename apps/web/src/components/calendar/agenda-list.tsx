@@ -183,7 +183,9 @@ export function AgendaList({
               weekdayTone(weekday, holidays.has(day.toString())),
             )}
           >
-            {WEEKDAY_LABELS[weekday]}曜日{word && ` · ${word}`}
+            {WEEKDAY_LABELS[weekday]}曜日
+            {/* 「今日」などの言葉は、曜日の色 (土日・祝日) に関係なく灰色。 */}
+            {word && <span className="text-muted-foreground"> · {word}</span>}
           </p>
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
