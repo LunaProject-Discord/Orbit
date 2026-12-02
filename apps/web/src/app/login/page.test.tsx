@@ -75,7 +75,12 @@ describe("ログイン画面", () => {
   });
 
   it("パスワードでのログインが使えれば、入力欄と再設定の案内を出す", async () => {
-    mocks.features = { mail: true, sso: [], passwordLogin: true };
+    mocks.features = {
+      mail: true,
+      sso: [],
+      passwordLogin: true,
+      signUp: false,
+    };
     await render();
     expect(container.querySelector('input[type="password"]')).not.toBeNull();
     expect(container.textContent).toContain("パスワードを忘れた場合");
@@ -86,6 +91,7 @@ describe("ログイン画面", () => {
       mail: true,
       sso: [{ id: "p1", name: "Mailcow" }],
       passwordLogin: false,
+      signUp: false,
     };
     await render();
     expect(container.querySelector('input[type="password"]')).toBeNull();
@@ -94,14 +100,47 @@ describe("ログイン画面", () => {
     expect(container.textContent).toContain("Mailcow でログイン");
   });
 
+  it("インスタンスを公開していれば、新規登録への案内を出す", async () => {
+    mocks.features = {
+      mail: false,
+      sso: [],
+      passwordLogin: true,
+      signUp: true,
+    };
+    await render();
+    const link = container.querySelector('a[href="/signup"]');
+    expect(link?.textContent).toBe("アカウントを作成");
+  });
+
+  it("公開していなければ、新規登録への案内を出さない", async () => {
+    mocks.features = {
+      mail: false,
+      sso: [],
+      passwordLogin: true,
+      signUp: false,
+    };
+    await render();
+    expect(container.querySelector('a[href="/signup"]')).toBeNull();
+  });
+
   it("ほかの方法もなければ、管理者に問い合わせるよう案内する", async () => {
-    mocks.features = { mail: false, sso: [], passwordLogin: false };
+    mocks.features = {
+      mail: false,
+      sso: [],
+      passwordLogin: false,
+      signUp: false,
+    };
     await render();
     expect(container.textContent).toContain("管理者にお問い合わせください");
   });
 
   it("無効にされたアカウントは、その旨を知らせる", async () => {
-    mocks.features = { mail: false, sso: [], passwordLogin: true };
+    mocks.features = {
+      mail: false,
+      sso: [],
+      passwordLogin: true,
+      signUp: false,
+    };
     mocks.signIn.mockRejectedValue(new ApiError(403, "USER_DISABLED", null));
     await render();
     const email = container.querySelector(

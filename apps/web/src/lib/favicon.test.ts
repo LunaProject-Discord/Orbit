@@ -26,6 +26,7 @@ describe("brandForPath", () => {
     ["/forgot-password", "orbit"],
     ["/reset-password", "orbit"],
     ["/invite", "orbit"],
+    ["/signup", "orbit"],
     ["/server", "orbit"],
     ["/admin", "orbit"],
     ["/admin/setup", "orbit"],

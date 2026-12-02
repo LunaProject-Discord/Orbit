@@ -176,6 +176,8 @@ export default function LoginPage() {
   /** パスワードでログインできる (管理者が止めていれば false で、入力欄を出さない)。 */
   const [passwordLogin, setPasswordLogin] = useState(true);
   const [ssoProviders, setSsoProviders] = useState<SsoProviderOption[]>([]);
+  /** 招待なしで新規登録できる (管理者がインスタンスを公開している)。 */
+  const [canSignUp, setCanSignUp] = useState(false);
   const [notice, setNotice] = useState<ReturnType<typeof noticeOf>>(null);
   useEffect(() => {
     if (isBundledApp()) setServer(new URL(apiUrl()).host);
@@ -194,6 +196,7 @@ export default function LoginPage() {
         setCanReset(features.mail && features.passwordLogin);
         setSsoProviders(features.sso);
         setPasswordLogin(features.passwordLogin);
+        setCanSignUp(features.signUp);
       })
       .catch(() => {
         // 届かないときは、再設定の案内を出さない。
@@ -492,6 +495,17 @@ export default function LoginPage() {
             )}
           </div>
         </>
+      )}
+      {canSignUp && (
+        <p className="mt-6 text-center text-muted-foreground text-sm">
+          アカウントをお持ちでない場合は{" "}
+          <Link
+            href="/signup"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            アカウントを作成
+          </Link>
+        </p>
       )}
       {server && (
         <p className="mt-6 text-center text-muted-foreground text-sm">
