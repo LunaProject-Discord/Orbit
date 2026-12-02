@@ -335,9 +335,15 @@ export class AccountCalendarSync {
     // 2. カレンダーの一覧。
     const now = Date.now();
     if (this.listRequested || now - this.listedAt >= LIST_INTERVAL_MS) {
-      await this.syncCalendarList(ctx);
-      this.listedAt = Date.now();
+      // 取り直している間に届いた求め (refresh) を消さないよう、先に下ろす。失敗したら立て直す。
       this.listRequested = false;
+      try {
+        await this.syncCalendarList(ctx);
+      } catch (error) {
+        this.listRequested = true;
+        throw error;
+      }
+      this.listedAt = Date.now();
     }
 
     // 3. 時期の来たカレンダーの差分。
