@@ -54,7 +54,9 @@ import {
   defaultMinutesText,
   newEventDefaultMinutes,
   nextReminderMinutes,
+  OUTLOOK_SINGLE_REMINDER,
   refreshCalendarNotificationSettings,
+  reminderLimit,
   useCalendarNotificationSettings,
 } from "@/lib/calendar/notification-settings";
 import { describeRule } from "@/lib/calendar/recurrence-label";
@@ -257,6 +259,8 @@ export function EventEditor({
         notificationSettings,
       ))
     : null;
+  // 予定に付けられる通知の数 (Outlook のカレンダーは 1 つ)。
+  const maxReminders = reminderLimit(selectedCalendar);
   // 保存する値。設定の既定を書き込むときは、予定ごとの通知にする。
   const saved = (): EventForm =>
     form.useDefaultReminders && writtenDefault
@@ -268,7 +272,9 @@ export function EventEditor({
             minutes,
           })),
         }
-      : form;
+      : form.reminders.length > maxReminders
+        ? { ...form, reminders: form.reminders.slice(0, maxReminders) }
+        : form;
   // 終日に切り替えたときの通知の値: 終日の既定のうち当日にいちばん近いもの (無ければ当日 9:00)。
   // 古いサーバーは前日 9:00。
   const switchedAllDayMinutes = notificationsReady
@@ -632,7 +638,7 @@ export function EventEditor({
                     ))}
                   </ul>
                 )}
-                {form.reminders.length < 5 && (
+                {form.reminders.length < maxReminders && (
                   <Button
                     type="button"
                     variant="ghost"
@@ -662,6 +668,14 @@ export function EventEditor({
                     通知を追加
                   </Button>
                 )}
+                {maxReminders === 1 && (
+                  <p
+                    className="text-muted-foreground text-xs"
+                    data-single-reminder
+                  >
+                    {OUTLOOK_SINGLE_REMINDER}
+                  </p>
+                )}
                 {orbitOnlyNote && (
                   <p
                     className="text-muted-foreground text-xs"
@@ -682,7 +696,20 @@ export function EventEditor({
                 calendars={calendars}
                 accounts={accounts}
                 colorOf={colorOf}
-                onChange={(value) => set("calendarId", value)}
+                onChange={(value) =>
+                  setForm((current) => {
+                    if (!current) return current;
+                    // Outlook のカレンダーへ移したら、通知は最初の 1 つだけにする。
+                    const limit = reminderLimit(
+                      calendars.find((calendar) => calendar.id === value),
+                    );
+                    return {
+                      ...current,
+                      calendarId: value,
+                      reminders: current.reminders.slice(0, limit),
+                    };
+                  })
+                }
                 className="min-w-0 flex-1 justify-between"
               />
               <SimpleSelect

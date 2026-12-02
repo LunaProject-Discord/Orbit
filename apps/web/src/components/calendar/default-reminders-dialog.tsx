@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { Calendar, DefaultCalendarReminder } from "@/lib/calendar/api";
 import {
   defaultMinutesText,
+  OUTLOOK_SINGLE_REMINDER,
   refreshCalendarNotificationSettings,
   settingDefaultReminders,
   useCalendarNotificationSettings,
@@ -91,6 +92,7 @@ export function DefaultRemindersDialog({
   const [timed, setTimed] = useState<DefaultReminder[] | null>(null);
   const [allDay, setAllDay] = useState<DefaultReminder[] | null>(null);
   const calendarId = calendar?.id;
+  const singleReminder = calendar?.source === "microsoft";
   const savedTimed = calendar?.defaultReminders;
   const savedAllDay = calendar?.defaultAllDayReminders;
   useEffect(() => {
@@ -208,6 +210,9 @@ export function DefaultRemindersDialog({
                       rows={field.value}
                       label={`${field.label}の既定の通知`}
                       disabled={busy}
+                      {...(singleReminder
+                        ? { max: 1, maxNote: OUTLOOK_SINGLE_REMINDER }
+                        : {})}
                       onChange={field.set}
                     />
                   )}

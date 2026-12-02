@@ -264,6 +264,8 @@ export function DefaultReminderRows({
   rows,
   label,
   disabled,
+  max = MAX_DEFAULT_NOTIFICATIONS,
+  maxNote = `${MAX_DEFAULT_NOTIFICATIONS} 件まで`,
   onChange,
 }: {
   allDay: boolean;
@@ -271,6 +273,10 @@ export function DefaultReminderRows({
   /** 読み上げの名前 (「終日の予定の既定の通知」など)。 */
   label: string;
   disabled?: boolean;
+  /** 行の上限 (Outlook のカレンダーは 1)。 */
+  max?: number;
+  /** 上限に達したときの添え書き。 */
+  maxNote?: string;
   onChange: (rows: DefaultReminder[]) => void;
 }) {
   const { keys, remove } = useRowKeys(rows.length);
@@ -278,7 +284,7 @@ export function DefaultReminderRows({
     onChange(
       rows.map((row, i) => (i === index ? { ...row, ...patch } : { ...row })),
     );
-  const full = rows.length >= MAX_DEFAULT_NOTIFICATIONS;
+  const full = rows.length >= max;
   return (
     // biome-ignore lint/a11y/useSemanticElements: 行の一覧をまとめる枠 (fieldset の見た目にしない)
     <div
@@ -360,9 +366,7 @@ export function DefaultReminderRows({
           通知を追加
         </Button>
         {full && (
-          <span className="text-muted-foreground text-xs">
-            {MAX_DEFAULT_NOTIFICATIONS} 件まで
-          </span>
+          <span className="text-muted-foreground text-xs">{maxNote}</span>
         )}
       </div>
     </div>
