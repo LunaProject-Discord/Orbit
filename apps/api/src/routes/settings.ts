@@ -5,6 +5,7 @@ import {
   CHANNEL_CALENDAR_NOTIFICATION_SETTINGS,
   CHANNEL_CHANGES,
   type ChangeNotification,
+  enabledDefaultMinutes,
   type HolidaySettings,
   readCalendarNotificationSettings,
   readHolidaySettings,
@@ -172,11 +173,15 @@ export function settingsRoutes({
         );
         const { allDay: legacyAllDay, ...patch } =
           body.calendarNotifications ?? {};
+        // previous は今の形 (行) だけを持つ。古い画面が送る分の一覧 (allDayMinutes・timedMinutes)
+        // は、行と食い違えば readCalendarNotificationSettings がそちらを使う。
         const calendarNotifications = readCalendarNotificationSettings({
           ...previous,
           ...patch,
-          // 古い画面が送る終日の既定 (1 つ) は、今の形が無いときだけ使う。
-          ...(legacyAllDay !== undefined && patch.allDayMinutes === undefined
+          // さらに古い画面が送る終日の既定 (1 つ) は、今の形が無いときだけ使う。
+          ...(legacyAllDay !== undefined &&
+          patch.allDayMinutes === undefined &&
+          patch.allDayReminders === undefined
             ? { allDayMinutes: legacyAllDay ? [legacyAllDay.minutes] : [] }
             : {}),
         });
@@ -193,11 +198,11 @@ export function settingsRoutes({
           .where(eq(userSettings.userId, userId));
         const timingChanged =
           timeZone !== (current?.timeZone ?? null) ||
-          JSON.stringify([
-            calendarNotifications.allDayMinutes,
-            calendarNotifications.timedMinutes,
-          ]) !==
-            JSON.stringify([previous.allDayMinutes, previous.timedMinutes]);
+          JSON.stringify([stored.allDayMinutes, stored.timedMinutes]) !==
+            JSON.stringify([
+              enabledDefaultMinutes(previous.allDayReminders),
+              enabledDefaultMinutes(previous.timedReminders),
+            ]);
         if (timingChanged) {
           const owned = await tx
             .select({ id: calendars.id })

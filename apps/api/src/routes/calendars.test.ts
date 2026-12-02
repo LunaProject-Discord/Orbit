@@ -322,6 +322,19 @@ describe.skipIf(!adminUrl)("予定の API", () => {
         })
       ).status,
     ).toBe(400);
+    // 無効にした行も残す。enabled は無効のときだけ持つ。
+    const withDisabled = await call("PATCH", `/${calendarId}`, {
+      defaultReminders: [
+        { method: "display", minutes: 10, enabled: true },
+        { method: "display", minutes: 60, enabled: false },
+      ],
+    });
+    expect(withDisabled.status).toBe(200);
+    expect(withDisabled.body.calendar.defaultReminders).toEqual([
+      { method: "display", minutes: 10 },
+      { method: "display", minutes: 60, enabled: false },
+    ]);
+    await call("PATCH", `/${calendarId}`, { defaultReminders: reminders });
     // 既定のリマインダーを変えられるのは Orbit 内と購読だけ (祝日は不可)。
     expect(
       (

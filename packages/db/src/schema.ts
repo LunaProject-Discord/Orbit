@@ -1318,9 +1318,13 @@ export type StoredCalendarNotificationSettings = {
   invites?: boolean;
   changes?: boolean;
   replies?: boolean;
-  /** 終日の予定の既定の通知 (複数)。 */
+  /** 終日の予定の既定の通知の行 (無効にした行も残す)。 */
+  allDayReminders?: { minutes: number; enabled: boolean }[];
+  /** 時刻のある予定の既定の通知の行。 */
+  timedReminders?: { minutes: number; enabled: boolean }[];
+  /** 終日の予定の既定の通知のうち有効なもの (行の前の版。古い画面のために添える)。 */
   allDayMinutes?: number[];
-  /** 時刻のある予定の既定の通知 (複数)。 */
+  /** 時刻のある予定の既定の通知のうち有効なもの (同上)。 */
   timedMinutes?: number[];
   /** 古い形の終日の既定 (allDayMinutes の前の版。古い画面のために、いちばん早い 1 つを添える)。 */
   allDay?: { minutes: number } | null;
@@ -1541,8 +1545,15 @@ export const calendarSource = pgEnum("calendar_source", [
   "birthdays",
 ]);
 
-/** プロバイダの既定のリマインダー (Google の defaultReminders など)。 */
-export type CalendarReminder = { method: "display" | "email"; minutes: number };
+/**
+ * プロバイダの既定のリマインダー (Google の defaultReminders など)。enabled が false のものは
+ * Orbit が持つ既定 (Orbit 内・購読のカレンダー) の無効にした行で、残すが鳴らさない。省略は有効。
+ */
+export type CalendarReminder = {
+  method: "display" | "email";
+  minutes: number;
+  enabled?: boolean;
+};
 
 /**
  * 利用者のカレンダー。アカウントのカレンダー (accountId あり) と、
@@ -1589,12 +1600,13 @@ export const calendars = pgTable(
     pushExpiresAt: timestamp({ withTimezone: true }),
     /**
      * 時刻のある予定の既定のリマインダー。Google は相手側の値。Orbit 内・購読は利用者が選んだ値で、
-     * null は利用者ごとの既定 (user_settings.calendar_notifications.timedMinutes) に従う。
+     * null は利用者ごとの既定 (user_settings.calendar_notifications.timedReminders) に従う。
+     * enabled が false の行は残すが鳴らさない。
      */
     defaultReminders: jsonb().$type<CalendarReminder[]>(),
     /**
      * 終日の予定の既定のリマインダー (minutes は開始日の 0:00 の何分前か。負は当日)。
-     * null は利用者ごとの既定 (calendar_notifications.allDayMinutes) に従う。Orbit だけが持つ。
+     * null は利用者ごとの既定 (calendar_notifications.allDayReminders) に従う。Orbit だけが持つ。
      */
     defaultAllDayReminders: jsonb().$type<CalendarReminder[]>(),
     /**

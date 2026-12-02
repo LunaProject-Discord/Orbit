@@ -2,16 +2,23 @@ import {
   type CalendarNotificationSettings,
   type CalendarNotificationSettingsBody,
   DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
+  type DefaultReminder,
+  enabledDefaultMinutes,
 } from "@orbit/core/calendar-notifications";
 import {
+  ALL_DAY_DEFAULT_CHOICES,
   allDayReminderMinutes,
   allDayReminderTime,
   clampReminderMinutes,
+  REMINDER_MAX_MINUTES,
+  reminderEnabled,
+  TIMED_DEFAULT_CHOICES,
 } from "@orbit/core/reminders";
 import { useSyncExternalStore } from "react";
 import {
   type Calendar,
   calendarNotifySupported,
+  type DefaultCalendarReminder,
   getCalendarNotificationSettings,
   type Reminder,
   saveCalendarNotificationSettings,
@@ -32,8 +39,6 @@ import { setCalendarNotificationsEnabled } from "@/lib/notifications";
 // 終日の予定の通知 (minutes ⇄ 日数 + 時刻)
 // ---------------------------------------------------------------------------
 
-/** 終日の予定の通知で選べる「何日前」(0 は当日)。 */
-export const ALL_DAY_REMINDER_DAYS = [0, 1, 2, 3, 4, 5, 6, 7, 14, 21, 28];
 /** 終日の予定の通知を足したときの値 (当日 9:00)。 */
 export const ALL_DAY_REMINDER_NEW = -540;
 
@@ -52,14 +57,15 @@ export function allDayReminderValue(time: AllDayReminderTime): number {
 
 export type AllDayReminderTime = ReturnType<typeof allDayReminderTime>;
 
-/** 「当日」「1 日前」「1 週間前」。 */
+/** 「当日」「前日」「2 日前」「1 週間前」。 */
 export function allDayDaysLabel(days: number): string {
   if (days === 0) return "当日";
+  if (days === 1) return "前日";
   if (days % 7 === 0) return `${days / 7} 週間前`;
   return `${days} 日前`;
 }
 
-/** 終日の予定の通知の時刻 (「当日 9:00」「1 日前 17:00」)。 */
+/** 終日の予定の通知の時刻 (「当日 9:00」「前日 17:00」)。 */
 export function allDayReminderText(minutes: number): string {
   const { daysBefore, hour, minute } = allDayReminderParts(minutes);
   return `${allDayDaysLabel(daysBefore)} ${formatTime({ hour, minute })}`;
@@ -74,9 +80,78 @@ export function reminderTimeText(minutes: number): string {
   return `${minutes} 分前`;
 }
 
+/** 時刻のある予定の通知の単位 (「N 分前」「N 時間前」「N 日前」「N 週前」)。 */
+export type ReminderUnit = "minute" | "hour" | "day" | "week";
+
+/** 単位の長さ (分) と表示。 */
+export const REMINDER_UNITS: readonly {
+  value: ReminderUnit;
+  minutes: number;
+  label: string;
+}[] = [
+  { value: "minute", minutes: 1, label: "分" },
+  { value: "hour", minutes: 60, label: "時間" },
+  { value: "day", minutes: 1440, label: "日" },
+  { value: "week", minutes: 10080, label: "週" },
+];
+
+const unitMinutes = (unit: ReminderUnit) =>
+  REMINDER_UNITS.find((item) => item.value === unit)?.minutes ?? 1;
+
+/**
+ * 時刻のある予定の通知の分を「数 + 単位」に分ける。割り切れるいちばん大きい単位を使う
+ * (90 → 90 分、120 → 2 時間、10080 → 1 週)。preferred を渡し、それで割り切れるならその単位
+ * (入力中の単位を保つ)。0 は「0 分」(予定の開始時)。
+ */
+export function timedReminderParts(
+  minutes: number,
+  preferred?: ReminderUnit,
+): { amount: number; unit: ReminderUnit } {
+  const value = Math.max(0, Math.round(minutes));
+  if (preferred && value % unitMinutes(preferred) === 0) {
+    return { amount: value / unitMinutes(preferred), unit: preferred };
+  }
+  if (value === 0) return { amount: 0, unit: preferred ?? "minute" };
+  for (const unit of [...REMINDER_UNITS].reverse()) {
+    if (value % unit.minutes === 0) {
+      return { amount: value / unit.minutes, unit: unit.value };
+    }
+  }
+  return { amount: value, unit: "minute" };
+}
+
+/** 単位ごとの数の上限 (28 日前まで。40320 分、672 時間、28 日、4 週)。 */
+export function timedReminderMaxAmount(unit: ReminderUnit): number {
+  return Math.floor(REMINDER_MAX_MINUTES / unitMinutes(unit));
+}
+
+/** 「数 + 単位」から分を作る。範囲 (0〜28 日前) に丸める。 */
+export function timedReminderValue(amount: number, unit: ReminderUnit): number {
+  return clampReminderMinutes(amount * unitMinutes(unit), false) ?? 0;
+}
+
+/** 終日の予定の通知で「N 日前」に入れられる日数 (2〜28。0 は当日、1 は前日)。 */
+export const ALL_DAY_MAX_DAYS = 28;
+
+/**
+ * 「通知を追加」で足す値。候補 (終日は ALL_DAY_DEFAULT_CHOICES、時刻ありは
+ * TIMED_DEFAULT_CHOICES) のうち、まだ使っていない最初の値。すべて使っていれば最初の候補。
+ */
+export function nextReminderMinutes(
+  used: readonly number[],
+  allDay: boolean,
+): number {
+  const choices: readonly number[] = allDay
+    ? ALL_DAY_DEFAULT_CHOICES
+    : TIMED_DEFAULT_CHOICES;
+  return (
+    choices.find((minutes) => !used.includes(minutes)) ?? (choices[0] as number)
+  );
+}
+
 /**
  * 既定の通知の分の一覧を「10 分前、1 時間前」のように並べる (小さい順)。空は「通知しない」。
- * allDay なら終日の予定の時刻 (「当日 9:00、1 日前 9:00」) で出す。
+ * allDay なら終日の予定の時刻 (「当日 9:00、前日 9:00」) で出す。
  */
 export function defaultMinutesText(
   minutesList: readonly number[],
@@ -241,24 +316,32 @@ export async function changeCalendarNotificationSettings(
 }
 
 /**
- * 利用者ごとの既定の通知 (終日なら allDayMinutes、時刻ありなら timedMinutes)。
+ * 利用者ごとの既定の通知の行 (終日なら allDayReminders、時刻ありなら timedReminders)。
  * 取得前・古いサーバーでは標準の値。
  */
-export function settingDefaultMinutes(
+export function settingDefaultReminders(
   settings: CalendarNotificationSettingsState,
   allDay: boolean,
-): number[] {
+): DefaultReminder[] {
   const value =
     settings.status === "ready"
       ? settings.value.calendarNotifications
       : DEFAULT_CALENDAR_NOTIFICATION_SETTINGS;
-  return allDay ? value.allDayMinutes : value.timedMinutes;
+  return allDay ? value.allDayReminders : value.timedReminders;
+}
+
+/** 利用者ごとの既定の通知のうち、有効な行の分 (小さい順)。 */
+export function settingDefaultMinutes(
+  settings: CalendarNotificationSettingsState,
+  allDay: boolean,
+): number[] {
+  return enabledDefaultMinutes(settingDefaultReminders(settings, allDay));
 }
 
 /**
  * 既定の通知を使う予定の分 (表示用。計算は @orbit/core の defaultReminderMinutes と同じ)。
  * カレンダーの既定 (終日は defaultAllDayReminders、時刻ありは defaultReminders) があればそれ、
- * null なら利用者ごとの既定。
+ * null なら利用者ごとの既定。どちらも有効な行だけ。
  */
 export function calendarDefaultMinutes(
   calendar:
@@ -274,12 +357,15 @@ export function calendarDefaultMinutes(
     return [
       ...new Set(
         own
-          .filter((reminder) => reminder.method === "display")
+          .filter(
+            (reminder) =>
+              reminder.method === "display" && reminderEnabled(reminder),
+          )
           .map((reminder) => reminder.minutes),
       ),
     ].sort((a, b) => a - b);
   }
-  return [...settingDefaultMinutes(settings, allDay)].sort((a, b) => a - b);
+  return settingDefaultMinutes(settings, allDay);
 }
 
 /** テスト用。 */
@@ -310,8 +396,8 @@ export async function saveCalendarNotify(
   calendar: Pick<Calendar, "id">,
   changes: {
     notify?: boolean;
-    defaultReminders?: Reminder[] | null;
-    defaultAllDayReminders?: Reminder[] | null;
+    defaultReminders?: DefaultCalendarReminder[] | null;
+    defaultAllDayReminders?: DefaultCalendarReminder[] | null;
   },
   update: typeof updateCalendar = updateCalendar,
 ): Promise<Calendar> {

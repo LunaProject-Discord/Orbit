@@ -141,9 +141,29 @@ describe("設定の通知 (共通・メール・カレンダー)", () => {
     await render(CALENDAR);
     expect(text()).not.toContain("新着メール: ");
     expect(text()).toContain("終日の予定の既定の通知");
-    expect(text()).toContain("当日 9:00");
+    // 既定の通知は、枠の中の行 (当日 9:00) と「通知を追加」で出す。
+    const allDayRows = page().querySelector<HTMLElement>(
+      '[data-reminder-rows="all-day"]',
+    );
+    expect(
+      allDayRows?.querySelector<HTMLElement>('[aria-label="通知の日"]')
+        ?.textContent,
+    ).toContain("当日");
+    expect(
+      allDayRows?.querySelector<HTMLInputElement>(
+        'input[aria-label="通知の時刻"]',
+      )?.value,
+    ).toBe("09:00");
+    expect(
+      allDayRows
+        ?.querySelector('[aria-label="この通知を有効にする"]')
+        ?.getAttribute("aria-checked"),
+    ).toBe("true");
     expect(text()).toContain("時刻のある予定の既定の通知");
-    expect(text()).toContain("通知しない");
+    expect(
+      page().querySelector('[data-reminder-rows="timed"]')?.textContent,
+    ).toContain("通知しません");
+    expect(text()).toContain("通知を追加");
     expect(text()).toContain("カレンダーごとの通知");
     // 表示・非表示は端末ごとの切り替えで、通知には関わらない。
     expect(text()).not.toContain("非表示");

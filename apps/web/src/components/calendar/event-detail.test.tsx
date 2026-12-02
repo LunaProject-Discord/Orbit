@@ -276,8 +276,14 @@ describe("予定の詳細の通知の表示", () => {
     value: {
       calendarNotifications: {
         ...DEFAULT_CALENDAR_NOTIFICATION_SETTINGS,
-        allDayMinutes,
-        timedMinutes,
+        allDayReminders: allDayMinutes.map((minutes) => ({
+          minutes,
+          enabled: true,
+        })),
+        timedReminders: timedMinutes.map((minutes) => ({
+          minutes,
+          enabled: true,
+        })),
       },
       timeZone: "Asia/Tokyo",
     },
@@ -312,10 +318,10 @@ describe("予定の詳細の通知の表示", () => {
         }),
         ready([-540, 900]),
       ),
-    ).toEqual(["1 日前 17:00に通知"]);
+    ).toEqual(["前日 17:00に通知"]);
     expect(eventReminderLabels(value, true, own, ready([-540, 900]))).toEqual([
       "当日 9:00に通知",
-      "1 日前 9:00に通知",
+      "前日 9:00に通知",
     ]);
   });
 
@@ -331,10 +337,10 @@ describe("予定の詳細の通知の表示", () => {
         status: "unsupported",
         value: null,
       }),
-    ).toEqual(["1 日前 23:50に通知"]);
+    ).toEqual(["前日 23:50に通知"]);
   });
 
-  it("終日の予定ごとの通知は「1 日前 9:00」の形", () => {
+  it("終日の予定ごとの通知は「前日 9:00」の形", () => {
     expect(
       eventReminderLabels(
         {
@@ -348,6 +354,6 @@ describe("予定の詳細の通知の表示", () => {
         cal,
         ready([-540]),
       ),
-    ).toEqual(["1 日前 9:00に通知", "当日 8:00にメール"]);
+    ).toEqual(["前日 9:00に通知", "当日 8:00にメール"]);
   });
 });

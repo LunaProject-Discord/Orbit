@@ -1,5 +1,6 @@
 "use client";
 
+import type { DefaultReminder } from "@orbit/core/calendar-notifications";
 import {
   type HolidayLanguage,
   type HolidayRegion,
@@ -44,7 +45,7 @@ import {
 import { useCallback, useEffect, useId, useState } from "react";
 import { calendarColor } from "@/components/calendar/colors";
 import { CalendarGroupMark } from "@/components/calendar/group-mark";
-import { ReminderMultiSelect } from "@/components/calendar/reminder-multi-select";
+import { DefaultReminderRows } from "@/components/calendar/reminder-rows";
 import { Hint } from "@/components/hint";
 import { AboutSettings } from "@/components/mail/about-settings";
 import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
@@ -1925,19 +1926,19 @@ function CalendarNotificationSection() {
           checked={value.changes}
           onChange={(changes) => change({ changes })}
         />
-        <ReminderMultiSelectRow
+        <ReminderRowsSetting
           label="終日の予定の既定の通知"
-          description="「既定の通知を使う」にしている終日の予定に使います。複数選べます。カレンダーごと・予定ごとに変えることもできます。"
+          description="「既定の通知を使う」にしている終日の予定に使います。「当日」「前日」「何日前」と時刻で決めます。カレンダーごと・予定ごとに変えることもできます。"
           allDay
-          value={value.allDayMinutes}
-          onChange={(allDayMinutes) => change({ allDayMinutes })}
+          rows={value.allDayReminders}
+          onChange={(allDayReminders) => change({ allDayReminders })}
         />
-        <ReminderMultiSelectRow
+        <ReminderRowsSetting
           label="時刻のある予定の既定の通知"
-          description="「既定の通知を使う」にしている時刻のある予定に使います。複数選べます。Google・Outlook のカレンダーは、それぞれのサービスの既定の通知に従います。"
+          description="「既定の通知を使う」にしている時刻のある予定に使います。開始の何分・何時間・何日・何週前かで決めます。Google・Outlook のカレンダーは、それぞれのサービスの既定の通知に従います。"
           allDay={false}
-          value={value.timedMinutes}
-          onChange={(timedMinutes) => change({ timedMinutes })}
+          rows={value.timedReminders}
+          onChange={(timedReminders) => change({ timedReminders })}
         />
         <SwitchRow
           label="通知に予定の内容を出す"
@@ -2922,28 +2923,37 @@ function SelectRow<T extends string | number>(props: {
   );
 }
 
-/** 既定の通知を複数選ぶ行 (予定の通知)。何も選ばなければ「通知しない」。 */
-function ReminderMultiSelectRow(props: {
+/**
+ * 既定の通知の行の一覧を置く欄 (予定の通知)。名前と説明の下に、行を並べる枠を出す。
+ * 「通知を追加」で行を足し、行ごとに有効・無効を切り替える。
+ */
+function ReminderRowsSetting(props: {
   label: string;
   description?: string;
   allDay: boolean;
-  value: readonly number[];
-  onChange: (value: number[]) => void;
+  rows: readonly DefaultReminder[];
+  onChange: (rows: DefaultReminder[]) => void;
 }) {
-  const id = useId();
   return (
-    <SettingRow
-      label={props.label}
-      labelFor={id}
-      description={props.description}
+    <div
+      className="flex flex-col gap-2 px-3 py-2.5"
+      data-reminder-setting={props.allDay ? "all-day" : "timed"}
     >
-      <ReminderMultiSelect
-        id={id}
+      <div className="min-w-0">
+        <span className="font-medium text-sm">{props.label}</span>
+        {props.description && (
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            {props.description}
+          </p>
+        )}
+      </div>
+      <DefaultReminderRows
         allDay={props.allDay}
-        value={props.value}
-        onChange={(next) => props.onChange(next ?? [])}
+        rows={props.rows}
+        label={props.label}
+        onChange={props.onChange}
       />
-    </SettingRow>
+    </div>
   );
 }
 
