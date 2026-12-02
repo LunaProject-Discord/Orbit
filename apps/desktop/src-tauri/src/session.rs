@@ -23,9 +23,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewWindow};
-use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 use crate::launch::{OrbitApp, CALENDAR_WINDOW};
+use crate::window_memory::{self, Geometry};
 use crate::{create_window, is_app_path, is_app_url, EXTRA_WINDOW_PREFIX, MAIN_WINDOW};
 
 /// 再起動の前に画面へ送るイベント (apps/web の lib/desktop/restart.ts と合わせる)。
@@ -39,7 +39,7 @@ const PREPARE_TIMEOUT: Duration = Duration::from_secs(5);
 const SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 
 /// 開いていたウィンドウ 1 つ分。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedWindow {
     /// ウィンドウの名前 (main、calendar、window-1 など)。
@@ -50,9 +50,12 @@ pub struct SavedWindow {
     pub visible: bool,
     /// 前面にあったか。
     pub focused: bool,
+    /// 追加のウィンドウの位置と大きさ (アプリのウィンドウはウィンドウの状態のプラグインが戻す)。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<Geometry>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     /// 保存した時刻 (UNIX 時間のミリ秒)。
@@ -182,9 +185,7 @@ pub fn prepare_restart(app: &AppHandle) {
     };
 
     // 2. 位置・大きさ・最大化は、ウィンドウの状態のプラグインに保存させる。
-    if let Err(error) = app.save_window_state(StateFlags::all()) {
-        eprintln!("ウィンドウの位置と大きさを保存できませんでした: {error}");
-    }
+    crate::window_memory::save_now(app);
 
     // 3. 開いていたウィンドウを書き残す。
     let mut saved: Vec<SavedWindow> = windows
@@ -199,6 +200,9 @@ pub fn prepare_restart(app: &AppHandle) {
                 .or_else(|| window.url().ok().as_ref().and_then(path_of)),
             visible: window.is_visible().unwrap_or(true),
             focused: window.is_focused().unwrap_or(false),
+            geometry: window_memory::is_extra_window(label)
+                .then(|| window_memory::current(window))
+                .flatten(),
         })
         .collect();
     saved.sort_by_key(|window| label_order(&window.label));
@@ -289,6 +293,7 @@ pub fn restore(app: &AppHandle, session: &Session) -> tauri::Result<()> {
         false,
         OrbitApp::Mail,
         main_visible,
+        None,
     )?;
     if !main_visible {
         // 位置と大きさを戻すときに、表示の状態まで戻されることがあるので、改めて隠す。
@@ -309,7 +314,15 @@ pub fn restore(app: &AppHandle, session: &Session) -> tauri::Result<()> {
             .path
             .as_deref()
             .or_else(|| (!popup).then(|| product.path()));
-        match create_window(app, &saved.label, path, popup, product, saved.visible) {
+        match create_window(
+            app,
+            &saved.label,
+            path,
+            popup,
+            product,
+            saved.visible,
+            saved.geometry,
+        ) {
             Ok(window) => {
                 if !saved.visible {
                     let _ = window.hide();
@@ -341,6 +354,7 @@ mod tests {
             path: path.map(str::to_owned),
             visible,
             focused: false,
+            geometry: None,
         }
     }
 
@@ -425,6 +439,7 @@ mod tests {
                 path: Some("/mail".into()),
                 visible: true,
                 focused: true,
+                geometry: None,
             }],
         };
         let json = serde_json::to_value(&session).unwrap();

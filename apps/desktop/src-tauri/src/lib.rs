@@ -19,6 +19,7 @@ mod toast_xml;
 mod tray;
 mod updater;
 mod web_bundle;
+mod window_memory;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -252,6 +253,7 @@ async fn open_window(app: AppHandle, path: String) -> Result<bool, String> {
         true,
         launch::OrbitApp::Mail,
         true,
+        None,
     )
     .map_err(|error| error.to_string())?;
     let _ = window.set_focus();
@@ -270,7 +272,15 @@ pub(crate) fn create_app_window(
         launch::OrbitApp::Mail => None,
         other => Some(other.path()),
     };
-    let window = create_window(app, target.window_label(), path, false, target, visible)?;
+    let window = create_window(
+        app,
+        target.window_label(),
+        path,
+        false,
+        target,
+        visible,
+        None,
+    )?;
     if !visible {
         // 前回の位置と大きさを戻すときに、表示の状態まで戻されることがあるので、改めて隠す。
         window.hide()?;
@@ -281,6 +291,8 @@ pub(crate) fn create_app_window(
 /// ウィンドウを作る。見た目と動きは、メインウィンドウの設定 (tauri.conf.json) にそろえる。
 /// path を渡すと、その画面を開く。popup は 1 つのことだけを出す追加のウィンドウ (メールや作成画面)
 /// で、少し小さく開く。product はタスクバーなどに出すアイコンのアプリ。
+/// 追加のウィンドウは、その種類 (メール・作成画面) を前回閉じたときの位置と大きさで開く
+/// (src/window_memory.rs)。geometry を渡すと、その位置と大きさで開く (再起動の前のウィンドウを戻すとき)。
 pub(crate) fn create_window(
     app: &AppHandle,
     label: &str,
@@ -288,6 +300,7 @@ pub(crate) fn create_window(
     popup: bool,
     product: launch::OrbitApp,
     visible: bool,
+    geometry: Option<window_memory::Geometry>,
 ) -> tauri::Result<WebviewWindow> {
     let mut config = app
         .config()
@@ -314,6 +327,11 @@ pub(crate) fn create_window(
         if title_bar::is_compose_path(path) {
             config.traffic_light_position = None;
         }
+    }
+    let extra_kind = window_memory::is_extra_window(label)
+        .then(|| window_memory::kind_of(path.unwrap_or_default()));
+    if let Some(kind) = &extra_kind {
+        window_memory::apply(app, &mut config, kind, geometry);
     }
     // 信号機ボタンを上部の行の高さに下げたか。画面側は、上部の行が無い画面で出す細いタイトルバーを
     // その高さにそろえる (globals.css の data-desktop-lights)。
@@ -370,6 +388,9 @@ pub(crate) fn create_window(
             NewWindowResponse::Deny
         })
         .build()?;
+    if let Some(kind) = &extra_kind {
+        window_memory::track(app, &window, kind);
+    }
     browser::disable_browser_keys(&window);
     // Windows のタスクバーで、アプリごとに別のボタン (そのアプリのアイコン) にする。
     taskbar::assign(app, &window, product);
@@ -396,7 +417,13 @@ pub fn run() {
             );
         }))
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // アプリのウィンドウ (メール、カレンダー) の位置と大きさは名前ごとに覚えて戻す。追加のウィンドウは
+        // 名前が使い回されるので、種類ごとに src/window_memory.rs で覚える。
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filter(|label| !window_memory::is_extra_window(label))
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -524,6 +551,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // 動かしたり大きさを変えたりしたら、少し後に保存する (終了のときだけだと、更新や
+            // OS の終了で失われるため)。追加のウィンドウは window_memory::track が受け持つ。
+            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+                && !window_memory::is_extra_window(window.label())
+            {
+                window_memory::schedule_save(window.app_handle());
+            }
             if window.label() != MAIN_WINDOW {
                 // カレンダーのウィンドウを閉じて、ほかに見えているアプリのウィンドウが無く、
                 // 「閉じてもトレイに残す」が切ってあれば終了する (隠れたメインウィンドウだけを残さない)。
