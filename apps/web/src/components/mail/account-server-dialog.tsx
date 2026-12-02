@@ -450,7 +450,7 @@ function AccountServerForm({
         {result?.ok && !error && (
           <p className="text-muted-foreground text-xs">
             {switchingProtocol
-              ? "この設定で接続できます。「保存して取り込み直す」を押すと、取り込み済みのメールを消して新しい受信方式で取り込み直します。"
+              ? "この設定で接続できます。「保存して取り込み直す」を押すと、取り込み済みのメールを削除して新しい受信方式で取り込み直します。"
               : "この設定で接続できます。「保存」を押すと、新しい設定で同期をやり直します。"}
           </p>
         )}

@@ -1,5 +1,5 @@
 {
-  "id": "e411aaa8-7e9f-4d6c-b383-bf4173de3236",
+  "id": "eee69834-fc9f-44cd-afe1-acfa4dbd4eb8",
   "prevId": "86afff50-f111-46fa-b627-75814c6c0820",
   "version": "7",
   "dialect": "postgresql",
@@ -1337,12 +1337,6 @@
         },
         "default_reminders": {
           "name": "default_reminders",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "default_all_day_reminders": {
-          "name": "default_all_day_reminders",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -3419,6 +3413,88 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.invitation_uses": {
+      "name": "invitation_uses",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "invitation_id": {
+          "name": "invitation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "invitation_uses_invitation_id_idx": {
+          "name": "invitation_uses_invitation_id_idx",
+          "columns": [
+            {
+              "expression": "invitation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "invitation_uses_invitation_id_invitations_id_fk": {
+          "name": "invitation_uses_invitation_id_invitations_id_fk",
+          "tableFrom": "invitation_uses",
+          "tableTo": "invitations",
+          "columnsFrom": [
+            "invitation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "invitation_uses_user_id_users_id_fk": {
+          "name": "invitation_uses_user_id_users_id_fk",
+          "tableFrom": "invitation_uses",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.invitations": {
       "name": "invitations",
       "schema": "",
@@ -3458,19 +3534,20 @@
           "name": "expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
+        "max_uses": {
+          "name": "max_uses",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "used_by": {
-          "name": "used_by",
-          "type": "uuid",
+        "uses": {
+          "name": "uses",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -3504,19 +3581,6 @@
           "tableTo": "admin_users",
           "columnsFrom": [
             "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "invitations_used_by_users_id_fk": {
-          "name": "invitations_used_by_users_id_fk",
-          "tableFrom": "invitations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "used_by"
           ],
           "columnsTo": [
             "id"
@@ -5093,6 +5157,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "open_registration": {
+          "name": "open_registration",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "updated_at": {
           "name": "updated_at",

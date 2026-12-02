@@ -820,6 +820,19 @@ export async function acceptInvitation(input: {
   });
 }
 
+/** 招待なしで利用者を作る (インスタンスを公開しているサーバーだけ)。このあと、通常の手順でログインする。 */
+export async function signUp(input: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<void> {
+  await apiFetch("/v1/sign-up", {
+    method: "POST",
+    body: input,
+    handle401: false,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // ログインまわりの設定 (パスワード、メールアドレス、2 段階認証、パスキー)
 // ---------------------------------------------------------------------------
@@ -831,6 +844,8 @@ export type AuthFeatures = {
   sso: SsoProviderOption[];
   /** パスワードでログインできる (管理者が止めていない)。 */
   passwordLogin: boolean;
+  /** 招待なしで新規登録できる (管理者がインスタンスを公開している)。 */
+  signUp: boolean;
 };
 
 export type SsoProviderOption = { id: string; name: string };
@@ -848,6 +863,7 @@ export async function fetchAuthFeatures(
     mail: data.mail === true,
     sso: data.sso ?? [],
     passwordLogin: data.passwordLogin !== false,
+    signUp: data.signUp === true,
   };
 }
 
@@ -1478,6 +1494,8 @@ export type Contact = {
   lastAt: string | null;
   /** 並べる順の目安 (送った回数を重く、新しいほど重い)。 */
   score: number;
+  /** 自分のアカウントのアドレス。候補では他の相手より後ろに並べる。 */
+  own?: boolean;
 };
 
 /**
@@ -1941,8 +1959,25 @@ export type SharedSettings = {
 export async function getSettings(
   signal?: AbortSignal,
 ): Promise<SharedSettings> {
-  return apiJson<SharedSettings>("/v1/settings", { signal });
+  if (signal) return apiJson<SharedSettings>("/v1/settings", { signal });
+  // 画面を開いた直後は、設定ごと (スワイプ、日付の書式、通知のボタンなど) の読み込みが
+  // 同時にここを呼ぶので、ほぼ同時の呼び出しは 1 回の通信にまとめる。
+  // 少しでも間が空いた呼び出し (保存のあとや、ほかの端末での変更の知らせを受けたあと) は取得し直す。
+  const now = Date.now();
+  if (sharedSettings && now - sharedSettings.startedAt < SHARED_SETTINGS_MS) {
+    return sharedSettings.request;
+  }
+  const request = apiJson<SharedSettings>("/v1/settings");
+  sharedSettings = { request, startedAt: now };
+  return request;
 }
+
+/** getSettings の呼び出しを 1 回の通信にまとめる時間 (ミリ秒)。 */
+const SHARED_SETTINGS_MS = 150;
+let sharedSettings: {
+  request: Promise<SharedSettings>;
+  startedAt: number;
+} | null = null;
 
 export async function saveNotificationActions(
   actions: NotificationAction[],
@@ -2495,6 +2530,20 @@ export async function fetchAttachment(
     `/v1/messages/${messageId}/attachments/${attachmentId}`,
     { signal },
   );
+  return response.blob();
+}
+
+/**
+ * メール全体の原文 (RFC 822 のソース) を取得する。
+ * サーバーがまだ持っていなければ、メールサーバーから取得し終えるまで待つ。
+ */
+export async function fetchMessageSource(
+  messageId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await apiFetch(`/v1/messages/${messageId}/source`, {
+    signal,
+  });
   return response.blob();
 }
 

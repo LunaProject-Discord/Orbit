@@ -118,10 +118,11 @@ async function networkFirst(request, shell, timeoutMs) {
   const url = new URL(request.url);
   const navigate = request.mode === "navigate";
   // 画面は 1 つのアプリで、パス (/mail/…、/calendar/…、/settings/… など) はアプリが読み取る。
-  // そのパスのファイルが無ければ、最初の画面を出す。
+  // そのパスのファイルが無ければ、最初の画面を出す (管理画面の /admin/… なら管理画面)。
+  const fallback = url.pathname.startsWith("/admin/") ? "/admin" : "/";
   const saved = async () =>
     (await fromShell(shell, url.pathname)) ??
-    (navigate ? await fromShell(shell, "/") : null);
+    (navigate ? await fromShell(shell, fallback) : null);
   let timer = null;
   const network = fetch(request);
   try {

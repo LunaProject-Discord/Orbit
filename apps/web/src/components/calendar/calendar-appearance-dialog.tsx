@@ -52,7 +52,7 @@ function colorChosen(calendar: Calendar): boolean {
 
 function explanation(calendar: Calendar): string {
   if (isMergedCalendar(calendar)) {
-    return `「${calendar.name}」にまとめたカレンダーすべての色を変えます。この設定は、すべての端末で共通です。`;
+    return `「${calendar.name}」にまとめたカレンダーすべての色を変えます。`;
   }
   if (SYNCED_SOURCES.has(calendar.source)) {
     return "変えた名前・説明・色は同期先のカレンダーにも反映します。同期先で変えられない項目は、このアプリの中だけで使います。同期先で変わったときは、新しい方に合わせます。";
@@ -60,7 +60,7 @@ function explanation(calendar: Calendar): string {
   if (calendar.source === "ics") {
     return "名前と色は、このアプリの中だけで使います。購読しているカレンダーは変わりません。";
   }
-  return "この設定は、すべての端末で共通です。";
+  return "名前・説明・色を変えられます。";
 }
 
 /**

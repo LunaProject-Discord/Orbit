@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -57,15 +58,30 @@ function rememberedUser(): User | null {
   }
 }
 
+/** 端末内の保存先 (オフライン用) を、この利用者のものにする。 */
+function openUserStores(user: User): void {
+  void openOffline(user.id);
+  void openCalendarOffline(user.id);
+}
+
 function rememberUser(user: User): void {
   try {
     window.localStorage.setItem(USER_KEY, JSON.stringify(user));
   } catch {
     // 保存できなくても、サーバーに届く間は使える。
   }
-  // 端末内の保存先 (オフライン用) を、この利用者のものにする。
-  void openOffline(user.id);
-  void openCalendarOffline(user.id);
+  openUserStores(user);
+}
+
+/** 同じ利用者なら、いまの状態をそのまま使う (画面全体を描き直さない)。 */
+function signedInAs(user: User) {
+  return (current: AuthState): AuthState =>
+    current.status === "signed-in" &&
+    current.user.id === user.id &&
+    current.user.email === user.email &&
+    current.user.name === user.name
+      ? current
+      : { status: "signed-in", user };
 }
 
 /** ログアウトした利用者の、端末内に保存した内容を消す。 */
@@ -145,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const user = await fetchMe(signal);
       rememberUser(user);
-      setState({ status: "signed-in", user });
+      setState(signedInAs(user));
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof ApiError && error.status === 401) {
@@ -157,11 +173,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const user = rememberedUser();
       if (user) {
         rememberUser(user);
-        setState({ status: "signed-in", user });
+        setState(signedInAs(user));
       } else {
         setState({ status: "unreachable", user: null });
       }
     }
+  }, []);
+
+  // 前にログインを確かめた利用者が分かっていれば、サーバーの応答を待たずに、その利用者として
+  // 画面を開く (ウィンドウやページを開くたびに、通信 1 往復ぶん待たせない)。確認は下の check が
+  // 並行して行い、セッションが切れていれば (401) ログイン画面へ移る。
+  // 描画の前に決めるため useLayoutEffect で行う (書き出した HTML は「読み込み中」なので、
+  // useState の初期値にはできない)。
+  useLayoutEffect(() => {
+    if (!hasServerUrl() || !getToken()) return;
+    const user = rememberedUser();
+    if (!user) return;
+    openUserStores(user);
+    setState((current) =>
+      current.status === "loading" ? { status: "signed-in", user } : current,
+    );
   }, []);
 
   useEffect(() => {
@@ -202,7 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const enter = useCallback(async () => {
     const user = await fetchMe();
     rememberUser(user);
-    setState({ status: "signed-in", user });
+    setState(signedInAs(user));
   }, []);
 
   const value = useMemo<AuthContextValue>(() => {
@@ -261,10 +292,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const onAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
   /** 接続先サーバーの設定画面 (同梱アプリ用)。ログインの前後どちらでも開ける。 */
   const onServerPage = pathname === "/server" || pathname === "/server/";
-  /** パスワードの再設定と、招待リンクからの登録の画面。ログインしていなくても、していても開ける。 */
+  /** パスワードの再設定と、招待リンク・公開サーバーでの登録の画面。ログインしていなくても、していても開ける。 */
   const onPasswordPage =
     pathname === "/invite" ||
     pathname === "/invite/" ||
+    pathname === "/signup" ||
+    pathname === "/signup/" ||
     pathname === "/forgot-password" ||
     pathname === "/forgot-password/" ||
     pathname === "/reset-password" ||

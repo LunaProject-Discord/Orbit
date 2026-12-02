@@ -1,6 +1,12 @@
 "use client";
 
-import { CheckIcon, CopyIcon, Trash2Icon, UserPlusIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  Trash2Icon,
+  UserPlusIcon,
+} from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { showNotice } from "@/components/mail/toasts";
 import {
@@ -15,6 +21,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -42,14 +53,30 @@ import { ApiError, NetworkError } from "@/lib/api";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { type DateStyle, formatFullDate } from "@/lib/format";
 
-/** 有効期限の選択肢 (日数)。 */
-const EXPIRY_OPTIONS = [
-  { value: "1", label: "1 日" },
-  { value: "3", label: "3 日" },
-  { value: "7", label: "7 日" },
-  { value: "14", label: "14 日" },
-  { value: "30", label: "30 日" },
+/** 有効期限の選択肢 (分)。"never" は無期限。 */
+export const EXPIRY_OPTIONS = [
+  { value: "30", label: "30 分" },
+  { value: "60", label: "1 時間" },
+  { value: "360", label: "6 時間" },
+  { value: "720", label: "12 時間" },
+  { value: "1440", label: "1 日" },
+  { value: "10080", label: "7 日" },
+  { value: "43200", label: "30 日" },
+  { value: "never", label: "無期限" },
 ];
+const DEFAULT_EXPIRY = "10080";
+
+/** 使用回数の上限の選択肢。"unlimited" は無制限。 */
+export const MAX_USES_OPTIONS = [
+  { value: "unlimited", label: "無制限" },
+  { value: "1", label: "1 回" },
+  { value: "5", label: "5 回" },
+  { value: "10", label: "10 回" },
+  { value: "25", label: "25 回" },
+  { value: "50", label: "50 回" },
+  { value: "100", label: "100 回" },
+];
+const DEFAULT_MAX_USES = "1";
 
 function messageOf(error: unknown): string {
   if (error instanceof NetworkError) {
@@ -60,23 +87,46 @@ function messageOf(error: unknown): string {
       return "このメールアドレスは、すでに登録されています。";
     }
     if (error.code === "too_many") {
-      return "未使用の招待が多すぎます。不要な招待を取り消してください。";
+      return "使える招待が多すぎます (50 件まで)。不要な招待を取り消してください。";
+    }
+    if (error.code === "email_requires_single_use") {
+      return "メールアドレスを指定した招待は、1 回しか使えません。";
     }
   }
   return "処理できませんでした。時間をおいてもう一度お試しください。";
 }
 
-export type InvitationState = "pending" | "used" | "expired";
+/** active = まだ使える、used-up = 使える回数を使い切った、expired = 期限切れ。 */
+export type InvitationState = "active" | "used-up" | "expired";
 
-/** 招待の状態。now は現在の時刻 (ミリ秒)。 */
+/** 招待の状態。now は現在の時刻 (ミリ秒)。使い切った招待は、期限を過ぎても使い切りとして扱う。 */
 export function invitationState(
-  invitation: Pick<Invitation, "usedAt" | "expiresAt">,
+  invitation: Pick<Invitation, "uses" | "maxUses" | "expiresAt">,
   now: number,
 ): InvitationState {
-  if (invitation.usedAt) return "used";
-  return new Date(invitation.expiresAt).getTime() <= now
-    ? "expired"
-    : "pending";
+  if (invitation.maxUses !== null && invitation.uses >= invitation.maxUses) {
+    return "used-up";
+  }
+  if (
+    invitation.expiresAt !== null &&
+    new Date(invitation.expiresAt).getTime() <= now
+  ) {
+    return "expired";
+  }
+  return "active";
+}
+
+const STATE_LABELS: Record<InvitationState, string> = {
+  active: "有効",
+  "used-up": "使い切り",
+  expired: "期限切れ",
+};
+
+/** 使用数の表示 (「3 / 10 回」「3 回 (無制限)」)。 */
+export function usesLabel(invitation: Pick<Invitation, "uses" | "maxUses">) {
+  return invitation.maxUses === null
+    ? `${invitation.uses} 回使用 (上限なし)`
+    : `${invitation.uses} / ${invitation.maxUses} 回使用`;
 }
 
 /** 一覧での招待の呼び名。 */
@@ -89,17 +139,15 @@ function detailOf(
   state: InvitationState,
   style: DateStyle,
 ): string {
-  if (state === "used") {
-    const who = invitation.usedByEmail
-      ? `${invitation.usedByName ?? ""} (${invitation.usedByEmail})`.trim()
-      : "削除された利用者";
-    return `${who} が登録 ・ ${formatFullDate(invitation.usedAt ?? invitation.createdAt, style)}`;
+  const parts = [usesLabel(invitation)];
+  if (invitation.expiresAt === null) {
+    parts.push("無期限");
+  } else {
+    const limit = formatFullDate(invitation.expiresAt, style);
+    parts.push(state === "expired" ? `${limit} に期限切れ` : `${limit} まで`);
   }
-  const limit = formatFullDate(invitation.expiresAt, style);
-  const only = invitation.email ? ` ・ ${invitation.email} 専用` : "";
-  return state === "expired"
-    ? `${limit} に期限切れ${only}`
-    : `${limit} まで有効${only}`;
+  if (invitation.email) parts.push(`${invitation.email} 専用`);
+  return parts.join(" ・ ");
 }
 
 /** 管理画面の「招待」のページ。 */
@@ -139,8 +187,8 @@ export function InvitationSettings() {
           <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
             <h3 className="font-semibold text-base">招待リンク</h3>
             <p className="text-muted-foreground text-sm">
-              リンクを開いた人は、自分で名前・メールアドレス・パスワードを決めて登録できます。1
-              つのリンクで登録できるのは 1 人だけです。
+              有効期限と、登録できる人数 (使用回数)
+              を決めて作成します。期限が切れるか回数を使い切ると、リンクは使えなくなります。
             </p>
           </div>
           <Button size="sm" onClick={() => setCreating(true)}>
@@ -171,30 +219,31 @@ export function InvitationSettings() {
               return (
                 <li
                   key={invitation.id}
-                  className="flex items-center gap-2 px-3 py-2"
+                  className="flex items-start gap-2 px-3 py-2"
+                  data-invitation-state={state}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 font-medium text-sm">
                       <span className="truncate">{titleOf(invitation)}</span>
                       <Badge
-                        variant={state === "pending" ? "secondary" : "outline"}
+                        variant={state === "active" ? "secondary" : "outline"}
                         className="shrink-0"
                       >
-                        {state === "pending"
-                          ? "未使用"
-                          : state === "used"
-                            ? "使用済み"
-                            : "期限切れ"}
+                        {STATE_LABELS[state]}
                       </Badge>
                     </p>
-                    <p className="truncate text-muted-foreground text-xs">
+                    <p className="text-muted-foreground text-xs">
                       {detailOf(invitation, state, dateStyle)}
                     </p>
+                    {invitation.usedBy.length > 0 && (
+                      <UsedByList invitation={invitation} style={dateStyle} />
+                    )}
                   </div>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`${titleOf(invitation)} を${state === "pending" ? "取り消す" : "一覧から削除"}`}
+                    className="self-start"
+                    aria-label={`${titleOf(invitation)} を${state === "active" ? "取り消す" : "一覧から削除"}`}
                     onClick={() => setDeleteTarget(invitation)}
                   >
                     <Trash2Icon />
@@ -225,14 +274,14 @@ export function InvitationSettings() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {deleteTarget && invitationState(deleteTarget, now) === "pending"
+              {deleteTarget && invitationState(deleteTarget, now) === "active"
                 ? "この招待を取り消しますか？"
                 : "この招待を一覧から削除しますか？"}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteTarget && invitationState(deleteTarget, now) === "pending"
-                ? "渡したリンクは使えなくなります。"
-                : "登録済みの利用者には影響しません。"}
+              {deleteTarget && invitationState(deleteTarget, now) === "active"
+                ? "渡したリンクは使えなくなります。このリンクで登録済みの利用者には影響しません。"
+                : "このリンクで登録済みの利用者には影響しません。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -253,7 +302,7 @@ export function InvitationSettings() {
                   .finally(() => void load());
               }}
             >
-              {deleteTarget && invitationState(deleteTarget, now) === "pending"
+              {deleteTarget && invitationState(deleteTarget, now) === "active"
                 ? "取り消す"
                 : "削除"}
             </AlertDialogAction>
@@ -261,6 +310,52 @@ export function InvitationSettings() {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/** この招待で登録した人の一覧 (開閉できる)。 */
+function UsedByList({
+  invitation,
+  style,
+}: {
+  invitation: Invitation;
+  style: DateStyle;
+}) {
+  const more = invitation.uses - invitation.usedBy.length;
+  return (
+    <Collapsible className="mt-1">
+      <CollapsibleTrigger className="group -ml-1 flex items-center gap-1 rounded px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
+        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+        登録した人 ({invitation.uses} 人)
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="mt-1 flex flex-col gap-0.5 pl-5 text-xs">
+          {invitation.usedBy.map((use, index) => (
+            <li
+              // 削除された利用者は名前もメールアドレスも無いので、並び順で区別する。
+              key={`${use.usedAt}-${index}`}
+              className="truncate"
+            >
+              {use.email ? (
+                <>
+                  {use.name}{" "}
+                  <span className="text-muted-foreground">({use.email})</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground">削除された利用者</span>
+              )}
+              <span className="text-muted-foreground">
+                {" "}
+                ・ {formatFullDate(use.usedAt, style)}
+              </span>
+            </li>
+          ))}
+          {more > 0 && (
+            <li className="text-muted-foreground">ほか {more} 人</li>
+          )}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -272,9 +367,13 @@ function CreateDialog(props: {
   const labelId = useId();
   const emailId = useId();
   const expiryId = useId();
+  const usesId = useId();
   const [label, setLabel] = useState("");
   const [email, setEmail] = useState("");
-  const [days, setDays] = useState("7");
+  const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
+  const [maxUses, setMaxUses] = useState(DEFAULT_MAX_USES);
+  /** メールアドレスを決めた招待は、その人だけが 1 回だけ使える。 */
+  const singleUse = email.trim() !== "";
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -283,7 +382,8 @@ function CreateDialog(props: {
     if (!props.open) return;
     setLabel("");
     setEmail("");
-    setDays("7");
+    setExpiry(DEFAULT_EXPIRY);
+    setMaxUses(DEFAULT_MAX_USES);
     setError(null);
     setSubmitting(false);
   }, [props.open]);
@@ -296,7 +396,12 @@ function CreateDialog(props: {
       const { invitation, url } = await createInvitation({
         label: label.trim() || null,
         email: email.trim() || null,
-        expiresInDays: Number(days),
+        expiresInMinutes: expiry === "never" ? null : Number(expiry),
+        maxUses: singleUse
+          ? 1
+          : maxUses === "unlimited"
+            ? null
+            : Number(maxUses),
       });
       props.onCreated(invitation, url);
     } catch (cause) {
@@ -342,30 +447,59 @@ function CreateDialog(props: {
               onChange={(event) => setEmail(event.target.value)}
             />
             <p className="text-muted-foreground text-xs leading-relaxed">
-              指定すると、このメールアドレスでしか登録できなくなります。リンクがほかの人に渡っても、悪用されにくくなります。
+              指定すると、このメールアドレスでしか登録できなくなります。リンクがほかの人に渡っても悪用されにくくなり、登録した人のメールアドレスは確認済みとして扱います。
             </p>
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={expiryId}>有効期限</Label>
-            <Select
-              items={EXPIRY_OPTIONS}
-              value={days}
-              onValueChange={(next) => {
-                if (typeof next === "string") setDays(next);
-              }}
-            >
-              <SelectTrigger id={expiryId} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {EXPIRY_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={expiryId}>有効期限</Label>
+              <Select
+                items={EXPIRY_OPTIONS}
+                value={expiry}
+                onValueChange={(next) => {
+                  if (typeof next === "string") setExpiry(next);
+                }}
+              >
+                <SelectTrigger id={expiryId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {EXPIRY_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={usesId}>使用回数の上限</Label>
+              <Select
+                items={MAX_USES_OPTIONS}
+                value={singleUse ? "1" : maxUses}
+                disabled={singleUse}
+                onValueChange={(next) => {
+                  if (typeof next === "string") setMaxUses(next);
+                }}
+              >
+                <SelectTrigger id={usesId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MAX_USES_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+          <p className="-mt-2 text-muted-foreground text-xs leading-relaxed">
+            {singleUse
+              ? "メールアドレスを指定した招待は、その人が 1 回だけ使えます。"
+              : "1 回の使用で 1 人が登録できます。無期限・無制限にすると、リンクを知っている人は誰でも登録できるので、渡す相手に注意してください。"}
+          </p>
           {error && (
             <p role="alert" className="text-destructive text-sm">
               {error}
@@ -409,7 +543,7 @@ function IssuedDialog(props: {
           <DialogTitle>招待リンクを作成しました</DialogTitle>
           <DialogDescription>
             このリンクをコピーして、招待する人に渡してください。この画面を閉じると、リンクは二度と表示できません
-            (新しく作成することはできます)。
+            (必要なら新しく作成してください)。
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">

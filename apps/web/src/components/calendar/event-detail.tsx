@@ -227,7 +227,11 @@ function DetailBody({
           style={{ background: item.color }}
         />
         <div className="min-w-0 flex-1">
-          <p className="break-words font-display font-semibold text-lg leading-snug">
+          {/* デスクトップ版で文字を選べる範囲 (それ以外の画面の文字は選べない。globals.css)。 */}
+          <p
+            className="break-words font-display font-semibold text-lg leading-snug"
+            data-selectable
+          >
             {itemTitle(item)}
           </p>
           <p className="text-muted-foreground text-sm">
@@ -303,7 +307,9 @@ function DetailBody({
         {event.location && (
           <p className="flex items-start gap-3">
             <MapPinIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <span className="break-words">{event.location}</span>
+            <span className="break-words" data-selectable>
+              {event.location}
+            </span>
           </p>
         )}
         {reminders.length > 0 && (
@@ -373,7 +379,10 @@ function DetailBody({
                           )}
                         </span>
                         {comment && (
-                          <span className="line-clamp-3 whitespace-pre-wrap break-words text-muted-foreground text-xs">
+                          <span
+                            className="line-clamp-3 whitespace-pre-wrap break-words text-muted-foreground text-xs"
+                            data-selectable
+                          >
                             {comment}
                           </span>
                         )}
@@ -417,7 +426,10 @@ function DetailBody({
         {event.description && (
           <p className="flex items-start gap-3">
             <ClockIcon className="invisible size-4 shrink-0" />
-            <span className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground">
+            <span
+              className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground"
+              data-selectable
+            >
               {plainText(event.description)}
             </span>
           </p>

@@ -91,7 +91,7 @@ function warningText(
     case "dmarc_fail":
       return `差出人のドメイン (${domain}) が認めていない送り方で届いています (DMARC に不合格)。リンクや添付ファイルを開く前に、送り主を確かめてください。`;
     case "auth_fail":
-      return `差出人のドメイン (${domain}) からの送信であることを確かめられませんでした (SPF に不合格で、DKIM の署名もありません)。`;
+      return `差出人のドメイン (${domain}) からの送信であることを確認できませんでした (SPF に不合格で、DKIM の署名もありません)。`;
     case "no_auth":
       return `差出人のドメイン (${domain}) から送られたことを示す認証 (DMARC・SPF・DKIM) がありません。差出人は自由に書き換えられるので、本物の連絡かどうか注意してください。`;
     case "name_mismatch": {
@@ -332,7 +332,7 @@ export function AuthResultsRows({
                 : {
                     Icon: ShieldIcon,
                     tone: "text-muted-foreground",
-                    text: "差出人のドメインからの送信かどうかは確かめられません",
+                    text: "差出人のドメインからの送信かどうかは確認できません",
                   };
   return (
     <>

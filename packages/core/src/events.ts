@@ -108,8 +108,14 @@ export const CHANNEL_ATTACHMENT_FETCH = "mail_attachment_fetch";
 /** CHANNEL_ATTACHMENT_FETCH の payload。 */
 export type AttachmentFetchNotification = {
   accountId: string;
-  /** attachments.id */
+  /** attachments.id。source が true なら messages.id。 */
   attachmentId: string;
+  /**
+   * true なら、添付ファイルではなくメール全体の原文 (RFC 822 のソース) を取得してほしい。
+   * 置き場には attachmentKey(利用者, messages.id) で置き、取得の終わりも
+   * CHANNEL_ATTACHMENT_READY で attachmentId に messages.id を入れて知らせる。
+   */
+  source?: boolean;
 };
 
 /** ワーカー → API: 添付ファイルの取得が終わった (失敗も含む)。 */

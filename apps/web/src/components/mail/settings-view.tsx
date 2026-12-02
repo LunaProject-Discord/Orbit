@@ -281,7 +281,7 @@ const PAGES: {
       label: "アカウント",
       summary: "メールアカウントの追加、表示名、色、アイコン",
       description:
-        "表示名、色、アイコンはすべての端末で共通です。並び順は、サイドバーでドラッグして変えられます。",
+        "メールアカウントの追加と、表示名・色・アイコンの変更ができます。並び順は、サイドバーでドラッグして変えられます。",
       icon: AtSignIcon,
     },
     appearance: {
@@ -301,14 +301,14 @@ const PAGES: {
     datetime: {
       label: "日付と時刻",
       summary: "日付と時刻の形式",
-      description: "このページの設定は、すべての端末で共通です。",
+      description: "日付と時刻の表示形式を選びます。",
       icon: Clock3Icon,
     },
     notifications: {
       label: "この端末の通知",
       summary: "新着メールと予定の通知のオン・オフ",
       description:
-        "通知のオンとオフは端末 (ブラウザー) ごとに切り替えます。通知する内容は、メールとカレンダーの「通知」で選べます。",
+        "通知を受け取るかどうかは、端末 (ブラウザー) ごとに切り替えます。通知する内容は、メールとカレンダーの「通知」で選べます。",
       icon: BellIcon,
     },
     security: {
@@ -322,7 +322,7 @@ const PAGES: {
       label: "同期と端末",
       summary: "同期の状況、ログアウト、設定の初期化",
       description:
-        "メールはサーバーが常に同期し、既読や移動などの操作はすべての端末に反映されます。",
+        "同期の状況の確認、ログアウト、この端末の設定の初期化ができます。",
       icon: RefreshCwIcon,
     },
     about: {
@@ -346,34 +346,34 @@ const PAGES: {
       summary:
         "既読のタイミング、外部の画像、差出人のアイコン、見出し、簡易返信欄",
       description:
-        "Gravatar を使うかどうかは、すべての端末で共通です。それ以外の設定は、この端末 (ブラウザー) にだけ保存されます。",
+        "Gravatar の利用以外の設定は、この端末 (ブラウザー) にだけ保存されます。",
       icon: MailOpenIcon,
     },
     actions: {
       label: "操作",
       summary: "スワイプ、ショートカットキー",
       description:
-        "スワイプしたときの操作は、すべての端末で共通です。それ以外の設定は、この端末 (ブラウザー) にだけ保存されます。",
+        "スワイプの操作以外の設定は、この端末 (ブラウザー) にだけ保存されます。",
       icon: PointerIcon,
     },
     sidebar: {
       label: "サイドバー",
       summary: "項目の並び替え、統合フォルダ",
-      description: "このページの設定は、すべての端末で共通です。",
+      description: "サイドバーの項目の並び順と、統合フォルダを設定します。",
       icon: PanelLeftIcon,
     },
     signatures: {
       label: "作成と署名",
       summary:
         "メールの形式 (書式付き・テキスト)、アカウント・連絡先・会話ごとの署名",
-      description: "このページの設定は、すべての端末で共通です。",
+      description: "メールの作成時の形式と、署名を設定します。",
       icon: SignatureIcon,
     },
     notifications: {
       label: "メールの通知",
       summary: "アカウントごとの通知、通知に付けるボタン",
       description:
-        "このページの設定は、すべての端末で共通です。この端末で通知するかどうかは、共通の「この端末の通知」で切り替えます。",
+        "新着メールを通知するアカウントと、通知に付けるボタンを選びます。この端末で通知するかどうかは、共通の「この端末の通知」で切り替えます。",
       icon: BellIcon,
     },
   },
@@ -382,20 +382,20 @@ const PAGES: {
       label: "表示",
       summary: "開いたときの表示",
       description:
-        "このページの設定は、すべての端末で共通です。「前回の表示」は、端末ごとに前回の表示を開きます。",
+        "カレンダーを開いたときの表示を選びます。「前回の表示」を選ぶと、端末ごとに前回の表示で開きます。",
       icon: CalendarDaysIcon,
     },
     holidays: {
       label: "祝日",
       summary: "祝日を表示する国や地域、祝日名の言語",
-      description: "このページの設定は、すべての端末で共通です。",
+      description: "祝日を表示する国や地域と、祝日名の言語を選びます。",
       icon: FlagIcon,
     },
     notifications: {
       label: "予定の通知",
       summary: "招待と変更の通知、終日の予定、カレンダーごとの通知",
       description:
-        "このページの設定は、すべての端末で共通です。この端末で通知するかどうかは、共通の「この端末の通知」で切り替えます。",
+        "予定のリマインダーと招待の通知を設定します。この端末で通知するかどうかは、共通の「この端末の通知」で切り替えます。",
       icon: BellIcon,
     },
   },
@@ -1111,7 +1111,7 @@ function ReadingPage() {
       </Section>
       <Section
         title="差出人のアイコン"
-        description="送信元のロゴ (BIMI。認証局の証明書でロゴの持ち主を確かめられたものだけ)、Gravatar、送信元のサイトのアイコンの順に探し、無ければ人のアイコンを表示します。なりすましの疑いがあるメールでは、ロゴとサイトのアイコンを使いません。画像はサーバーが取得するので、メールを開いたことは相手に伝わりません。"
+        description="送信元のロゴ (BIMI。認証局の証明書でロゴの持ち主を確認できたものだけ)、Gravatar、送信元のサイトのアイコンの順に探し、無ければ人のアイコンを表示します。なりすましの疑いがあるメールでは、ロゴとサイトのアイコンを使いません。画像はサーバーが取得するので、メールを開いたことは相手に伝わりません。"
       >
         <SettingGroup>
           <SwitchRow
@@ -1128,7 +1128,7 @@ function ReadingPage() {
           />
           <SwitchRow
             label="プロフィールカードと宛先の候補に表示"
-            description="名前を押したときのカードと、宛先を入力するときの候補に表示します。宛先の相手は送信元を確認できないので、証明書で確かめられたロゴと Gravatar だけを使います。"
+            description="名前を押したときのカードと、宛先を入力するときの候補に表示します。宛先の相手は送信元を確認できないので、証明書で確認できたロゴと Gravatar だけを使います。"
             checked={preferences.senderIconInProfile}
             onChange={(senderIconInProfile) => set({ senderIconInProfile })}
           />
@@ -1136,7 +1136,7 @@ function ReadingPage() {
         <SettingGroup>
           <SwitchRow
             label="Gravatar を使う"
-            description="すべての端末で共通の設定です。差出人のアドレスから作った値 (ハッシュ) をサーバーが Gravatar に送って、登録された画像を探します。"
+            description="差出人のアドレスから作った値 (ハッシュ) をサーバーが Gravatar に送って、登録された画像を探します。"
             checked={senderIconGravatar}
             onChange={(gravatar) => {
               setGravatarError(false);
@@ -1470,7 +1470,7 @@ function MailNotificationsPage({ accounts, onAccountUpdated }: Props) {
           <SettingGroup>
             <div className="px-3 py-2.5">
               <p className="text-muted-foreground text-xs leading-relaxed">
-                新着メールを通知するアカウントを選べます。この設定はすべての端末で共通です。
+                新着メールを通知するアカウントを選べます。
                 {isNativeApp() &&
                   "通知の音や表示のしかたは、Android の設定の「通知」から、アカウントごとに変えられます。"}
               </p>
@@ -1500,7 +1500,7 @@ function MailNotificationsPage({ accounts, onAccountUpdated }: Props) {
               {MAX_NOTIFICATION_ACTIONS} つまで選べ、選んだ順に並びます
               (ブラウザーの通知では、先頭の 2
               つしか表示されないことがあります)。
-              この設定はすべての端末で共通で、次に届く通知から反映されます。
+              変更は、次に届く通知から反映されます。
             </p>
             <p className="mt-1 text-xs" data-notification-action-order>
               {notificationActions.length > 0
@@ -1891,7 +1891,7 @@ function DeviceCalendarNotificationCard({
   );
 }
 
-/** 予定の通知 (すべての端末で共通。設計 10 章の 2)。 */
+/** 予定の通知 (設計 10 章の 2)。 */
 function CalendarNotificationSection() {
   const settings = useCalendarNotificationSettings();
   const [error, setError] = useState(false);
@@ -1911,7 +1911,7 @@ function CalendarNotificationSection() {
       <SettingGroup>
         <div className="px-3 py-2.5">
           <p className="text-muted-foreground text-xs leading-relaxed">
-            カレンダーの予定の通知です。この設定はすべての端末で共通です。
+            カレンダーの予定の通知を設定します。
           </p>
         </div>
         <SwitchRow
@@ -2053,7 +2053,7 @@ function CalendarNotifyList({ accounts }: { accounts: Account[] | null }) {
   return (
     <Section
       title="カレンダーごとの通知"
-      description="予定のリマインダーと招待を通知するカレンダーを選べます。購読・祝日・誕生日のカレンダーは、最初はオフです。この設定はすべての端末で共通です。"
+      description="予定のリマインダーと招待を通知するカレンダーを選べます。購読・祝日・誕生日のカレンダーは、最初はオフです。"
     >
       {groups.map((group) => (
         <SettingGroup key={group.key}>
@@ -2254,7 +2254,7 @@ function SystemPage({ user, syncStatus, devices, onSignOut }: Props) {
 
       <Section
         title="この端末の設定"
-        description="外観、フォント、メール一覧、メールの表示と、操作のうちこの端末に保存している設定を、初期設定に戻します。アカウントや署名など、すべての端末で共通の設定は変わりません。"
+        description="外観、フォント、メール一覧、メールの表示と、操作のうちこの端末に保存している設定を、初期設定に戻します。アカウントや署名など、サーバーに保存している設定は変わりません。"
       >
         <div>
           <Button variant="outline" size="sm" onClick={resetPreferences}>

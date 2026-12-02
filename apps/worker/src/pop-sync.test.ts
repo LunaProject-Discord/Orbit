@@ -4,6 +4,9 @@
  * 接続先に確認用の DB を作り、終わったら消す。
  */
 import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SENDER_CHECK_VERSION } from "@orbit/core";
 import {
@@ -22,6 +25,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fetchMessageSource } from "./attachment-fetch.js";
 import {
   type Pop3Factory,
   popAttachmentDownloader,
@@ -264,6 +268,44 @@ describe.skipIf(!adminUrl)("POP3 の受信", () => {
     );
     expect(found).toBe(true);
     expect(content).toBe("PDFDATA");
+  });
+
+  it("メールのソースとして、保存した原文をそのまま置き場に写す", async () => {
+    const raw = mail(1, MULTIPART);
+    const { factory } = fakeClient([raw]);
+    await receivePop(db, account, inbox, factory({} as never), {
+      stopped,
+      log,
+    });
+    const [row] = await inboxMessages();
+    const dir = await mkdtemp(join(tmpdir(), "orbit-source-"));
+    try {
+      const error = await fetchMessageSource(
+        db,
+        account.id,
+        row?.id as string,
+        popAttachmentDownloader(db),
+        dir,
+      );
+      expect(error).toBeNull();
+      const stored = await readFile(
+        join(dir, account.userId, row?.id as string),
+        "utf8",
+      );
+      expect(stored).toBe(raw.raw);
+      // ほかのアカウントのメールとしては読めない。
+      expect(
+        await fetchMessageSource(
+          db,
+          randomUUID(),
+          row?.id as string,
+          popAttachmentDownloader(db),
+          dir,
+        ),
+      ).toBe("not_found");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("サーバーに残さない設定なら、取り込んだあと消す", async () => {

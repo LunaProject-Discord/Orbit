@@ -18,7 +18,7 @@ export function faviconHref(brand: PageBrand, kind: "svg" | "png"): string {
  * URL のパスから、読み込み直後に出すアプリを決める。FAVICON_SCRIPT にそのまま埋め込むので、
  * ほかの値や関数を参照しない。
  * - /calendar … カレンダー
- * - ログイン・パスワードの再設定・招待・接続先サーバー・管理画面・OAuth の戻り先 … Orbit
+ * - ログイン・パスワードの再設定・招待・新規登録・接続先サーバー・管理画面・OAuth の戻り先 … Orbit
  * - それ以外 (/mail、/settings、/contacts、/、古い形の /accounts/… など、Home が受けるパス) … メール
  */
 export function brandForPath(pathname: string): PageBrand {
@@ -29,6 +29,7 @@ export function brandForPath(pathname: string): PageBrand {
     "forgot-password",
     "reset-password",
     "invite",
+    "signup",
     "server",
     "admin",
     "oauth",
