@@ -170,6 +170,13 @@ import {
   composeFormatFor,
   refreshComposeFormat,
 } from "@/lib/compose-format-settings";
+import {
+  type ComposeHandoff,
+  keptComposeHandoff,
+  offerComposeHandoff,
+  takeComposeHandoff,
+  withdrawComposeHandoff,
+} from "@/lib/compose-handoff";
 import { currentDateStyle, refreshDateStyle } from "@/lib/date-format-settings";
 import {
   desktopPlatform,
@@ -553,6 +560,11 @@ const MailView = memo(function MailView({
   );
   const standaloneCompose = composeWindow.mode === "compose";
   const standaloneMessage = composeWindow.mode === "message";
+  /**
+   * 1 つのことだけを出すウィンドウ。サイドバーと一覧は見せないので、描きもしない
+   * (描くと、ウィンドウを開くたびにフォルダと一覧の行のぶんだけ表示が遅れる)。
+   */
+  const standaloneWindow = standaloneCompose || standaloneMessage;
   /** デスクトップ版では、作成画面をいつも新しいウィンドウで開く (あおいさんの指定)。 */
   const composeInNewWindow = isDesktopApp() && !standaloneCompose;
   // 前に取得したアカウント (名前・アイコン・色) があれば、サーバーを待たずに出す。
@@ -2201,6 +2213,35 @@ const MailView = memo(function MailView({
       }
       return;
     }
+    // 書き始めの内容を、新しいウィンドウへ直接渡してすぐに開く (lib/compose-handoff.ts)。
+    // この端末で保存の途中の下書きと、保存済みの下書きに変更を重ねたものは、版がずれないよう、
+    // これまでどおり保存し終えてから開く。
+    if (
+      !(saved && dirty) &&
+      !saver?.isBusy(id) &&
+      !saver?.pendingDraft(id) &&
+      offerComposeHandoff({
+        draft: next,
+        dirty,
+        revision: saver?.revisionOf(id) ?? null,
+        savedAt: drafts?.find((item) => item.id === id)?.updatedAt ?? null,
+      })
+    ) {
+      if (
+        await openWindow(
+          windowModePath(
+            buildRoute({ ...emptyRoute, composeId: id }),
+            "compose",
+            !dirty && !saved,
+          ),
+        )
+      ) {
+        return;
+      }
+      withdrawComposeHandoff(id);
+      showComposeHere(next, true);
+      return;
+    }
     if (saver && (dirty || !saved)) {
       saver.schedule(next);
       await saver.flush();
@@ -2998,20 +3039,43 @@ const MailView = memo(function MailView({
   // URL が指す作成画面を開く。下書きが見つからなければ、URL から外すだけにする。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 開く処理は毎回の描画で作り直すので、きっかけになる値だけを見る
   useEffect(() => {
-    if (!composeTarget || accounts === null || drafts === null) return;
+    if (!composeTarget || accounts === null) return;
+    /** ほかのウィンドウから渡された内容で、作成画面を開く。 */
+    const openHandoff = (handoff: ComposeHandoff) => {
+      if (handoff.revision !== null) {
+        saverRef.current?.track(composeTarget, handoff.revision);
+      }
+      showComposeHere(handoff.draft, handoff.dirty);
+      if (handoff.savedAt) setDraftSavedAt(new Date(handoff.savedAt));
+    };
+    if (composeTarget !== NEW_COMPOSE && composeTarget !== openComposeId) {
+      // 開いた元のウィンドウから内容を渡されていれば、下書きの一覧を待たずにすぐ出す。
+      const handoff = takeComposeHandoff(composeTarget);
+      if (handoff) {
+        setComposeTarget(null);
+        openHandoff(handoff);
+        return;
+      }
+      // 保存した下書きは、一覧を取得してから探す。
+      if (drafts === null) return;
+    }
     setComposeTarget(null);
     if (composeTarget === openComposeId) return;
+    // 新しく書き始めるだけなら、下書きの一覧を待たない。
     if (composeTarget === NEW_COMPOSE) {
       if (draft) return;
       if (accounts.length > 0) handleNewMail();
       else replaceNextRef.current = true;
       return;
     }
-    const saved = drafts.find((item) => item.id === composeTarget);
+    const saved = drafts?.find((item) => item.id === composeTarget);
     // サーバーへ保存し終える前に閉じた下書きは、この端末にだけ残っている。
     const unsaved = saverRef.current?.pendingDraft(composeTarget);
+    // 渡された内容に何も書かないまま読み込み直したとき (サーバーには保存していない)。
+    const kept = keptComposeHandoff(composeTarget);
     if (saved) handleOpenDraft(saved);
     else if (unsaved) showInCompose(unsaved, true);
+    else if (kept) openHandoff(kept);
     else replaceNextRef.current = true;
   }, [composeTarget, accounts, drafts]);
 
@@ -4086,11 +4150,11 @@ const MailView = memo(function MailView({
           sidebarOpen
             ? "translate-x-0"
             : "invisible -translate-x-full md:visible",
-          // メール専用のウィンドウでは、サイドバーと一覧を出さない。
-          standaloneMessage && "hidden!",
+          // メールや作成専用のウィンドウでは、サイドバーと一覧を出さない。
+          standaloneWindow && "hidden!",
         )}
       >
-        {sidebarFolded && (
+        {!standaloneWindow && sidebarFolded && (
           <SidebarRail
             className="hidden md:flex"
             accounts={accounts}
@@ -4125,70 +4189,76 @@ const MailView = memo(function MailView({
             inert={sidebarPeek}
           />
         )}
-        <div
-          className={cn(
-            "h-full border-r",
-            sidebarFolded &&
-              "md:absolute md:inset-y-0 md:left-0 md:w-(--sidebar-width) md:shadow-xl md:transition-[opacity,translate,visibility] md:duration-150",
-            sidebarFolded &&
-              !sidebarPeek &&
-              "md:pointer-events-none md:invisible md:-translate-x-2 md:opacity-0",
-          )}
-        >
-          <AccountSidebar
-            headerStart={
-              <SidebarFoldButton
-                folded={sidebarFolded}
-                onToggle={toggleSidebarFolded}
-                className="-ml-2 hidden md:inline-flex"
-              />
-            }
-            user={user}
-            accounts={accounts}
-            mailboxes={countedMailboxes}
-            selectedAccountId={selectedAccountId}
-            selectedMailboxId={selectedMailboxId}
-            onSelect={handleSelectFolder}
-            {...sidebarOrderProps}
-            menuActions={sidebarMenuActions}
-            draftCount={visibleDrafts?.length ?? 0}
-            draftsSelected={draftsSelected}
-            onSelectDrafts={handleSelectDrafts}
-            special={settingsOpen ? "settings" : special}
-            onSelectSpecial={handleSelectSidebarView}
-            unified={countedUnified}
-            selectedUnifiedId={unifiedId}
-            onSelectUnified={handleSelectUnified}
-            viewActions={viewActions}
-            categoryActions={categoryActions}
-            outgoingCount={outgoing.length + queuedSends.length}
-            outgoingFailed={
-              outgoing.some((mail) => mail.status === "failed") ||
-              queuedSends.some((item) => item.error !== null)
-            }
-            onCompose={
-              composeShown
-                ? (accountId) => {
-                    setSidebarOpen(false);
-                    startCompose(accountId);
-                  }
-                : null
-            }
-            onAdd={() => {
-              setSidebarOpen(false);
-              setAddOpen(true);
-            }}
-            onReauth={handleReauth}
-            syncStatus={syncStatus}
-          />
-        </div>
+        {!standaloneWindow && (
+          <div
+            className={cn(
+              "h-full border-r",
+              sidebarFolded &&
+                "md:absolute md:inset-y-0 md:left-0 md:w-(--sidebar-width) md:shadow-xl md:transition-[opacity,translate,visibility] md:duration-150",
+              sidebarFolded &&
+                !sidebarPeek &&
+                "md:pointer-events-none md:invisible md:-translate-x-2 md:opacity-0",
+            )}
+          >
+            <AccountSidebar
+              headerStart={
+                <SidebarFoldButton
+                  folded={sidebarFolded}
+                  onToggle={toggleSidebarFolded}
+                  className="-ml-2 hidden md:inline-flex"
+                />
+              }
+              user={user}
+              accounts={accounts}
+              mailboxes={countedMailboxes}
+              selectedAccountId={selectedAccountId}
+              selectedMailboxId={selectedMailboxId}
+              onSelect={handleSelectFolder}
+              {...sidebarOrderProps}
+              menuActions={sidebarMenuActions}
+              draftCount={visibleDrafts?.length ?? 0}
+              draftsSelected={draftsSelected}
+              onSelectDrafts={handleSelectDrafts}
+              special={settingsOpen ? "settings" : special}
+              onSelectSpecial={handleSelectSidebarView}
+              unified={countedUnified}
+              selectedUnifiedId={unifiedId}
+              onSelectUnified={handleSelectUnified}
+              viewActions={viewActions}
+              categoryActions={categoryActions}
+              outgoingCount={outgoing.length + queuedSends.length}
+              outgoingFailed={
+                outgoing.some((mail) => mail.status === "failed") ||
+                queuedSends.some((item) => item.error !== null)
+              }
+              onCompose={
+                composeShown
+                  ? (accountId) => {
+                      setSidebarOpen(false);
+                      startCompose(accountId);
+                    }
+                  : null
+              }
+              onAdd={() => {
+                setSidebarOpen(false);
+                setAddOpen(true);
+              }}
+              onReauth={handleReauth}
+              syncStatus={syncStatus}
+            />
+          </div>
+        )}
       </aside>
 
       {/* data-sidebar-resize: サイドバーと帯を入れ替える間、幅を少しずつ変える (globals.css)。 */}
       {/* 変わる幅は、サイドバーの幅から帯の幅 (md:w-12) を引いた分。 */}
       <main
         data-sidebar-resize=""
-        className="flex min-h-0 min-w-0 flex-1 [--sidebar-resize-delta:calc(var(--sidebar-width)-3rem)] [view-transition-name:app-main]"
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 [--sidebar-resize-delta:calc(var(--sidebar-width)-3rem)] [view-transition-name:app-main]",
+          // 作成専用のウィンドウでは、作成画面が出るまでの間も、後ろの画面 (メールの表示の枠) を見せない。
+          standaloneCompose && "invisible",
+        )}
         // 作成専用のウィンドウでは、作成画面がこの上を覆うので、ここの上部の行はタイトルバーにしない
         // (細いタイトルバーを出す)。
         data-titlebar-off={standaloneCompose ? "" : undefined}
@@ -4207,7 +4277,7 @@ const MailView = memo(function MailView({
               "@container/pane relative min-h-0 min-w-0 flex-1 flex-col lg:flex lg:flex-none",
               messageBelow ? "lg:border-b" : "lg:w-96 lg:border-r",
               selectedMessageId ? "hidden" : "flex",
-              standaloneMessage && "hidden!",
+              standaloneWindow && "hidden!",
             )}
             // 一覧の大きさは、メールの表示との境目のつまみで変えられる。右に並べるときは
             // テーブル表示のときだけ幅を、下に並べるときは高さを変える。
@@ -4227,371 +4297,387 @@ const MailView = memo(function MailView({
                   : undefined
             }
           >
-            {messageBelow ? (
-              <PaneResizer
-                direction="vertical"
-                size={tableView.paneHeight}
-                min={MIN_PANE_HEIGHT}
-                onChange={(paneHeight) => updateTableView({ paneHeight })}
-              />
-            ) : (
-              tableShown &&
-              wide && (
-                <PaneResizer
-                  direction="horizontal"
-                  size={tableView.paneWidth}
-                  min={MIN_PANE_WIDTH}
-                  onChange={(paneWidth) => updateTableView({ paneWidth })}
-                />
-              )
-            )}
-            <div className="flex shrink-0 flex-col">
-              {selecting && itemList !== null ? (
-                <ListSelectionToolbar
-                  label={
-                    itemList === "drafts"
-                      ? "選択した下書きの操作"
-                      : "選択した送信待ちのメールの操作"
-                  }
-                  count={checkedItemIds.length}
-                  total={listIds.length}
-                  emptyText={
-                    itemList === "drafts" ? "下書きを選択" : "メールを選択"
-                  }
-                  onSelectAll={(checked) =>
-                    setCheckedIds(new Set(checked ? listIds : []))
-                  }
-                  onClose={clearSelection}
-                >
-                  <ToolbarButton
-                    disabled={checkedItemIds.length === 0}
-                    label={itemList === "drafts" ? "破棄" : "送信を取り消す"}
-                    shortcut={shortcutLabels.delete}
-                    onClick={(event) =>
-                      itemList === "drafts"
-                        ? discardDrafts(
-                            checkedItemIds,
-                            skipsDeleteConfirm(event),
-                          )
-                        : removeOutgoingRows(
-                            checkedItemIds,
-                            skipsDeleteConfirm(event),
-                          )
-                    }
-                  >
-                    {itemList === "drafts" ? <Trash2Icon /> : <Undo2Icon />}
-                  </ToolbarButton>
-                </ListSelectionToolbar>
-              ) : selecting ? (
-                <SelectionToolbar
-                  rows={checkedRows}
-                  total={messages?.length ?? 0}
-                  mailbox={selectedMailbox}
-                  junkAvailable={junkAvailable(checkedRows)}
-                  moveRequest={bulkMoveRequest}
-                  onAction={performBulk}
-                  permanentDelete={
-                    checkedRows.length > 0 &&
-                    splitForDelete(checkedRows, mailboxes ?? []).toTrash
-                      .length === 0
-                  }
-                  onDelete={(skipConfirm) =>
-                    deleteRows(checkedRows, skipConfirm)
-                  }
-                  onSelectAll={(checked) =>
-                    setCheckedIds(
-                      new Set(
-                        checked
-                          ? (messages ?? []).map((message) => message.id)
-                          : [],
-                      ),
-                    )
-                  }
-                  onClose={clearSelection}
-                />
-              ) : showSearch && !medium && (searchScreen || searching) ? (
-                // スマホの検索画面。アプリバーを検索欄にする。
-                <header
-                  data-titlebar=""
-                  className="flex h-14 shrink-0 items-center border-b px-4"
-                >
-                  {searchBox("screen")}
-                </header>
-              ) : (
-                <header
-                  data-titlebar=""
-                  className="flex h-14 shrink-0 items-center gap-2 border-b px-4"
-                >
-                  {menuButton("-ml-2 pointer-coarse:-ml-2.5")}
-                  {/* macOS で帯に折りたたんでいるときは、信号機ボタンが帯に重なるので、開くボタンをここに出す。 */}
-                  {sidebarFolded && (
-                    <SidebarFoldButton
-                      folded
-                      onToggle={toggleSidebarFolded}
-                      className="-ml-2 hidden md:in-[[data-desktop=macos]]:inline-flex"
-                    />
-                  )}
-                  <h1 className="min-w-0 shrink truncate font-semibold text-lg">
-                    {heading}
-                  </h1>
-                  <p className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
-                    {headingNote}
-                  </p>
-                  <SyncIndicator
-                    status={syncStatus}
-                    short
-                    className="shrink-0 md:hidden"
+            {!standaloneWindow && (
+              <>
+                {messageBelow ? (
+                  <PaneResizer
+                    direction="vertical"
+                    size={tableView.paneHeight}
+                    min={MIN_PANE_HEIGHT}
+                    onChange={(paneHeight) => updateTableView({ paneHeight })}
                   />
-                  {listIds.length > 0 && (
-                    <Hint
+                ) : (
+                  tableShown &&
+                  wide && (
+                    <PaneResizer
+                      direction="horizontal"
+                      size={tableView.paneWidth}
+                      min={MIN_PANE_WIDTH}
+                      onChange={(paneWidth) => updateTableView({ paneWidth })}
+                    />
+                  )
+                )}
+                <div className="flex shrink-0 flex-col">
+                  {selecting && itemList !== null ? (
+                    <ListSelectionToolbar
                       label={
+                        itemList === "drafts"
+                          ? "選択した下書きの操作"
+                          : "選択した送信待ちのメールの操作"
+                      }
+                      count={checkedItemIds.length}
+                      total={listIds.length}
+                      emptyText={
                         itemList === "drafts" ? "下書きを選択" : "メールを選択"
                       }
-                      {...(itemList === null ? { shortcut: "X" } : {})}
+                      onSelectAll={(checked) =>
+                        setCheckedIds(new Set(checked ? listIds : []))
+                      }
+                      onClose={clearSelection}
                     >
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={
-                          itemList === "drafts"
-                            ? "下書きを選択"
-                            : "メールを選択"
+                      <ToolbarButton
+                        disabled={checkedItemIds.length === 0}
+                        label={
+                          itemList === "drafts" ? "破棄" : "送信を取り消す"
                         }
-                        onClick={() => setSelectMode(true)}
-                        // タッチ操作ではボタンが大きくなるので、アイコンの右端が一覧の右端に揃うよう寄せる。
-                        className={cn(
-                          !(showSearch && !medium) &&
-                            !layoutMenu &&
-                            !headerSearch &&
-                            "-mr-2 pointer-coarse:-mr-2.5",
-                        )}
+                        shortcut={shortcutLabels.delete}
+                        onClick={(event) =>
+                          itemList === "drafts"
+                            ? discardDrafts(
+                                checkedItemIds,
+                                skipsDeleteConfirm(event),
+                              )
+                            : removeOutgoingRows(
+                                checkedItemIds,
+                                skipsDeleteConfirm(event),
+                              )
+                        }
                       >
-                        <ListChecksIcon />
-                      </Button>
-                    </Hint>
-                  )}
-                  {/* 一覧の表示とメールを表示する場所を選ぶメニュー。 */}
-                  {layoutMenu && (
-                    <ListLayoutMenu
-                      listLayout={preferences.listLayout}
-                      readingPane={preferences.readingPane}
-                      showReadingPane={wide}
-                      className={cn(
-                        !headerSearch && "-mr-2 pointer-coarse:-mr-2.5",
+                        {itemList === "drafts" ? <Trash2Icon /> : <Undo2Icon />}
+                      </ToolbarButton>
+                    </ListSelectionToolbar>
+                  ) : selecting ? (
+                    <SelectionToolbar
+                      rows={checkedRows}
+                      total={messages?.length ?? 0}
+                      mailbox={selectedMailbox}
+                      junkAvailable={junkAvailable(checkedRows)}
+                      moveRequest={bulkMoveRequest}
+                      onAction={performBulk}
+                      permanentDelete={
+                        checkedRows.length > 0 &&
+                        splitForDelete(checkedRows, mailboxes ?? []).toTrash
+                          .length === 0
+                      }
+                      onDelete={(skipConfirm) =>
+                        deleteRows(checkedRows, skipConfirm)
+                      }
+                      onSelectAll={(checked) =>
+                        setCheckedIds(
+                          new Set(
+                            checked
+                              ? (messages ?? []).map((message) => message.id)
+                              : [],
+                          ),
+                        )
+                      }
+                      onClose={clearSelection}
+                    />
+                  ) : showSearch && !medium && (searchScreen || searching) ? (
+                    // スマホの検索画面。アプリバーを検索欄にする。
+                    <header
+                      data-titlebar=""
+                      className="flex h-14 shrink-0 items-center border-b px-4"
+                    >
+                      {searchBox("screen")}
+                    </header>
+                  ) : (
+                    <header
+                      data-titlebar=""
+                      className="flex h-14 shrink-0 items-center gap-2 border-b px-4"
+                    >
+                      {menuButton("-ml-2 pointer-coarse:-ml-2.5")}
+                      {/* macOS で帯に折りたたんでいるときは、信号機ボタンが帯に重なるので、開くボタンをここに出す。 */}
+                      {sidebarFolded && (
+                        <SidebarFoldButton
+                          folded
+                          onToggle={toggleSidebarFolded}
+                          className="-ml-2 hidden md:in-[[data-desktop=macos]]:inline-flex"
+                        />
                       )}
-                    />
-                  )}
-                  {/* 一覧だけを出す幅では、検索欄を一覧の見出しの右端に置く。 */}
-                  {/* メールを下に表示するときも、検索欄は一覧の見出しの右端に置く。 */}
-                  {headerSearch && searchBox("popup")}
-                  {/* スマホでは、検索は別の画面で行う。 */}
-                  {showSearch && !medium && (
-                    <Hint label="検索" shortcut="/">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="検索"
-                        onClick={openSearchScreen}
-                        className="-mr-2 pointer-coarse:-mr-2.5"
-                      >
-                        <SearchIcon />
-                      </Button>
-                    </Hint>
-                  )}
-                </header>
-              )}
-              {showSearch && searching && search && (
-                <SearchScope
-                  value={search}
-                  onChange={(next) => {
-                    setSearchInput(next);
-                    setSearch(next);
-                  }}
-                  folderLabel={
-                    selectedMailbox || selectedUnified ? title : "受信トレイ"
-                  }
-                  className="border-b px-4 py-2"
-                />
-              )}
-            </div>
-            {/* 送信できなかったメールは、どの一覧を見ていても知らせる。送信中のものは「送信待ち」に出す。 */}
-            {special !== "outgoing" && (
-              <OutgoingList
-                outgoing={outgoing.filter((mail) => mail.status === "failed")}
-                queued={queuedSends.filter((item) => item.error !== null)}
-                online={online}
-                onEdit={handleEditOutgoing}
-                onRemove={handleRemoveOutgoing}
-                onEditQueued={handleEditQueued}
-                onRemoveQueued={handleRemoveQueued}
-              />
-            )}
-            {/* relative: 読み上げ専用の文言 (sr-only) は絶対配置なので、基準をこの枠にしないと
-              枠の外にはみ出した扱いになり、ページ全体がスクロールできてしまう。 */}
-            {/* 外側の枠は、引っ張って更新する印 (PullToRefresh) をスクロールさせずに置くためのもの。 */}
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-              <PullToRefresh
-                scrollRef={listScrollRef}
-                onRefresh={handlePullRefresh}
-                disabled={noAccounts || selecting}
-              />
-              <div
-                ref={listScrollRef}
-                className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain"
-              >
-                {noAccounts ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-                    <InboxIcon
-                      className="size-10 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <div className="flex flex-col gap-1">
-                      <h2 className="font-semibold text-lg">
-                        メールアカウントを追加しましょう
-                      </h2>
-                      <p className="text-muted-foreground text-sm">
-                        アカウントを追加すると、ここに受信トレイが表示されます。
+                      <h1 className="min-w-0 shrink truncate font-semibold text-lg">
+                        {heading}
+                      </h1>
+                      <p className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+                        {headingNote}
                       </p>
-                    </div>
-                    <Button onClick={() => setAddOpen(true)}>
-                      <PlusIcon />
-                      アカウントを追加
-                    </Button>
-                  </div>
-                ) : special === "outgoing" ? (
+                      <SyncIndicator
+                        status={syncStatus}
+                        short
+                        className="shrink-0 md:hidden"
+                      />
+                      {listIds.length > 0 && (
+                        <Hint
+                          label={
+                            itemList === "drafts"
+                              ? "下書きを選択"
+                              : "メールを選択"
+                          }
+                          {...(itemList === null ? { shortcut: "X" } : {})}
+                        >
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={
+                              itemList === "drafts"
+                                ? "下書きを選択"
+                                : "メールを選択"
+                            }
+                            onClick={() => setSelectMode(true)}
+                            // タッチ操作ではボタンが大きくなるので、アイコンの右端が一覧の右端に揃うよう寄せる。
+                            className={cn(
+                              !(showSearch && !medium) &&
+                                !layoutMenu &&
+                                !headerSearch &&
+                                "-mr-2 pointer-coarse:-mr-2.5",
+                            )}
+                          >
+                            <ListChecksIcon />
+                          </Button>
+                        </Hint>
+                      )}
+                      {/* 一覧の表示とメールを表示する場所を選ぶメニュー。 */}
+                      {layoutMenu && (
+                        <ListLayoutMenu
+                          listLayout={preferences.listLayout}
+                          readingPane={preferences.readingPane}
+                          showReadingPane={wide}
+                          className={cn(
+                            !headerSearch && "-mr-2 pointer-coarse:-mr-2.5",
+                          )}
+                        />
+                      )}
+                      {/* 一覧だけを出す幅では、検索欄を一覧の見出しの右端に置く。 */}
+                      {/* メールを下に表示するときも、検索欄は一覧の見出しの右端に置く。 */}
+                      {headerSearch && searchBox("popup")}
+                      {/* スマホでは、検索は別の画面で行う。 */}
+                      {showSearch && !medium && (
+                        <Hint label="検索" shortcut="/">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="検索"
+                            onClick={openSearchScreen}
+                            className="-mr-2 pointer-coarse:-mr-2.5"
+                          >
+                            <SearchIcon />
+                          </Button>
+                        </Hint>
+                      )}
+                    </header>
+                  )}
+                  {showSearch && searching && search && (
+                    <SearchScope
+                      value={search}
+                      onChange={(next) => {
+                        setSearchInput(next);
+                        setSearch(next);
+                      }}
+                      folderLabel={
+                        selectedMailbox || selectedUnified
+                          ? title
+                          : "受信トレイ"
+                      }
+                      className="border-b px-4 py-2"
+                    />
+                  )}
+                </div>
+                {/* 送信できなかったメールは、どの一覧を見ていても知らせる。送信中のものは「送信待ち」に出す。 */}
+                {special !== "outgoing" && (
                   <OutgoingList
-                    full
-                    outgoing={outgoing}
-                    queued={queuedSends}
+                    outgoing={outgoing.filter(
+                      (mail) => mail.status === "failed",
+                    )}
+                    queued={queuedSends.filter((item) => item.error !== null)}
                     online={online}
                     onEdit={handleEditOutgoing}
                     onRemove={handleRemoveOutgoing}
-                    onReschedule={handleRescheduleOutgoing}
                     onEditQueued={handleEditQueued}
                     onRemoveQueued={handleRemoveQueued}
-                    selection={{
-                      scrollRef: listScrollRef,
-                      checkedIds,
-                      selecting,
-                      onToggleCheck: handleToggleCheck,
-                      onBandSelect: handleBandSelect,
-                      onRemoveMany: removeOutgoingRows,
-                    }}
-                  />
-                ) : draftsSelected ? (
-                  <DraftList
-                    drafts={visibleDrafts}
-                    accounts={accounts ?? []}
-                    openId={draft?.idempotencyKey ?? null}
-                    onOpen={handleOpenDraft}
-                    onDiscard={discardDrafts}
-                    scrollRef={listScrollRef}
-                    checkedIds={checkedIds}
-                    selecting={selecting}
-                    onToggleCheck={handleToggleCheck}
-                    onBandSelect={handleBandSelect}
-                    {...(draftAccountMark
-                      ? { accountMark: draftAccountMark }
-                      : {})}
-                    // メールの一覧で「削除」にしている向きのスワイプで破棄する。
-                    swipeDiscard={{
-                      left: swipeSettings.left === "delete",
-                      right: swipeSettings.right === "delete",
-                    }}
-                  />
-                ) : (
-                  <MessageList
-                    ref={messageListRef}
-                    layout={tableShown ? "table" : "cards"}
-                    sort={listSort}
-                    scrollRef={listScrollRef}
-                    onPrefetch={handlePrefetch}
-                    onWarm={handleWarm}
-                    messages={messages}
-                    error={listError}
-                    selectedId={
-                      isSingle
-                        ? null
-                        : (selectedMessage?.id ?? selectedMessageId)
-                    }
-                    selectedChild={
-                      isSingle && selectedMessage && selectedMessageId
-                        ? { rowId: selectedMessage.id, id: selectedMessageId }
-                        : null
-                    }
-                    expandedIds={expandedIds}
-                    threadRows={threadRows}
-                    onToggleExpand={handleToggleExpand}
-                    onSelectChild={handleSelectChild}
-                    checkedIds={checkedIds}
-                    selecting={selecting}
-                    onToggleCheck={handleToggleCheck}
-                    onBandSelect={handleBandSelect}
-                    swipeFor={swipeFor}
-                    onSwipeMove={setMoveTarget}
-                    hasMore={nextCursor !== null}
-                    loadingMore={loadingMore}
-                    showRecipients={
-                      !searching &&
-                      (selectedUnified
-                        ? unifiedShowsRecipients
-                        : showsRecipients(selectedMailbox))
-                    }
-                    {...(accountMark ? { accountMark } : {})}
-                    // テーブル表示では、複数のフォルダのメールが並ぶ一覧 (すべての受信トレイ、
-                    // スター付き、検索結果、統合フォルダ) で「場所」の列を使える。
-                    {...(starred ||
-                    searching ||
-                    selectedUnified ||
-                    (!selectedAccountId && !selectedMailboxId)
-                      ? { tableLocationLabel: locationLabel }
-                      : {})}
-                    {...(starred
-                      ? {
-                          emptyText:
-                            "スターを付けたメールはありません。スターを付けたメールは、どのフォルダにあってもここに表示されます。",
-                          locationLabel,
-                        }
-                      : searching
-                        ? {
-                            emptyText:
-                              "条件に合うメールは見つかりませんでした。",
-                            highlightTerms: searchTerms,
-                            locationLabel,
-                          }
-                        : selectedUnified
-                          ? {
-                              emptyText:
-                                "この統合フォルダの条件に当てはまるメールはありません。",
-                              locationLabel,
-                            }
-                          : selectedMailbox?.lastSyncedAt
-                            ? {
-                                emptyText: "このフォルダにメールはありません。",
-                              }
-                            : {})}
-                    onSelect={handleSelectMessage}
-                    onAction={requestAction}
-                    onSelectionAction={handleSelectionMenuAction}
-                    onOpenWindow={
-                      canOpenWindows() ? openMessageWindow : undefined
-                    }
-                    onLoadMore={() => void handleLoadMore()}
-                    onRetry={() =>
-                      void loadFirstPage(selectionRef.current, true)
-                    }
                   />
                 )}
-              </div>
-            </div>
-            {composeShown && !composeOpen && !selecting && (
-              <Button
-                onClick={() => startCompose()}
-                className="absolute right-4 bottom-4 z-10 h-14 gap-2 rounded-2xl px-5 text-base shadow-lg md:hidden [&_svg]:size-5"
-              >
-                <PenSquareIcon />
-                作成
-              </Button>
+                {/* relative: 読み上げ専用の文言 (sr-only) は絶対配置なので、基準をこの枠にしないと
+              枠の外にはみ出した扱いになり、ページ全体がスクロールできてしまう。 */}
+                {/* 外側の枠は、引っ張って更新する印 (PullToRefresh) をスクロールさせずに置くためのもの。 */}
+                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <PullToRefresh
+                    scrollRef={listScrollRef}
+                    onRefresh={handlePullRefresh}
+                    disabled={noAccounts || selecting}
+                  />
+                  <div
+                    ref={listScrollRef}
+                    className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain"
+                  >
+                    {noAccounts ? (
+                      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+                        <InboxIcon
+                          className="size-10 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <div className="flex flex-col gap-1">
+                          <h2 className="font-semibold text-lg">
+                            メールアカウントを追加しましょう
+                          </h2>
+                          <p className="text-muted-foreground text-sm">
+                            アカウントを追加すると、ここに受信トレイが表示されます。
+                          </p>
+                        </div>
+                        <Button onClick={() => setAddOpen(true)}>
+                          <PlusIcon />
+                          アカウントを追加
+                        </Button>
+                      </div>
+                    ) : special === "outgoing" ? (
+                      <OutgoingList
+                        full
+                        outgoing={outgoing}
+                        queued={queuedSends}
+                        online={online}
+                        onEdit={handleEditOutgoing}
+                        onRemove={handleRemoveOutgoing}
+                        onReschedule={handleRescheduleOutgoing}
+                        onEditQueued={handleEditQueued}
+                        onRemoveQueued={handleRemoveQueued}
+                        selection={{
+                          scrollRef: listScrollRef,
+                          checkedIds,
+                          selecting,
+                          onToggleCheck: handleToggleCheck,
+                          onBandSelect: handleBandSelect,
+                          onRemoveMany: removeOutgoingRows,
+                        }}
+                      />
+                    ) : draftsSelected ? (
+                      <DraftList
+                        drafts={visibleDrafts}
+                        accounts={accounts ?? []}
+                        openId={draft?.idempotencyKey ?? null}
+                        onOpen={handleOpenDraft}
+                        onDiscard={discardDrafts}
+                        scrollRef={listScrollRef}
+                        checkedIds={checkedIds}
+                        selecting={selecting}
+                        onToggleCheck={handleToggleCheck}
+                        onBandSelect={handleBandSelect}
+                        {...(draftAccountMark
+                          ? { accountMark: draftAccountMark }
+                          : {})}
+                        // メールの一覧で「削除」にしている向きのスワイプで破棄する。
+                        swipeDiscard={{
+                          left: swipeSettings.left === "delete",
+                          right: swipeSettings.right === "delete",
+                        }}
+                      />
+                    ) : (
+                      <MessageList
+                        ref={messageListRef}
+                        layout={tableShown ? "table" : "cards"}
+                        sort={listSort}
+                        scrollRef={listScrollRef}
+                        onPrefetch={handlePrefetch}
+                        onWarm={handleWarm}
+                        messages={messages}
+                        error={listError}
+                        selectedId={
+                          isSingle
+                            ? null
+                            : (selectedMessage?.id ?? selectedMessageId)
+                        }
+                        selectedChild={
+                          isSingle && selectedMessage && selectedMessageId
+                            ? {
+                                rowId: selectedMessage.id,
+                                id: selectedMessageId,
+                              }
+                            : null
+                        }
+                        expandedIds={expandedIds}
+                        threadRows={threadRows}
+                        onToggleExpand={handleToggleExpand}
+                        onSelectChild={handleSelectChild}
+                        checkedIds={checkedIds}
+                        selecting={selecting}
+                        onToggleCheck={handleToggleCheck}
+                        onBandSelect={handleBandSelect}
+                        swipeFor={swipeFor}
+                        onSwipeMove={setMoveTarget}
+                        hasMore={nextCursor !== null}
+                        loadingMore={loadingMore}
+                        showRecipients={
+                          !searching &&
+                          (selectedUnified
+                            ? unifiedShowsRecipients
+                            : showsRecipients(selectedMailbox))
+                        }
+                        {...(accountMark ? { accountMark } : {})}
+                        // テーブル表示では、複数のフォルダのメールが並ぶ一覧 (すべての受信トレイ、
+                        // スター付き、検索結果、統合フォルダ) で「場所」の列を使える。
+                        {...(starred ||
+                        searching ||
+                        selectedUnified ||
+                        (!selectedAccountId && !selectedMailboxId)
+                          ? { tableLocationLabel: locationLabel }
+                          : {})}
+                        {...(starred
+                          ? {
+                              emptyText:
+                                "スターを付けたメールはありません。スターを付けたメールは、どのフォルダにあってもここに表示されます。",
+                              locationLabel,
+                            }
+                          : searching
+                            ? {
+                                emptyText:
+                                  "条件に合うメールは見つかりませんでした。",
+                                highlightTerms: searchTerms,
+                                locationLabel,
+                              }
+                            : selectedUnified
+                              ? {
+                                  emptyText:
+                                    "この統合フォルダの条件に当てはまるメールはありません。",
+                                  locationLabel,
+                                }
+                              : selectedMailbox?.lastSyncedAt
+                                ? {
+                                    emptyText:
+                                      "このフォルダにメールはありません。",
+                                  }
+                                : {})}
+                        onSelect={handleSelectMessage}
+                        onAction={requestAction}
+                        onSelectionAction={handleSelectionMenuAction}
+                        onOpenWindow={
+                          canOpenWindows() ? openMessageWindow : undefined
+                        }
+                        onLoadMore={() => void handleLoadMore()}
+                        onRetry={() =>
+                          void loadFirstPage(selectionRef.current, true)
+                        }
+                      />
+                    )}
+                  </div>
+                </div>
+                {composeShown && !composeOpen && !selecting && (
+                  <Button
+                    onClick={() => startCompose()}
+                    className="absolute right-4 bottom-4 z-10 h-14 gap-2 rounded-2xl px-5 text-base shadow-lg md:hidden [&_svg]:size-5"
+                  >
+                    <PenSquareIcon />
+                    作成
+                  </Button>
+                )}
+              </>
             )}
           </section>
 
