@@ -687,36 +687,41 @@ export function findIconLinks(html: string, base: string): string[] {
   return [...new Set(links.map((link) => link.href))];
 }
 
-/** ドメインのサイトのアイコン。トップページの <link> を見て、無ければ /favicon.ico。 */
+/**
+ * ドメインのサイトのアイコン。トップページの <link> を見て、無ければ /favicon.ico。
+ * 「example.jp」には https でつながらず (接続を切られる、証明書が合わないなど)、
+ * 「www.example.jp」だけが応えるサイトがあるので、1 つの取得の失敗では止めずに次を試す
+ * (jrepoint.jp がこの形で、アイコンが出なかった)。どれも取れず、途中に通信の失敗が
+ * あったときだけ "error" (しばらくしてから取り直す)。
+ */
 export async function fetchFavicon(
   deps: IconDeps,
   domain: string,
 ): Promise<Lookup> {
-  try {
-    for (const host of [domain, `www.${domain}`]) {
-      const page = await deps.fetchBytes(`https://${host}/`, {
-        maxBytes: MAX_HTML_BYTES,
-        accept: "text/html",
-      });
-      const candidates = page
-        ? findIconLinks(page.body.toString("utf8"), page.url).slice(0, 3)
-        : [];
-      const origin = page ? new URL(page.url).origin : `https://${host}`;
-      candidates.push(`${origin}/favicon.ico`);
-      for (const url of candidates) {
-        const result = await deps.fetchBytes(url, {
-          maxBytes: MAX_IMAGE_BYTES,
-          accept: "image/*",
-        });
-        const image = result ? acceptImage(result.body) : null;
-        if (image) return image;
-      }
-      if (page) return null;
+  let failed = false;
+  const get = async (url: string, maxBytes: number, accept: string) => {
+    try {
+      return await deps.fetchBytes(url, { maxBytes, accept });
+    } catch {
+      failed = true;
+      return null;
     }
-    return null;
-  } catch {
-    return "error";
+  };
+  for (const host of [domain, `www.${domain}`]) {
+    const page = await get(`https://${host}/`, MAX_HTML_BYTES, "text/html");
+    const candidates = page
+      ? findIconLinks(page.body.toString("utf8"), page.url).slice(0, 3)
+      : [];
+    const origin = page ? new URL(page.url).origin : `https://${host}`;
+    candidates.push(`${origin}/favicon.ico`);
+    for (const url of candidates) {
+      const result = await get(url, MAX_IMAGE_BYTES, "image/*");
+      const image = result ? acceptImage(result.body) : null;
+      if (image) return image;
+    }
+    if (page) return null;
   }
+  return failed ? "error" : null;
 }
 
 // ---------------------------------------------------------------------------
