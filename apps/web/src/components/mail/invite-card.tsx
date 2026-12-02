@@ -30,6 +30,7 @@ import {
   type RsvpChoice,
 } from "@/components/calendar/rsvp-buttons";
 import { SimpleSelect } from "@/components/calendar/simple-select";
+import { WhenText } from "@/components/calendar/when-text";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,9 +63,10 @@ import type {
 } from "@/lib/calendar/api";
 import { errorReasonLabel, pendingState } from "@/lib/calendar/conflict-labels";
 import {
-  formatOccurrenceWhen,
   localTimeZone,
+  occurrenceWhenParts,
   toLocal,
+  type WhenPart,
 } from "@/lib/calendar/dates";
 import {
   type CalendarClient,
@@ -259,9 +261,18 @@ export function inviteWhen(
   occurrence: Occurrence,
   timeZone: string,
 ): string | null {
+  const parts = inviteWhenParts(occurrence, timeZone);
+  return parts ? parts.map((part) => part.text).join("") : null;
+}
+
+/** inviteWhen を、「今日」などの言葉の部分とそれ以外に分けたもの。 */
+function inviteWhenParts(
+  occurrence: Occurrence,
+  timeZone: string,
+): WhenPart[] | null {
   const local = toLocal(occurrence, timeZone);
   if (!local) return null;
-  return formatOccurrenceWhen(local);
+  return occurrenceWhenParts(local);
 }
 
 /**
@@ -528,7 +539,7 @@ export function InviteCard({
           rrule: invite.rrule,
           occurrence: occurrenceOfInvite(invite),
         };
-  const when = inviteWhen(shown.occurrence, timeZone);
+  const when = inviteWhenParts(shown.occurrence, timeZone);
   const overlaps =
     data && invite.method !== "cancel" && invite.method !== "reply"
       ? overlappingCount(data, shown.occurrence, timeZone, eventId)
@@ -725,7 +736,9 @@ export function InviteCard({
               aria-hidden="true"
               className="size-4 shrink-0 text-muted-foreground"
             />
-            <span className="min-w-0 break-words">{when}</span>
+            <span className="min-w-0 break-words">
+              <WhenText parts={when} />
+            </span>
           </p>
         )}
         {shown.rrule && (

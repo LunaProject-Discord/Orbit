@@ -355,6 +355,9 @@ export function minutesOnDay(
   return { start, end: Math.max(end, start) };
 }
 
+/** 日時の文字列の一部。word が true なら「今日」などの言葉 (画面では灰色にする)。 */
+export type WhenPart = { text: string; word: boolean };
+
 /**
  * 予定の日時 (予定の詳細、招待、競合の一覧)。
  * 「12/3 (木) 10:00〜11:00」「12/3 (木) 終日」「12/1〜12/3」「12/3 (木) 23:00〜12/4 (金) 1:00」。
@@ -366,21 +369,43 @@ export function formatOccurrenceWhen(
   today: Temporal.PlainDate = Temporal.Now.plainDateISO(local.start.timeZoneId),
   style: DateFormats = currentDateStyle(),
 ): string {
+  return occurrenceWhenParts(local, today, style)
+    .map((part) => part.text)
+    .join("");
+}
+
+/** formatOccurrenceWhen を、言葉の部分 (word) とそれ以外に分けたもの。 */
+export function occurrenceWhenParts(
+  local: LocalOccurrence,
+  today: Temporal.PlainDate = Temporal.Now.plainDateISO(local.start.timeZoneId),
+  style: DateFormats = currentDateStyle(),
+): WhenPart[] {
   const first = local.allDay ? local.firstDay : local.start.toPlainDate();
   const last = local.allDay ? local.lastDay : local.end.toPlainDate();
   const withYear = first.year !== today.year || last.year !== today.year;
   const oneDay = Temporal.PlainDate.compare(first, last) === 0;
-  const day = (date: Temporal.PlainDate) =>
-    dayWord(date, today, style) ??
-    formatDayWithWeekday(dateParts(date), style, withYear);
+  const day = (date: Temporal.PlainDate): WhenPart => {
+    const word = dayWord(date, today, style);
+    return word
+      ? { text: word, word: true }
+      : {
+          text: formatDayWithWeekday(dateParts(date), style, withYear),
+          word: false,
+        };
+  };
+  const plain = (text: string): WhenPart => ({ text, word: false });
   if (local.allDay) {
-    if (oneDay) return `${day(first)} 終日`;
-    return `${formatDayOnly(dateParts(first), style, withYear)}〜${formatDayOnly(dateParts(last), style, withYear)}`;
+    if (oneDay) return [day(first), plain(" 終日")];
+    return [
+      plain(
+        `${formatDayOnly(dateParts(first), style, withYear)}〜${formatDayOnly(dateParts(last), style, withYear)}`,
+      ),
+    ];
   }
   const start = formatTime(local.start, style);
   const end = formatTime(local.end, style);
-  if (oneDay) return `${day(first)} ${start}〜${end}`;
-  return `${day(first)} ${start}〜${day(last)} ${end}`;
+  if (oneDay) return [day(first), plain(` ${start}〜${end}`)];
+  return [day(first), plain(` ${start}〜`), day(last), plain(` ${end}`)];
 }
 
 /**
