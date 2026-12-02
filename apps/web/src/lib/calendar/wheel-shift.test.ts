@@ -142,6 +142,70 @@ describe("createWheelPan: 実機の記録", () => {
   }
 });
 
+describe("createWheelPan: 実機の記録を続けたとき", () => {
+  /** 横の、1 回だけ移る記録 (指を離した印のあるタッチパッド)。 */
+  const singles = recording.records.filter(
+    (record) =>
+      record.axis === "x" &&
+      record.shifts === 1 &&
+      record.events.some((event) => event[3] === 1),
+  );
+  const flicks = singles.filter((record) => record.task.includes("払う"));
+
+  /** 記録の入力 [時刻, deltaX, deltaY, 指を離した印] を PeriodSwipe と同じ順で流し、移った回数を返す。 */
+  function count(events: number[][], scale: number) {
+    const pan = createWheelPan();
+    let shifts = 0;
+    let last = Number.NEGATIVE_INFINITY;
+    const apply = (result: ReturnType<typeof pan.push>) => {
+      if (result.type === "commit") shifts++;
+    };
+    for (const [time, deltaX, , up] of events) {
+      if (up) {
+        apply(pan.fingerUp(time));
+        continue;
+      }
+      if (time - last > IDLE_MS) apply(pan.idle());
+      last = time;
+      apply(pan.push(px(deltaX * scale, time), 1000, 1000));
+    }
+    apply(pan.idle());
+    return shifts;
+  }
+
+  it("払ったあとの慣性の途中で続けて払うと (強さを変えても)、2 回移る", () => {
+    // 1 回目の指を離してから after ms で慣性を打ち切り (指を置くと慣性は止まる)、33ms あとに
+    // 2 回目を払う。2 回目は払う動きだけ (強い慣性の途中で、ゆっくり動かして止めてから離す
+    // 動きは、慣性と見分けられないことがある)。
+    const misses: string[] = [];
+    for (const first of singles) {
+      const lifted = Math.max(
+        ...first.events
+          .filter((event) => event[3] === 1)
+          .map((event) => event[0]),
+      );
+      for (const second of flicks) {
+        for (const scale of [0.7, 1, 2]) {
+          for (let after = 100; after <= 1500; after += 50) {
+            const cut = lifted + after;
+            const events = first.events.filter((event) => event[0] < cut);
+            for (const [time, deltaX, deltaY, up] of second.events) {
+              events.push([cut + 33 + time, deltaX * scale, deltaY, up]);
+            }
+            const shifts = count(events, 1);
+            if (shifts !== 2) {
+              misses.push(
+                `${first.task} → ${second.task} x${scale} (${after}ms): ${shifts}`,
+              );
+            }
+          }
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+});
+
 describe("createWheelPan", () => {
   it("十分にずれるまでは中身を動かし、ずれたら 1 つ移る", () => {
     const pan = createWheelPan();

@@ -293,8 +293,8 @@ export function PeriodSwipe({
       if (event.deltaX === 0 && event.deltaY === 0) {
         // 指を離した印。ずらしている途中なら、ここで終える (続く慣性では動かさない)。
         if (isFingerUp(event)) {
-          applyPan(pan.fingerUp());
-          applyCross(crossPan.fingerUp());
+          applyPan(pan.fingerUp(event.timeStamp));
+          applyCross(crossPan.fingerUp(event.timeStamp));
         }
         return;
       }
