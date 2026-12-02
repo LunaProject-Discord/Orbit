@@ -12,6 +12,7 @@ import {
   readHolidaySettings,
 } from "@orbit/core/holiday-regions";
 import { ApiError, apiFetch } from "@/lib/api";
+import { isHiddenAccountHolidays } from "@/lib/calendar/merged-calendars";
 
 /**
  * 予定の API (/v1/calendars) の型と呼び出し。
@@ -86,6 +87,11 @@ export type Calendar = {
   birthdays?: boolean;
   /** 祝日のカレンダー (アカウントの祝日を含む)。画面では 1 つの「祝日」にまとめる。 */
   holidays?: boolean;
+  /**
+   * アカウントの祝日のカレンダーで、国や地域が分かったもの (その国や地域の ID)。画面には出さず、
+   * Orbit の祝日で出す (isHiddenAccountHolidays)。古いサーバーには無い。
+   */
+  holidayRegion?: string | null;
   /** 既定の通知 (defaultReminders) を Orbit で変えられるか。古いサーバーには無い。 */
   defaultRemindersEditable?: boolean;
   updatedAt: string;
@@ -225,7 +231,20 @@ export type EventFields = {
   }[];
 };
 
+/**
+ * カレンダーの一覧 (画面に出すものだけ。アカウントの祝日のうち Orbit の祝日で出すものは除く)。
+ * 端末の控え (offline) は、予定を見分けるために listAllCalendars で全部を持つ。
+ */
 export async function listCalendars(signal?: AbortSignal): Promise<Calendar[]> {
+  return (await listAllCalendars(signal)).filter(
+    (calendar) => !isHiddenAccountHolidays(calendar),
+  );
+}
+
+/** カレンダーの一覧 (画面に出さないアカウントの祝日も含む)。 */
+export async function listAllCalendars(
+  signal?: AbortSignal,
+): Promise<Calendar[]> {
   const response = await apiFetch("/v1/calendars", { signal });
   return ((await response.json()) as { calendars: Calendar[] }).calendars;
 }

@@ -1,3 +1,4 @@
+export * from "./account-holidays.js";
 export * from "./attachment-store.js";
 export * from "./caldav.js";
 export * from "./calendar-notifications.js";

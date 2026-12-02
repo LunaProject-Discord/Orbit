@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { zValidator } from "@hono/zod-validator";
 import {
   ATTENDEE_EDITABLE_FIELDS,
+  accountHolidayRegion,
   CALENDAR_WRITEBACK_SOURCES,
   type CalendarSyncNotification,
   CHANNEL_CALENDAR_SYNC,
@@ -22,6 +23,7 @@ import {
   type InvitePerson,
   type InviteRole,
   inviteRole,
+  isAccountHolidaysCalendar,
   isBirthdaysCalendar,
   isEmptyEventSearch,
   isHolidaysCalendar,
@@ -66,6 +68,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -122,7 +125,6 @@ import {
 } from "../lib/event-rows.js";
 import {
   eventSearchCondition,
-  hasCalendarTerm,
   searchCalendarNames,
 } from "../lib/event-search-sql.js";
 import {
@@ -586,6 +588,11 @@ function publicCalendar(
     birthdays: isBirthdaysCalendar(row),
     /** 祝日のカレンダー (画面では 1 つの「祝日」にまとめて出す)。 */
     holidays: isHolidaysCalendar(row),
+    /**
+     * アカウントの祝日のカレンダーで、国や地域が分かったもの (その国や地域の ID)。画面には出さず、
+     * Orbit の祝日 (worker が設定に足す) で出す (docs/holidays.md)。ほかは null。
+     */
+    holidayRegion: accountHolidayRegion(row),
     lastSyncedAt: row.lastSyncedAt,
     lastError: row.lastError,
     updatedAt: row.updatedAt,
@@ -1756,19 +1763,20 @@ export function calendarRoutes({
     if (isEmptyEventSearch(search)) return c.json({ events: [] });
     // during: は繰り返しを展開しないと決まらないので、SQL では広めに候補を取り、1 件ずつ確かめる。
     const period = hasEventSearchPeriod(search);
-    const calendarRows =
-      period || hasCalendarTerm(search)
-        ? await db
-            .select({
-              id: calendars.id,
-              name: calendars.name,
-              source: calendars.source,
-              remoteId: calendars.remoteId,
-              providerState: calendars.providerState,
-            })
-            .from(calendars)
-            .where(eq(calendars.userId, userId))
-        : [];
+    // カレンダーの行は、画面に出さないアカウントの祝日を除くためにも読む。
+    const calendarRows = await db
+      .select({
+        id: calendars.id,
+        name: calendars.name,
+        source: calendars.source,
+        remoteId: calendars.remoteId,
+        providerState: calendars.providerState,
+      })
+      .from(calendars)
+      .where(eq(calendars.userId, userId));
+    const hidden = calendarRows
+      .filter((row) => isAccountHolidaysCalendar(row))
+      .map((row) => row.id);
     const condition = eventSearchCondition(search, {
       userId,
       timeZone,
@@ -1777,7 +1785,13 @@ export function calendarRoutes({
     const query = db
       .select()
       .from(events)
-      .where(and(eq(events.userId, userId), condition))
+      .where(
+        and(
+          eq(events.userId, userId),
+          condition,
+          hidden.length > 0 ? notInArray(events.calendarId, hidden) : undefined,
+        ),
+      )
       .orderBy(...searchOrder(sort, order));
     if (!period) {
       return c.json({

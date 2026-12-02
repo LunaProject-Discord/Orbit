@@ -42,7 +42,8 @@ const api: ClientApi = {
   deleteOccurrence: calendarApi.deleteOccurrence,
   respondToEvent: calendarApi.respondToEvent,
   updateCalendar: calendarApi.updateCalendar,
-  listCalendars: calendarApi.listCalendars,
+  // 控えは全部を持ち、画面に出さないアカウントの祝日は client が除く。
+  listCalendars: calendarApi.listAllCalendars,
   listEvents: calendarApi.listEvents,
   searchEvents: calendarApi.searchEvents,
   syncCalendars: calendarApi.syncCalendars,

@@ -111,7 +111,11 @@ export function settingsRoutes({
         .values({ userId, calendarHolidays })
         .onConflictDoUpdate({
           target: userSettings.userId,
-          set: { calendarHolidays },
+          // アカウントの祝日から取り込み済みの国や地域 (fromAccounts) は残す
+          // (外した国や地域を、worker が足し直さないように)。
+          set: {
+            calendarHolidays: sql`coalesce(${userSettings.calendarHolidays}, '{}'::jsonb) || ${JSON.stringify(calendarHolidays)}::jsonb`,
+          },
         });
       await ensureHolidayCalendars(db, userId, recordHolidayChanges);
       const refresh = refreshDueHolidayCalendars(db, {

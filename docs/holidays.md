@@ -32,6 +32,35 @@ Google アカウントは要らない。
   Orbit が持っているデータ (内閣府の一覧と、その先の計算。`holidays-jp.ts`) で補う (2000 年から今年の
   10 年後まで)。取得できるまでのあいだも、日本は持っているデータを出す。
 
+## アカウントの祝日
+
+Google・Microsoft のアカウントにある祝日のカレンダー (Google の
+`<言語>.<地域>[.official]#holiday@group.v.calendar.google.com`、Outlook の「日本 の休日」
+「United States holidays」など) は、そのままは画面に出さない。どの国や地域の祝日かを調べ、
+その国や地域を Orbit の祝日の設定に足して、Orbit の祝日として出す (あおいさんの希望)。
+
+- 国や地域の判定は `packages/core/src/account-holidays.ts` の `accountHolidayRegion`。Google は ID の
+  地域の部分を `HOLIDAY_REGIONS` の `google` (無ければ Orbit の ID) と突き合わせる。Outlook は名前の
+  国や地域の部分を、`HOLIDAY_REGIONS` の日本語と英語の名前と、別の書き方 (「米国」「UK」など) と
+  突き合わせる。分からないもの (キリスト教の祝日など、国や地域ではないもの) は null。
+- worker がアカウントのカレンダーの一覧を取り込んだあと (`AccountCalendarSync.syncCalendarList`)、
+  判定できた国や地域を設定に足す (`adoptAccountHolidayRegions`)。足した国や地域のカレンダーは
+  その場で作り、取得は worker の次の確認 (1 分以内) で始まる。
+  - 一度取り込んだ国や地域は `calendar_holidays.fromAccounts` に残す。利用者が設定から外しても、
+    足し直さない。設定の保存 (PUT /v1/settings/calendar-holidays) も `fromAccounts` は残す。
+  - 選んだ国や地域の後ろに足す (休日の色にする国や地域は変えない)。10 か所を超える分は足さないが、
+    取り込み済みにはする (後で空きができても勝手には足さない)。
+  - 保存していない利用者 (日本) は、日本を残したまま足す。
+  - この仕組みより前からあるアカウントも、次に一覧を取り込んだときに一度だけ足す
+    (以前に外していた国や地域が、一度だけ戻ることがある)。
+- API はカレンダーに `holidayRegion` (判定できた国や地域。ほかは null) を付ける。web はそれが付いた
+  アカウントの祝日を、サイドバー・予定の表示・検索・カレンダーの選択・通知の設定のどこにも出さない
+  (`isHiddenAccountHolidays`。端末の控えは予定を見分けるために全部を持つ)。予定の検索
+  (GET /v1/calendars/events/search) もサーバーで除く。
+- 通知もしない (`calendarNotifies` が false。以前にオンにしていても)。オンにしていたカレンダーは、
+  worker が変更を記録して、通知の控えを作り直させる。
+- 国や地域の分からないアカウントの祝日は、これまでどおり「祝日」にまとめて出す。
+
 ## 以前の固定のデータからの移行
 
 以前の「日本の祝日」(アプリが持つ固定のデータ) は、マイグレーション 0057 で日本のカレンダーとして
