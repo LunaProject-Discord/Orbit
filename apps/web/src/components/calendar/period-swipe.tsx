@@ -40,6 +40,10 @@ const WHEEL_IDLE_MS = 120;
 const WHEEL_AXIS_HOLD_MS = 150;
 /** 期間を移したあと、画面が固まっていないかを見ておく時間 (ms)。慣性の続く長さより長く。 */
 const FRAME_WATCH_MS = 4000;
+/** 固まっていた画面が動き出してから、たまっていた入力が届き終わるまでと見る時間 (ms)。 */
+const STALL_FLUSH_MS = 34;
+/** 入力の無いコマがこの数だけ続いたら、手を止めていたと見る。 */
+const QUIET_FRAMES = 3;
 
 /**
  * 中身の動く部分に付ける class。PeriodSwipe が離したあとに動かしている間だけ、transform を
@@ -221,9 +225,8 @@ export function PeriodSwipe({
       }
       place(direction === 1 ? -distance(1) : distance(-1), true);
       settleLater(() => {
-        // ここから中身を描き直す。その間に届く慣性の続きで移らないよう、待つ時間を数え直す。
-        if (gate.isClosed()) gate.close();
-        stepper.hold();
+        // ここから中身を描き直す。画面が固まって慣性の入力がまとまって届いても見分けられるよう、
+        // コマの進み具合を見ておく。
         watchFrames();
         latest.current.onShift(direction);
       });
@@ -261,9 +264,16 @@ export function PeriodSwipe({
      * 入力が 1 つにまとまって届き、間を空けた大きな動きに見える。固まっていたかを見分けるため。
      */
     let lastFrame = 0;
+    /** 固まっていた画面が、最後に動き出した時刻。 */
+    let stallEndedAt = Number.NEGATIVE_INFINITY;
     let watchUntil = 0;
     let frameHandle: number | null = null;
-    const onFrame = (now: number) => {
+    /** 前の入力のあとに進んだコマの数。 */
+    let framesSinceWheel = 0;
+    const onFrame = () => {
+      const now = performance.now();
+      framesSinceWheel += 1;
+      if (now - lastFrame > WHEEL_STALL_MS) stallEndedAt = now;
       lastFrame = now;
       frameHandle = now < watchUntil ? requestAnimationFrame(onFrame) : null;
     };
@@ -274,9 +284,28 @@ export function PeriodSwipe({
       lastFrame = now;
       frameHandle = requestAnimationFrame(onFrame);
     };
-    /** 直前に画面が固まっていたか (入力はコマより先に届く)。 */
-    const stalled = () =>
-      frameHandle !== null && performance.now() - lastFrame > WHEEL_STALL_MS;
+    /**
+     * この入力の直前に、画面が固まっていたか。固まっている間にたまった入力は、動き出してすぐ
+     * (コマより先のことも、コマのすぐあとのこともある) に届く。しばらく前に固まっていただけなら、
+     * この入力とは関係ない (手を止めていたあとの、新しい動きの最初の入力など)。
+     */
+    const stalled = () => {
+      if (frameHandle === null) return false;
+      const now = performance.now();
+      return (
+        now - lastFrame > WHEEL_STALL_MS || now - stallEndedAt < STALL_FLUSH_MS
+      );
+    };
+
+    /**
+     * 前の入力のあと、入力の無いコマが続いていたか (手を止めていた)。入力ごとに 1 回だけ呼ぶ。
+     * 慣性の入力は 1 コマに 1 つ届くので、コマが遅いだけなら、間のコマは 1 つしか無い。
+     */
+    const quiet = () => {
+      const frames = framesSinceWheel;
+      framesSinceWheel = 0;
+      return frameHandle === null || frames >= QUIET_FRAMES;
+    };
 
     const onWheel = (event: WheelEvent) => {
       // Ctrl (タッチパッドのつまむ動きも Ctrl 付きで届く) はページの拡大縮小に任せる。
@@ -293,7 +322,7 @@ export function PeriodSwipe({
         if (insideVerticalScroller(event.target, root)) return;
         event.preventDefault();
         // 動かしている間の入力も数える (慣性の続きかどうかを見分けるため)。
-        const direction = stepper.push(sample, stalled());
+        const direction = stepper.push(sample, stalled(), quiet());
         if (direction && !timer.current) {
           watchFrames();
           shiftBy(direction);
@@ -317,7 +346,7 @@ export function PeriodSwipe({
       }
       // ブラウザーの「戻る・進む」(横に払う) にもしない。
       event.preventDefault();
-      const accepted = gate.accepts(sample, stalled());
+      const accepted = gate.accepts(sample, stalled(), quiet());
       if (timer.current || gesture?.locked || !accepted) return;
       const next = distance(1);
       const prev = distance(-1);

@@ -57,83 +57,92 @@ describe("wheelAxis", () => {
   });
 });
 
+/** 1 コマ (16ms) ごとの入力を順に流し、門が開いた (受け付けた) 入力の番号を返す。 */
+function feed(
+  gate: ReturnType<typeof createWheelGate>,
+  deltas: number[],
+  start: number,
+): { opened: number[]; end: number } {
+  const opened: number[] = [];
+  let time = start;
+  deltas.forEach((delta, index) => {
+    time += 16;
+    if (gate.accepts(px(delta, time))) opened.push(index);
+  });
+  return { opened, end: time };
+}
+
+/** 慣性 (from から、1 コマごとに rate 倍に弱まっていく)。 */
+function inertia(from: number, until = 1, rate = 0.94): number[] {
+  const deltas: number[] = [];
+  for (let delta = from; delta > until; delta *= rate) deltas.push(delta);
+  return deltas;
+}
+
 describe("createWheelGate", () => {
   it("閉じるまでは、どの入力も受け付ける", () => {
     const gate = createWheelGate();
     expect(gate.accepts(px(30, 0))).toBe(true);
     expect(gate.accepts(px(20, 16))).toBe(true);
   });
-  it("閉じたあとは、小さくなっていく慣性の続きを捨てる", () => {
+  it("閉じたあとは、弱まっていく慣性の続きを最後まで捨てる (揺れや、まとまった入力があっても)", () => {
     const gate = createWheelGate();
-    gate.accepts(px(80, 0));
+    const start = feed(gate, [2, 6, 15, 30, 55], 0);
     gate.close();
-    expect(gate.accepts(px(70, 16))).toBe(false);
-    expect(gate.accepts(px(50, 32))).toBe(false);
-    // 揺らぎの範囲で少し大きくなっても、慣性の続きとして扱う。
-    expect(gate.accepts(px(52, 48))).toBe(false);
-    expect(gate.accepts(px(10, 64))).toBe(false);
+    // まだ速くなっていく指の動き、そのあとの慣性。
+    const rest = [90, 120, 140, 130, ...inertia(120)].map((delta, index) =>
+      index % 7 === 3 ? delta * 2 : index % 5 === 0 ? delta * 0.6 : delta,
+    );
+    expect(feed(gate, rest, start.end).opened).toEqual([]);
   });
-  it("間が空いたら、新しい動きとして受け付ける", () => {
+  it("1 コマの入力が大小 2 つに分かれて届いても、慣性の続きとして扱う", () => {
     const gate = createWheelGate();
     gate.accepts(px(80, 0));
     gate.close();
-    expect(gate.accepts(px(40, 16))).toBe(false);
-    expect(gate.accepts(px(5, 600))).toBe(true);
-    // 開いたあとは、続きも受け付ける。
-    expect(gate.accepts(px(4, 616))).toBe(true);
-  });
-  it("閉じた直後は、間が空いただけの小さな入力を受け付けない (描き直しで処理が遅れた慣性)", () => {
-    const gate = createWheelGate();
-    gate.accepts(px(80, 0));
-    gate.close();
-    expect(gate.accepts(px(33, 160))).toBe(false);
-    expect(gate.accepts(px(30, 176))).toBe(false);
-    // マウスのホイールの 1 目盛りは、直後でも受け付ける。
-    const mouse = createWheelGate();
-    mouse.accepts(px(100, 0));
-    mouse.close();
-    expect(mouse.accepts(px(100, 160))).toBe(true);
-  });
-  it("慣性が小さくなったあとで大きく動いたら、新しい動きとして受け付ける", () => {
-    const gate = createWheelGate();
-    gate.accepts(px(80, 0));
-    gate.close();
-    // 慣性 (だんだん小さくなる)。
     let time = 0;
-    for (let delta = 70; delta > 6; delta *= 0.9) {
-      time += 16;
-      expect(gate.accepts(px(delta, time))).toBe(false);
-    }
-    // 慣性が続いているうちに、もう一度払う。
-    expect(gate.accepts(px(12, time + 16))).toBe(false);
-    expect(gate.accepts(px(45, time + 32))).toBe(true);
-  });
-  it("指を動かしている途中で閉じても、その動きの続き (速くなっていく) では開かない", () => {
-    const gate = createWheelGate();
-    let time = 0;
-    for (const delta of [2, 6, 15, 30, 55]) {
-      time += 16;
-      gate.accepts(px(delta, time));
-    }
-    gate.close();
-    // まだ速くなっていく指の動き、そのあとの慣性 (揺れと、2 回分がまとまった入力を含む)。
-    const rest = [90, 120, 140, 130];
-    for (let delta = 120; delta > 1; delta *= 0.94) rest.push(delta);
     let opened = 0;
-    rest.forEach((delta, index) => {
+    for (const delta of inertia(70, 4, 0.96)) {
       time += 16;
-      const jitter = index % 7 === 3 ? 2 : index % 5 === 0 ? 0.8 : 1;
-      if (gate.accepts(px(delta * jitter, time))) opened += 1;
-    });
+      if (gate.accepts(px(delta * 0.15, time))) opened += 1;
+      if (gate.accepts(px(delta * 0.85, time + 1))) opened += 1;
+    }
     expect(opened).toBe(0);
   });
-  it("描き直しで間が空き、何回分かがまとまって届いた慣性では開かない", () => {
+  it("慣性が残っている間でも、指を置き直して払ったら受け付ける (入力が途切れない場合)", () => {
+    const gate = createWheelGate();
+    gate.accepts(px(80, 0));
+    gate.close();
+    // 慣性がまだ強いうちに (1 コマ 30px ほど)、指を置いて止め、すぐ払う。
+    const first = feed(gate, inertia(90, 30, 0.95), 0);
+    expect(first.opened).toEqual([]);
+    expect(first.end).toBeGreaterThan(250);
+    const second = feed(gate, [3, 1, 2, 8, 20, 45, 80, 110], first.end);
+    expect(second.opened.length).toBeGreaterThan(0);
+    // 払い始めの小さな入力では開かず、勢いが付いてから開く。
+    expect(second.opened[0]).toBeGreaterThanOrEqual(4);
+  });
+  it("慣性が残っている間でも、指を置いて入力が途切れたあとの動きは受け付ける", () => {
+    const gate = createWheelGate();
+    gate.accepts(px(80, 0));
+    gate.close();
+    const first = feed(gate, inertia(90, 30, 0.95), 0);
+    expect(first.opened).toEqual([]);
+    // 指を置いて 60ms 途切れ、動かし始める。
+    expect(gate.accepts(px(4, first.end + 60))).toBe(true);
+    expect(gate.accepts(px(12, first.end + 76))).toBe(true);
+  });
+  it("閉じた直後は、間が空いた入力も、勢いが増した入力も受け付けない", () => {
     const gate = createWheelGate();
     gate.accepts(px(20, 0));
     gate.accepts(px(60, 16));
     gate.close();
-    expect(gate.accepts(px(240, 140))).toBe(false);
-    expect(gate.accepts(px(70, 156))).toBe(false);
+    expect(gate.accepts(px(33, 160))).toBe(false);
+    expect(gate.accepts(px(30, 176))).toBe(false);
+    // マウスのホイールの 1 目盛りで閉じたときは、直後の 1 目盛りを受け付ける。
+    const mouse = createWheelGate();
+    mouse.accepts(px(100, 0));
+    mouse.close();
+    expect(mouse.accepts(px(100, 160))).toBe(true);
   });
   it("向きが変わったら、新しい動きとして受け付ける (1 つだけの小さな逆向きは除く)", () => {
     const gate = createWheelGate();
@@ -151,29 +160,23 @@ describe("createWheelGate", () => {
     gate.accepts(px(20, 0));
     gate.accepts(px(60, 16));
     gate.close();
-    let time = 16;
-    for (let delta = 55; delta > 20; delta *= 0.95) {
-      time += 16;
-      expect(gate.accepts(px(delta, time))).toBe(false);
-    }
-    // 待つ時間を過ぎたあと、描き直しで 200ms 固まり、その間の入力がまとまって届く。
-    expect(time).toBeGreaterThan(300);
-    time += 200;
+    const first = feed(gate, inertia(55, 20, 0.95), 16);
+    expect(first.opened).toEqual([]);
+    expect(first.end).toBeGreaterThan(250);
+    // 描き直しで 200ms 固まり、その間の入力がまとまって届く。
+    const time = first.end + 200;
     expect(gate.accepts(px(180, time), true)).toBe(false);
     // そのあとの慣性の続きも捨てる (まとまった入力とは比べない)。
-    expect(gate.accepts(px(14, time + 16))).toBe(false);
-    expect(gate.accepts(px(13, time + 32))).toBe(false);
-    // 固まっていないときに間が空いたら、新しい動き。
-    expect(gate.accepts(px(3, time + 600))).toBe(true);
+    expect(feed(gate, inertia(14, 1, 0.95), time).opened).toEqual([]);
   });
   it("閉じ直すと、待つ時間をそこから数え直す", () => {
     const gate = createWheelGate();
     gate.accepts(px(80, 0));
     gate.close();
-    expect(gate.accepts(px(40, 400))).toBe(false);
+    expect(gate.accepts(px(40, 200))).toBe(false);
     gate.close();
-    // 最初に閉じてからは 450ms を過ぎているが、閉じ直してからは過ぎていない。
-    expect(gate.accepts(px(30, 500))).toBe(false);
+    // 最初に閉じてからは 250ms を過ぎているが、閉じ直してからは過ぎていない。
+    expect(gate.accepts(px(30, 300))).toBe(false);
     expect(gate.isClosed()).toBe(true);
   });
   it("目盛りのあるホイールは、いつでも受け付ける", () => {
