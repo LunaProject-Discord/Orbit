@@ -550,7 +550,7 @@ export function EventEditor({
           </Field>
           <Field icon={BellIcon}>
             {/* biome-ignore lint/a11y/noLabelWithoutControl: Checkbox が中の入力になる */}
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-9 items-center gap-2 text-sm">
               <Checkbox
                 checked={form.useDefaultReminders}
                 onCheckedChange={(checked) =>
