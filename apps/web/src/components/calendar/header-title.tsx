@@ -108,6 +108,8 @@ export function WeekTitle({
     <h1
       ref={ref}
       aria-label={single}
+      // 検索欄の余裕を測るとき、伸びた枠ではなく文字の右端で見る (components/search-field.tsx)。
+      data-search-fill=""
       className={cn("relative min-w-0 flex-1 font-semibold text-lg", className)}
     >
       {/* 1 行にしたときの幅を測るための、見えない写し。 */}

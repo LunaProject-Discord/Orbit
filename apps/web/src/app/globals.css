@@ -964,3 +964,12 @@ html[data-transition="sidebar"]:has([data-sidebar-resize])::view-transition-new(
 [data-drop-target] {
   background-color: color-mix(in oklab, var(--primary) 12%, transparent);
 }
+
+/*
+ * 本文でリンク先を入力している間など、フォーカスが本文の外にあっても、選んでいた範囲を
+ * 選択と同じ色で見せる (components/mail/editor.tsx の keepSelectionMark)。
+ */
+::highlight(orbit-kept-selection) {
+  background-color: Highlight;
+  color: HighlightText;
+}

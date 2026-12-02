@@ -37,12 +37,26 @@ function ensurePageStyle() {
   document.head.appendChild(style);
 }
 
-/** 文字列の中で語の現れる位置 (大文字と小文字、全角と半角の英数字は区別しない)。 */
-export function findOffsets(text: string, query: string): number[] {
-  const needle = foldCase(query);
+/** 探し方。 */
+export type FindOptions = {
+  /** 大文字と小文字を区別する (全角と半角の英数字は区別しない)。 */
+  caseSensitive?: boolean;
+};
+
+/**
+ * 文字列の中で語の現れる位置。全角と半角の英数字は区別せず、大文字と小文字は
+ * caseSensitive が無ければ区別しない。
+ */
+export function findOffsets(
+  text: string,
+  query: string,
+  options: FindOptions = {},
+): number[] {
+  const fold = options.caseSensitive ? foldWidth : foldCase;
+  const needle = fold(query);
   if (needle === "") return [];
-  const haystack = foldCase(text);
-  // 長さが変わる文字があると位置がずれるので、そのときは区別して探す。
+  const haystack = fold(text);
+  // 長さが変わる文字があると位置がずれるので、そのときは元の文字で探す。
   const exact = haystack.length !== text.length;
   const source = exact ? text : haystack;
   const target = exact ? query : needle;
@@ -55,12 +69,15 @@ export function findOffsets(text: string, query: string): number[] {
   return offsets;
 }
 
+/** 全角の英数字を半角にする。 */
+function foldWidth(text: string): string {
+  return text.replace(/[Ａ-Ｚａ-ｚ０-９]/gu, (char) =>
+    String.fromCharCode(char.charCodeAt(0) - 0xfee0),
+  );
+}
+
 function foldCase(text: string): string {
-  return text
-    .replace(/[Ａ-Ｚａ-ｚ０-９]/gu, (char) =>
-      String.fromCharCode(char.charCodeAt(0) - 0xfee0),
-    )
-    .toLowerCase();
+  return foldWidth(text).toLowerCase();
 }
 
 function textNodes(root: Node, doc: Document): Text[] {
@@ -134,7 +151,11 @@ export function clearFind(root: HTMLElement) {
  * root の中 (本文の iframe と [data-find-scope] の部分) から語を探して目立たせる。
  * 見つかった順 (画面の上から) に返す。
  */
-export function runFind(root: HTMLElement, query: string): FindMatch[] {
+export function runFind(
+  root: HTMLElement,
+  query: string,
+  options: FindOptions = {},
+): FindMatch[] {
   clearFind(root);
   const matches: FindMatch[] = [];
   if (query.trim() === "") return matches;
@@ -156,7 +177,7 @@ export function runFind(root: HTMLElement, query: string): FindMatch[] {
         (doc.head ?? doc.body).appendChild(style);
       }
       for (const node of textNodes(doc.body, doc)) {
-        const offsets = findOffsets(node.nodeValue ?? "", query);
+        const offsets = findOffsets(node.nodeValue ?? "", query, options);
         // 後ろから分けると、前の位置がずれない。
         const found: FindMatch[] = [];
         for (const offset of offsets.reverse()) {
@@ -180,7 +201,7 @@ export function runFind(root: HTMLElement, query: string): FindMatch[] {
       continue;
     }
     for (const node of textNodes(source, document)) {
-      for (const offset of findOffsets(node.nodeValue ?? "", query)) {
+      for (const offset of findOffsets(node.nodeValue ?? "", query, options)) {
         if (matches.length >= MAX_FIND_MATCHES) break;
         const range = document.createRange();
         range.setStart(node, offset);
