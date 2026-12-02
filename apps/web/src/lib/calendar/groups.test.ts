@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Account } from "@/lib/api";
 import type { Calendar } from "@/lib/calendar/api";
-import { groupCalendars } from "@/lib/calendar/groups";
+import {
+  groupCalendars,
+  groupSortable,
+  inSidebarOrder,
+  reorderChanges,
+} from "@/lib/calendar/groups";
 
 function account(id: string, patch: Partial<Account> = {}): Account {
   return {
@@ -68,5 +73,80 @@ describe("groupCalendars の一覧に無いアカウント", () => {
       unknownAccounts: true,
     });
     expect(groups).toMatchObject([{ key: "a", name: "アカウント" }]);
+  });
+});
+
+describe("アカウントの中のカレンダーの並び替え", () => {
+  const ordered = (id: string, accountId: string, sortOrder: number | null) =>
+    ({ ...calendar(id, accountId), sortOrder }) as Calendar;
+
+  it("表示順 (sortOrder) の小さい順、無いものは名前の順で後ろに並べる", () => {
+    const groups = groupCalendars(
+      [
+        ordered("b", "a", null),
+        ordered("z", "a", 1),
+        ordered("a", "a", null),
+        ordered("y", "a", 0),
+      ],
+      [account("a")],
+    );
+    expect(groups[0]?.calendars.map((entry) => entry.id)).toEqual([
+      "y",
+      "z",
+      "a",
+      "b",
+    ]);
+  });
+
+  it("新しい並びを 0 からの表示順にし、変わらないものは送らない", () => {
+    const list = [
+      ordered("c1", "a", 0),
+      ordered("c2", "a", null),
+      ordered("c3", "a", 2),
+    ];
+    expect(reorderChanges(list, ["c2", "c1", "c3"])).toEqual([
+      ["c2", 0],
+      ["c1", 1],
+    ]);
+  });
+
+  it("「その他」(まとめた祝日・誕生日) と 1 つだけのまとまりは並び替えない", () => {
+    const groups = groupCalendars(
+      [
+        calendar("c1", "a"),
+        calendar("c2", "a"),
+        calendar("c3", "b"),
+        { ...calendar("x", null), source: "caldav" } as Calendar,
+        { ...calendar("y", null), source: "caldav" } as Calendar,
+      ],
+      [account("a"), account("bb")],
+      { unknownAccounts: true },
+    );
+    const sortable = Object.fromEntries(
+      groups.map((group) => [group.key, groupSortable(group)]),
+    );
+    expect(sortable).toMatchObject({ a: true, b: false, other: false });
+  });
+
+  it("予定の作成の既定に使う順は、サイドバーの順 (アカウント → 中の並び)", () => {
+    const list = [
+      { ...calendar("local", null), sortOrder: 0 } as Calendar,
+      ordered("a2", "a", 1),
+      ordered("b1", "b", 0),
+      ordered("a1", "a", 0),
+      ordered("x", "missing", null),
+    ];
+    const groups = groupCalendars(list, [
+      account("b", { sortOrder: 1 }),
+      account("a", { sortOrder: 0 }),
+    ]);
+    expect(inSidebarOrder(list, groups).map((entry) => entry.id)).toEqual([
+      "a1",
+      "a2",
+      "b1",
+      "local",
+      // サイドバーに出ていないもの (アカウントの一覧に無い) は元の順で後ろに。
+      "x",
+    ]);
   });
 });
