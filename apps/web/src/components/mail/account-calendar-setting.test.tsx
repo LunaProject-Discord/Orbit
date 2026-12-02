@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   /** true の間、カレンダーをオンにする変更を 409 consent_required で断る。 */
   consentRequired: true,
   oauth: [] as { provider: string; accountId?: string; options: unknown }[],
+  icloudEnables: [] as string[],
+  /** iCloud カレンダーをオンにするときに返すエラーコード (null なら成功)。 */
+  icloudFailure: null as string | null,
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -27,6 +30,22 @@ vi.mock("@/lib/api", async (original) => {
         });
       }
       return { ...base, ...patch } as Account;
+    },
+    enableIcloudCalendar: async (id: string) => {
+      mocks.icloudEnables.push(id);
+      if (mocks.icloudFailure) {
+        throw new actual.ApiError(422, mocks.icloudFailure, {
+          error: mocks.icloudFailure,
+        });
+      }
+      return {
+        ...base,
+        provider: "icloud",
+        authType: "password",
+        calendarConsent: "not_applicable",
+        calendarEnabled: true,
+        hasCalendarSource: true,
+      } as Account;
     },
     startOAuthLogin: async (
       provider: string,
@@ -79,6 +98,8 @@ describe("AccountCalendarSetting", () => {
     mocks.patches.length = 0;
     mocks.oauth.length = 0;
     mocks.consentRequired = true;
+    mocks.icloudEnables.length = 0;
+    mocks.icloudFailure = null;
     updated.mockClear();
     container = document.createElement("div");
     document.body.append(container);
@@ -138,6 +159,56 @@ describe("AccountCalendarSetting", () => {
     expect(document.body.textContent).toContain(
       "Orbit から使えるカレンダーがありません",
     );
+  });
+
+  const icloud = {
+    ...base,
+    email: "me@icloud.com",
+    provider: "icloud",
+    authType: "password",
+    calendarConsent: "not_applicable",
+    hasCalendarSource: false,
+  } as unknown as Account;
+
+  it("iCloud のメールのアカウントは、CalDAV に入れるかを確かめてからオンにする", async () => {
+    await render(icloud);
+    expect(calendarSwitch()?.hasAttribute("data-disabled")).toBe(false);
+    expect(document.body.textContent).toContain("iCloud カレンダーの予定");
+    await act(async () => {
+      calendarSwitch()?.click();
+    });
+    expect(mocks.icloudEnables).toEqual(["account-1"]);
+    expect(mocks.patches).toEqual([]);
+    expect(updated).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        calendarEnabled: true,
+        hasCalendarSource: true,
+      }),
+    );
+  });
+
+  it("iCloud カレンダーにログインできなければ、元に戻して Apple ID での追加を案内する", async () => {
+    mocks.icloudFailure = "auth_failed";
+    await render(icloud);
+    await act(async () => {
+      calendarSwitch()?.click();
+    });
+    expect(updated).toHaveBeenLastCalledWith(icloud);
+    expect(document.body.textContent).toContain(
+      "iCloud カレンダーにログインできませんでした",
+    );
+  });
+
+  it("一度オンにした iCloud のアカウントは、確かめずに切り替える", async () => {
+    mocks.consentRequired = false;
+    await render({ ...icloud, hasCalendarSource: true });
+    await act(async () => {
+      calendarSwitch()?.click();
+    });
+    expect(mocks.icloudEnables).toEqual([]);
+    expect(mocks.patches).toEqual([
+      { id: "account-1", patch: { calendarEnabled: true } },
+    ]);
   });
 
   it("CalDAV の出どころがあれば、オフになっていてもオンに戻せる", async () => {

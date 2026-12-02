@@ -47,6 +47,10 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
     smtp: [] as SmtpVerifySettings[],
   };
   let smtpFails = false;
+  /** iCloud カレンダー (CalDAV) の確認に使った引数と、通すか。 */
+  const caldavSeen: { startUrl: string; username: string; password: string }[] =
+    [];
+  let caldavOk = true;
 
   const request = (method: string, path: string, body: unknown) =>
     app.request(path, {
@@ -164,6 +168,10 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
               ? { ok: false, reason: "auth_failed", detail: "535 bad" }
               : { ok: true };
           },
+          verifyCaldav: async (startUrl, username, password) => {
+            caldavSeen.push({ startUrl, username, password });
+            return { ok: caldavOk };
+          },
           discovery: {
             fetchText: async (url) =>
               url.startsWith("https://autoconfig.shin.example/")
@@ -185,6 +193,8 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
     seen.pop3.length = 0;
     seen.smtp.length = 0;
     smtpFails = false;
+    caldavSeen.length = 0;
+    caldavOk = true;
   });
 
   afterAll(async () => {
@@ -316,6 +326,101 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
       smtp: { ok: true },
     });
     expect(seen.smtp).toHaveLength(0);
+  });
+
+  it("iCloud のメールを足すと、同じパスワードで入れれば iCloud カレンダーもオンにする", async () => {
+    const response = await request("POST", "/accounts", {
+      email: "hanako@icloud.com",
+      provider: "icloud",
+      password: "abcd-efgh-ijkl-mnop",
+    });
+    expect(response.status).toBe(201);
+    expect(caldavSeen).toEqual([
+      {
+        startUrl: "https://caldav.icloud.com/",
+        username: "hanako@icloud.com",
+        password: "abcd-efgh-ijkl-mnop",
+      },
+    ]);
+    const { account } = (await response.json()) as {
+      account: Record<string, unknown>;
+    };
+    expect(account).toMatchObject({
+      provider: "icloud",
+      mailEnabled: true,
+      calendarEnabled: true,
+      hasCalendarSource: true,
+      imapHost: "imap.mail.me.com",
+    });
+  });
+
+  it("iCloud カレンダーに入れなければ、メールだけ足す", async () => {
+    caldavOk = false;
+    const response = await request("POST", "/accounts", {
+      email: "taro@icloud.com",
+      provider: "icloud",
+      password: "abcd-efgh-ijkl-mnop",
+    });
+    expect(response.status).toBe(201);
+    const { account } = (await response.json()) as {
+      account: Record<string, unknown>;
+    };
+    expect(account).toMatchObject({
+      calendarEnabled: false,
+      hasCalendarSource: false,
+    });
+  });
+
+  it("同じ Apple ID でカレンダーだけ足したアカウントがあれば、そこにメールを足して 1 つにする", async () => {
+    const calendarOnly = await addAccount(userId, "Saburo@icloud.com", {
+      provider: "icloud",
+      protocol: "imap",
+      imapHost: null,
+      imapPort: null,
+      smtpHost: null,
+      smtpPort: null,
+      username: "Saburo@icloud.com",
+      mailEnabled: false,
+      calendarEnabled: true,
+      caldavUrl: "https://caldav.icloud.com/",
+      status: "active",
+      lastError: null,
+    });
+    const response = await request("POST", "/accounts", {
+      email: "saburo@icloud.com",
+      provider: "icloud",
+      password: "new-app-password",
+    });
+    expect(response.status).toBe(200);
+    // カレンダーはオンのままなので、CalDAV を確かめ直さない。
+    expect(caldavSeen).toEqual([]);
+    const { account } = (await response.json()) as {
+      account: Record<string, unknown>;
+    };
+    expect(account).toMatchObject({
+      id: calendarOnly,
+      email: "saburo@icloud.com",
+      mailEnabled: true,
+      calendarEnabled: true,
+      imapHost: "imap.mail.me.com",
+      smtpHost: "smtp.mail.me.com",
+    });
+    const [row] = await db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.id, calendarOnly));
+    expect(
+      decryptCredentials(
+        row?.credentialsEncrypted as string,
+        encryptionKey,
+        userId,
+      ),
+    ).toEqual({ type: "password", password: "new-app-password" });
+    const rows = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(sql`lower(${accounts.email}) = 'saburo@icloud.com'`);
+    expect(rows).toHaveLength(1);
   });
 
   it("受信方式を POP3 に変えると、取り込み済みのメールとフォルダを消す", async () => {
