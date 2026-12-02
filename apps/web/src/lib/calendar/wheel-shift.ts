@@ -6,31 +6,32 @@
  * 慣性の続きを捨て、次の動き (間が空いた、動きが大きくなった、向きが変わった) から受け付ける。
  */
 
-/** これより間が空いた入力は、新しい動きとして受け付ける (ms)。慣性の入力は 1 コマごとに届く。 */
-export const WHEEL_GAP_MS = 70;
 /**
- * 期間を移した直後のこの間 (ms) は、間が空いただけの入力を新しい動きとして受け付けない。
- * 移した直後は画面の描き直しで入力の処理が遅れ、慣性の続きでも間が空いて (何回分かがまとまって
- * 大きく) 見えることがあるため。間を空けて届いた大きな入力 (マウスのホイールの 1 目盛り、
- * WHEEL_NOTCH_PX 以上) で移した直後だけは、次の 1 目盛りを受け付ける。
+ * これより間が空いた入力は、新しい動きとして受け付ける (ms)。慣性の入力は 1 コマごとに届く。
+ * 慣性の途中で指を置くと慣性は止まり、動かし始めるまで入力が途切れる。
  */
-export const WHEEL_HOLD_MS = 450;
+export const WHEEL_GAP_MS = 40;
+/**
+ * 期間を移した直後のこの間 (ms) は、間が空いた入力も、勢いが増した入力も、新しい動きとして
+ * 受け付けない。タッチパッドは指を動かしている途中 (まだ速くなっていく途中) で移ることが多く、
+ * その続きを新しい動きと見ると、1 回の動きで何回も移ってしまう。
+ * 間を空けて届いた大きな入力 (マウスのホイールの 1 目盛り、WHEEL_NOTCH_PX 以上) で移した
+ * 直後だけは、次の 1 目盛りを受け付ける。
+ */
+export const WHEEL_HOLD_MS = 250;
 export const WHEEL_NOTCH_PX = 50;
 /**
- * 期間を移した直後のこの間 (ms) は、動きが大きくなっても新しい動きとして受け付けない。
- * タッチパッドは指を動かしている途中 (まだ速くなっていく途中) で移ることが多く、その続きを
- * 新しい動きと見ると、1 回の動きで何回も移ってしまう。
+ * 勢い (この間 (ms) に動いた量の合計) で、慣性の続きか新しい動きかを見分ける。1 つずつの
+ * 入力の大きさは、揺れたり何回分かがまとまったりするが、合計はならされる。
  */
-export const WHEEL_RISE_HOLD_MS = 300;
-/** 動きが大きくなったかを、この間 (ms) のいちばん小さい入力と比べる。 */
-export const WHEEL_RISE_WINDOW_MS = 100;
+export const WHEEL_LEVEL_WINDOW_MS = 48;
 /**
- * 直前のいちばん小さい入力の何倍になり、かつ何 px 増えたら、新しい動きとして受け付けるか。
- * 慣性はだんだん小さくなるが、揺れたり 2〜3 回分がまとまって届いたりするので、少し増えた
- * だけでは新しい動きにしない。
+ * 勢いが、移したあとのいちばん弱かったときの何倍になり、かつ何 px 増えたら、新しい動きとして
+ * 受け付けるか。慣性は弱まる一方なので、はっきり強まったら指を置き直して払った動き
+ * (慣性が残っている間でも、次の動きを受け付ける)。
  */
-export const WHEEL_RISE_RATIO = 3;
-export const WHEEL_RISE_PX = 30;
+export const WHEEL_RISE_RATIO = 2.5;
+export const WHEEL_RISE_PX = 40;
 /** 行単位の入力 (マウスのホイールの 1 目盛り) を px に直すときの 1 行の高さ。 */
 export const WHEEL_LINE_PX = 40;
 /** 段階的に移る表示で、これだけ動かしたら 1 つ移る (px)。 */
@@ -108,12 +109,16 @@ export function createWheelGate() {
   let lastIsolated = false;
   /** 閉じたきっかけが、マウスのホイールの 1 目盛りだったか。 */
   let closedByNotch = false;
-  /** 直近 (WHEEL_RISE_WINDOW_MS) の入力の大きさ。 */
+  /** 直近 (WHEEL_LEVEL_WINDOW_MS) の入力。合計が、いまの勢い。 */
   let recent: { time: number; abs: number }[] = [];
+  /** 途切れずに続いている入力の、最初の時刻 (勢いを測れるのは、ここから窓 1 つ分が過ぎてから)。 */
+  let streamStart = Number.NEGATIVE_INFINITY;
+  /** 閉じたあとの、いちばん弱かった勢い。 */
+  let trough = Number.POSITIVE_INFINITY;
   return {
     /**
      * 期間を移したときに呼ぶ。次の動きが始まるまで、入力を受け付けない。
-     * 移る動きが終わって中身を描き直すときにも呼び、待つ時間をそこから数え直す。
+     * 閉じている間にもう一度呼ぶと、待つ時間をそこから数え直す。
      */
     close() {
       if (!closed) {
@@ -123,6 +128,7 @@ export function createWheelGate() {
       closed = true;
       closedAt = lastTime;
       reversed = 0;
+      trough = Number.POSITIVE_INFINITY;
     },
     /** 閉じているか。 */
     isClosed() {
@@ -131,37 +137,44 @@ export function createWheelGate() {
     /**
      * この入力を使ってよいか。慣性の続きなら false。
      * stalled: この入力の前に画面が固まっていたか (まとまって届いた入力は、新しい動きと見ない)。
+     * quiet: 前の入力のあと、入力の無いコマが続いていたか。コマが遅いだけで入力の間が空いた
+     * (慣性は 1 コマに 1 つ届く) のを、手を止めた間と見ないため。分からなければ true。
      */
-    accepts(sample: WheelSample, stalled = false): boolean {
+    accepts(sample: WheelSample, stalled = false, quiet = true): boolean {
       const abs = Math.abs(sample.delta);
       const sign = Math.sign(sample.delta);
       const gap = sample.time - lastTime > WHEEL_GAP_MS;
-      const sinceClose = sample.time - closedAt;
+      const held = sample.time - closedAt <= WHEEL_HOLD_MS;
+      if (gap || stalled) {
+        // 途切れたら、勢いを測り直す。まとまって届いた入力は量が大きいので、数に入れない。
+        recent = [];
+        streamStart = sample.time;
+        if (stalled) trough = Number.POSITIVE_INFINITY;
+      }
+      if (!stalled) recent.push({ time: sample.time, abs });
       recent = recent.filter(
-        (entry) => sample.time - entry.time <= WHEEL_RISE_WINDOW_MS,
+        (entry) => sample.time - entry.time < WHEEL_LEVEL_WINDOW_MS,
       );
-      const low = recent.reduce(
-        (min, entry) => Math.min(min, entry.abs),
-        Number.POSITIVE_INFINITY,
-      );
+      const level = recent.reduce((sum, entry) => sum + entry.abs, 0);
+      const measurable =
+        !stalled && sample.time - streamStart >= WHEEL_LEVEL_WINDOW_MS;
       const rose =
-        !stalled &&
-        sinceClose > WHEEL_RISE_HOLD_MS &&
-        abs >= low * WHEEL_RISE_RATIO &&
-        abs >= low + WHEEL_RISE_PX;
+        measurable &&
+        !held &&
+        level >= trough * WHEEL_RISE_RATIO &&
+        level >= trough + WHEEL_RISE_PX;
+      if (measurable && !held) trough = Math.min(trough, level);
       reversed = closedSign !== 0 && sign !== closedSign ? reversed + 1 : 0;
       const fresh =
         sample.notch ||
         (gap &&
-          ((!stalled && sinceClose > WHEEL_HOLD_MS) ||
+          ((!stalled && quiet && !held) ||
             (closedByNotch && abs >= WHEEL_NOTCH_PX))) ||
         rose ||
         reversed >= WHEEL_REVERSE_COUNT;
       lastIsolated = sample.notch || (gap && abs >= WHEEL_NOTCH_PX);
       lastSign = sign;
       lastTime = sample.time;
-      // まとまって届いた入力は量が大きいので、大きくなったかの比べる相手にしない。
-      if (!stalled) recent.push({ time: sample.time, abs });
       if (!closed) return true;
       if (!fresh) return false;
       closed = false;
@@ -179,15 +192,8 @@ export function createWheelStepper(threshold = WHEEL_STEP_PX) {
   let total = 0;
   let totalTime = Number.NEGATIVE_INFINITY;
   return {
-    /** これ以上は移らないよう、門を閉じ直す (移る動きが終わって中身を描き直すとき)。 */
-    hold() {
-      if (gate.isClosed()) gate.close();
-    },
-    isClosed() {
-      return gate.isClosed();
-    },
-    push(sample: WheelSample, stalled = false): 1 | -1 | null {
-      if (!gate.accepts(sample, stalled)) return null;
+    push(sample: WheelSample, stalled = false, quiet = true): 1 | -1 | null {
+      if (!gate.accepts(sample, stalled, quiet)) return null;
       if (sample.time - totalTime > WHEEL_STALE_MS) total = 0;
       totalTime = sample.time;
       total += sample.delta;
