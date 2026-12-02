@@ -121,7 +121,7 @@ export function MessageSourceHost() {
       {target && (
         <DialogContent
           // 添付ファイルのプレビューと同じ大きさ。スマホ幅では画面いっぱいに広げる。
-          className="[--dialog-edge:0px] [--dialog-pad:0px] flex h-[min(90dvh,56rem)] w-[min(96vw,72rem)] max-w-none flex-col gap-3 max-sm:h-dvh max-sm:w-full max-sm:rounded-none max-sm:px-3 max-sm:pt-[max(0.75rem,env(safe-area-inset-top))] max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-w-none"
+          className="[--dialog-edge:0px] [--dialog-pad:0px] flex h-[min(90dvh,56rem)] w-[min(96vw,72rem)] max-w-none flex-col gap-3 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:rounded-none max-sm:px-3 max-sm:pt-[max(0.75rem,env(safe-area-inset-top))] max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-w-none"
         >
           <DialogHeader className="pr-10">
             <DialogTitle className="truncate leading-normal">

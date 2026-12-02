@@ -3,6 +3,7 @@ import {
   type GraphEvent,
   graphEventBody,
   type MicrosoftEventWriteInput,
+  microsoftWrittenReminder,
   parseGraphEvent,
 } from "./microsoft-calendar.js";
 
@@ -110,6 +111,18 @@ describe("終日の予定のリマインダー (設計 13 章の 1 の B)", () =
       reminderMinutesBeforeStart: 1080,
     });
     expect(parsed?.reminders).toEqual([{ method: "display", minutes: 1080 }]);
+  });
+
+  it("通知が複数あれば、いちばん早いものを書く (2 回目以降は再通知で送る)", () => {
+    expect(
+      microsoftWrittenReminder([
+        { minutes: 10 },
+        { minutes: 60 },
+        { minutes: -540 },
+      ]),
+    ).toBe(60);
+    expect(microsoftWrittenReminder([{ minutes: -540 }])).toBeNull();
+    expect(microsoftWrittenReminder([])).toBeNull();
   });
 
   it("負の分は reminderMinutesBeforeStart に書かない (Orbit の中だけの通知)", () => {

@@ -125,6 +125,8 @@ const notificationDispatcher = new NotificationDispatcher(db, {
     fcm: fcm ? calendarFcmTransport(fcm) : null,
   }),
   rsvp: eventActionUrl ? { key: encryptionKey, url: eventActionUrl } : null,
+  // Outlook の予定の 2 回目以降の通知は、相手側の通知の再通知で鳴らす。
+  snooze: (request) => calendarManager.snoozeReminder(request),
 });
 const reminderIndexer = new ReminderIndexer(db, databaseUrl, {
   onIndexed: () => notificationDispatcher.wake(),

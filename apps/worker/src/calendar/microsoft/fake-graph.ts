@@ -52,6 +52,8 @@ export class FakeGraph {
   removeOnDecline = false;
   /** true なら、作成 (POST) のリマインダーを無視して「通知しない」で作る。 */
   dropRemindersOnCreate = false;
+  /** 再通知 (snoozeReminder) を受けた予定と本文。 */
+  snoozed: { id: string; body: unknown }[] = [];
 
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : String(input));
@@ -354,6 +356,10 @@ export class FakeGraph {
         });
       }
       if (!event) return this.error(404, "ErrorItemNotFound");
+      if (method === "POST" && action === "snoozeReminder") {
+        this.snoozed.push({ id, body });
+        return new Response(null, { status: 200 });
+      }
       if (
         method === "POST" &&
         ["accept", "tentativelyAccept", "decline"].includes(action ?? "")

@@ -280,6 +280,17 @@ export interface CalendarProvider {
     calendar: CalendarRow,
     props: CalendarPropsWrite,
   ): Promise<CalendarPropsResult>;
+  /**
+   * 鳴っている通知を、at まで先送りする (再通知)。Outlook は予定ごとに通知を 1 つしか持てないので、
+   * 2 回目以降の通知を出すのに使う。target は予定 (remoteId) か、繰り返しの回 (原本の remoteId と回)。
+   * 失敗は例外を投げる (土台はログに残して先へ進む)。
+   */
+  snoozeReminder?(
+    ctx: ProviderContext,
+    calendar: CalendarRow,
+    target: ReminderSnoozeTarget,
+    at: Date,
+  ): Promise<void>;
   /** 変更通知の作成と更新。状態は ctx.saveCalendarState で保存する。 */
   maintainPush?(
     ctx: ProviderContext,
@@ -293,6 +304,13 @@ export interface CalendarProvider {
    */
   stopPush?(ctx: ProviderContext, calendar: CalendarRow): Promise<void>;
 }
+
+/** 再通知する予定。remoteId が無ければ、原本 (parentRemoteId) の recurrenceId の回。 */
+export type ReminderSnoozeTarget = {
+  remoteId: string | null;
+  parentRemoteId: string | null;
+  recurrenceId: string | null;
+};
 
 /** registry が各プロバイダを作るときに渡すもの。 */
 export type CalendarProviderDeps = {

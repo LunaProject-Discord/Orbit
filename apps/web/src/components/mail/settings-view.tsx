@@ -483,7 +483,7 @@ export function SettingsView(props: Props) {
           // 広い画面: 大きな中央のダイアログ。
           "sm:h-[min(48rem,calc(100dvh-4rem))] sm:w-[min(68rem,calc(100vw-4rem))] sm:max-w-none",
           // スマホ幅: 画面いっぱい (以前の設定画面の狭い画面と同じ動き)。
-          "max-sm:inset-0 max-sm:top-(--titlebar-height) max-sm:h-[calc(100dvh-var(--titlebar-height))] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] max-sm:ring-0 max-sm:data-closed:zoom-out-100 max-sm:data-open:zoom-in-100",
+          "max-sm:inset-0 max-sm:top-(--titlebar-height) max-sm:h-[calc(100dvh-var(--titlebar-height))] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] max-sm:ring-0 max-sm:data-closed:zoom-out-100 max-sm:data-open:zoom-in-100",
         )}
       >
         <header
@@ -1945,7 +1945,7 @@ function CalendarNotificationSection() {
         />
         <ReminderRowsSetting
           label="時刻のある予定の既定の通知"
-          description="「既定の通知を使う」にしている時刻のある予定に使います。開始の何分・何時間・何日・何週前かで決めます。Google・Outlook のカレンダーでは、新しく作る予定にこの通知を書き込みます (通知が 1 つも無いときは、それぞれのサービスの既定)。"
+          description="「既定の通知を使う」にしている時刻のある予定に使います。開始の何分・何時間・何日・何週前かで決めます。Google・Outlook のカレンダーでは、新しく作る予定にこの通知を書き込みます (通知が 1 つも無いときは、それぞれのサービスの既定)。Outlook は通知を 1 つしか持てないので、いちばん早いものを登録し、2 回目以降は Outlook の再通知で知らせます。"
           allDay={false}
           rows={value.timedReminders}
           onChange={(timedReminders) => change({ timedReminders })}

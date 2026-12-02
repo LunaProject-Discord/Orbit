@@ -19,6 +19,7 @@ import type {
   AccountRow,
   CalendarProvider,
   CalendarProviderDeps,
+  ReminderSnoozeTarget,
 } from "./provider.js";
 import { calendarProviderFor } from "./registry.js";
 
@@ -61,6 +62,14 @@ export function calendarConnectionKey(row: AccountRow) {
 export function calendarParkKey(row: AccountRow) {
   return `${calendarConnectionKey(row)}\n${row.credentialsEncrypted}`;
 }
+
+/** 再通知の依頼 (NotificationDispatcher から)。 */
+export type ReminderSnoozeRequest = {
+  accountId: string;
+  calendarId: string;
+  target: ReminderSnoozeTarget;
+  at: Date;
+};
 
 export type CalendarSyncManagerOptions = {
   encryptionKey: Buffer;
@@ -135,6 +144,13 @@ export class CalendarSyncManager {
   /** そのアカウントの同期 (テスト用)。 */
   syncFor(accountId: string): AccountCalendarSync | undefined {
     return this.running.get(accountId)?.sync;
+  }
+
+  /** そのアカウントの予定の通知を at まで先送りする (再通知)。同期が動いていなければ何もしない。 */
+  async snoozeReminder(request: ReminderSnoozeRequest): Promise<void> {
+    await this.running
+      .get(request.accountId)
+      ?.sync.snoozeReminder(request.calendarId, request.target, request.at);
   }
 
   /** 通知を受けたのと同じように、アカウントの同期を起こす。 */

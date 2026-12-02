@@ -544,6 +544,35 @@ export function createMicrosoftProvider(
       return afterWrite(ctx, graph, id, extra);
     },
 
+    async snoozeReminder(ctx, _calendar, target, at) {
+      const graph = new CalendarGraph(ctx);
+      let id = target.remoteId;
+      if (!id && target.parentRemoteId && target.recurrenceId) {
+        id =
+          (
+            await findInstance(
+              graph,
+              target.parentRemoteId,
+              target.recurrenceId,
+            )
+          )?.id ?? null;
+      }
+      if (!id) throw new Error("再通知する予定が相手側にありません。");
+      // 推測: 鳴っている (まだ閉じていない) 通知だけが先送りできる。閉じた後は失敗するか、何も起きない。
+      await graph.request(
+        "POST",
+        `/me/events/${encodeURIComponent(id)}/snoozeReminder`,
+        {
+          body: {
+            newReminderTime: {
+              dateTime: at.toISOString().slice(0, 19),
+              timeZone: "UTC",
+            },
+          },
+        },
+      );
+    },
+
     async updateEvent(ctx, calendar, ref, write) {
       const graph = new CalendarGraph(ctx);
       const event = write.event;

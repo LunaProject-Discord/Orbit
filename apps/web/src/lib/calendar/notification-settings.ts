@@ -506,3 +506,10 @@ export function newEventDefaultMinutes(
   if (rows.length === 0) return null;
   return settingDefaultMinutes(settings, false);
 }
+
+/**
+ * Outlook (Microsoft) の予定に通知が複数あるときの添え書き。Outlook は予定ごとに通知を 1 つしか
+ * 持てないので、いちばん早いものを登録し、2 回目以降はサーバーが Outlook の再通知で送る。
+ */
+export const OUTLOOK_SNOOZE_NOTE =
+  "Outlook にはいちばん早い通知を登録し、2 回目以降は Outlook の再通知で知らせます。";
