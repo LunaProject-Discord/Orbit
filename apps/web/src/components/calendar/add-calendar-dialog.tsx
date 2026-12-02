@@ -111,7 +111,7 @@ export function AddCalendarDialog({
       }}
     >
       {/* 入力するフォームなので、スマホ幅でも中央のダイアログにする (Mail の「アカウントを追加」と同じ)。 */}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>カレンダーを追加</DialogTitle>
           <DialogDescription>{DESCRIPTIONS[mode]}</DialogDescription>

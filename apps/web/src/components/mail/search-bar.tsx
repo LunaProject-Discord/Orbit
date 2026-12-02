@@ -190,7 +190,7 @@ export function SearchBox<T extends { text: string }>({
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLElement>(null);
-  const room = useSearchRoom(rootRef, variant === "popup");
+  const { room, animate } = useSearchRoom(rootRef, variant === "popup");
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   // 条件の並びが左右に隠れているか (端を薄くするため)。
@@ -1037,7 +1037,10 @@ export function SearchBox<T extends { text: string }>({
       : null;
 
   return (
-    <search ref={rootRef} className={searchRootClass(screen, className)}>
+    <search
+      ref={rootRef}
+      className={searchRootClass(screen, className, room, animate)}
+    >
       <div
         ref={wrapperRef}
         data-room={room ? "" : undefined}

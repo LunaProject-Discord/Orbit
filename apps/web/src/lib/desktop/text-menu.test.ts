@@ -126,7 +126,7 @@ describe("describeTextMenuTarget / textMenuItems", () => {
     expect(textMenuItems(target)).toEqual(["openLink", "copyLink"]);
   });
 
-  it("リンクの文字を選んで右クリックしたら、開く・コピー・検索を出す", () => {
+  it("リンクの文字を選んで右クリックしたら、開く・コピーを出し、検索は出さない", () => {
     document.body.innerHTML = '<a href="https://example.com/">リンク</a>';
     const a = document.querySelector("a") as HTMLElement;
     selectText(a);
@@ -140,8 +140,17 @@ describe("describeTextMenuTarget / textMenuItems", () => {
       "copyLink",
       null,
       "copy",
-      "searchWeb",
     ]);
+  });
+
+  it("入力欄で URL だけを選んでいるときは、検索を出さない", () => {
+    document.body.innerHTML =
+      '<input type="text" value="see https://example.com/" />';
+    const input = document.querySelector("input") as HTMLInputElement;
+    input.setSelectionRange(4, 24);
+    const target = describeTextMenuTarget(input, document, noLink);
+    expect(target.selectedText).toBe("https://example.com/");
+    expect(textMenuItems(target)).not.toContain("searchWeb");
   });
 
   it("空白だけを選んでいるときは、検索を出さない", () => {
@@ -165,7 +174,6 @@ describe("describeTextMenuTarget / textMenuItems", () => {
       "copyLink",
       null,
       "copy",
-      "searchWeb",
     ]);
   });
 
@@ -185,7 +193,7 @@ describe("describeTextMenuTarget / textMenuItems", () => {
     selectText(p);
     const target = describeTextMenuTarget(p, document, noLink, (href) => href);
     expect(target.linkUrl).toBeNull();
-    expect(textMenuItems(target)).toEqual(["copy", "searchWeb"]);
+    expect(textMenuItems(target)).toEqual(["copy"]);
   });
 });
 

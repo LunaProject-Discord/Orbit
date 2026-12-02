@@ -95,10 +95,7 @@ export function AdminSetup() {
 
   if (loadError) {
     return (
-      <AuthShell
-        brand="orbit"
-        lead="サーバーに接続できませんでした。ネットワークの状態を確認して、もう一度お試しください。"
-      >
+      <AuthShell lead="サーバーに接続できませんでした。ネットワークの状態を確認して、もう一度お試しください。">
         <Button
           className="mt-8 w-full"
           onClick={() => window.location.reload()}
@@ -111,7 +108,7 @@ export function AdminSetup() {
 
   if (needed === null) {
     return (
-      <AuthShell brand="orbit" lead="読み込み中…">
+      <AuthShell lead="読み込み中…">
         <span />
       </AuthShell>
     );
@@ -119,10 +116,7 @@ export function AdminSetup() {
 
   if (!needed) {
     return (
-      <AuthShell
-        brand="orbit"
-        lead="管理者はすでにいます。初回セットアップは使えません。"
-      >
+      <AuthShell lead="管理者はすでにいます。初回セットアップは使えません。">
         <Button
           className="mt-8 w-full"
           onClick={() => window.location.assign("/admin")}
@@ -134,10 +128,7 @@ export function AdminSetup() {
   }
 
   return (
-    <AuthShell
-      brand="orbit"
-      lead="最初の管理者を作ります。管理者は、利用者の招待などサーバーの管理だけを行う専用のアカウントで、メール・カレンダー・連絡先は使えません。"
-    >
+    <AuthShell lead="最初の管理者を作ります。管理者は、利用者の招待などサーバーの管理だけを行う専用のアカウントで、メール・カレンダー・連絡先は使えません。">
       <form
         onSubmit={handleSubmit}
         className="mt-8 flex flex-col gap-5"

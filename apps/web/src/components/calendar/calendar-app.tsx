@@ -1830,7 +1830,10 @@ export function CalendarApp({ user }: { user: User }) {
               // 週は「2026年第49週 (11月〜12月)」。収まらなければ 2 行にする。
               <WeekTitle className="ml-1" {...weekTitle} />
             ) : (
-              <h1 className="ml-1 min-w-0 shrink font-semibold text-lg">
+              <h1
+                data-search-fill=""
+                className="ml-1 min-w-0 shrink font-semibold text-lg"
+              >
                 {/* 予定一覧は、スクロールして見ている月が変わると、文字を上下にずらして入れ替える。 */}
                 <RollingText
                   key={results ? "search" : shownView}
