@@ -93,3 +93,29 @@ export function showFailures(
 export function hideFailures() {
   toast.dismiss(FAILURES_ID);
 }
+
+/**
+ * 無効にしたリンク (迷惑メールの本文) を押したときの知らせ。開かずに URL を見せ、コピーできるようにする。
+ */
+export function showDisabledLink(url: string) {
+  toast.info("迷惑メールのため、リンクを無効にしています。", {
+    id: NOTICE_ID,
+    duration: NOTICE_MS,
+    closeButton: true,
+    description: <span className="break-all">{url}</span>,
+    action: {
+      label: "URL をコピー",
+      onClick: () => {
+        void copyUrl(url);
+      },
+    },
+  });
+}
+
+async function copyUrl(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    showNotice("コピーできませんでした。");
+  }
+}
