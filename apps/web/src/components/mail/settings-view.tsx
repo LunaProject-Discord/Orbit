@@ -489,18 +489,17 @@ export function SettingsView(props: Props) {
           data-titlebar=""
           className="flex h-14 shrink-0 items-center gap-2 border-b px-4"
         >
-          {/* 狭い画面のページでは「戻る」を出す。 */}
-          {page && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="設定の一覧へ戻る"
-              onClick={() => onPageChange(null)}
-              className="-ml-2 @3xl:hidden"
-            >
-              <ArrowLeftIcon />
-            </Button>
-          )}
+          {/* 狭い画面では常に「戻る」を出す。ページでは一覧へ、一覧では設定を閉じて元の画面へ戻る。 */}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={page ? "設定の一覧へ戻る" : "設定を閉じる"}
+            data-settings-back=""
+            onClick={() => (page ? onPageChange(null) : onClose())}
+            className="-ml-2 @3xl:hidden"
+          >
+            <ArrowLeftIcon />
+          </Button>
           <DialogTitle className="min-w-0 flex-1 truncate font-semibold text-lg leading-normal">
             <span className={cn(page && "@max-3xl:hidden")}>設定</span>
             {page && (
