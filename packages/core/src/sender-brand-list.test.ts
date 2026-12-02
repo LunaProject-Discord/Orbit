@@ -43,6 +43,31 @@ describe("組み込みの一覧 (sender-brands.json)", () => {
     expect(result).toEqual({ ok: true, list: BUILTIN_BRAND_LIST });
   });
 
+  it("アプリを出し直さずに足した組織 (版 2) も判定する", () => {
+    expect(displayNameMismatch("セゾンカード", "info@evil.example.net")).toBe(
+      "セゾンカード",
+    );
+    expect(
+      displayNameMismatch("セゾンカード", "info@mail.saisoncard.co.jp"),
+    ).toBeNull();
+    expect(
+      displayNameMismatch("American Express", "a@welcome.aexp.com"),
+    ).toBeNull();
+    expect(displayNameMismatch("AMEX", "a@evil.example.net")).toBe(
+      "アメリカン・エキスプレス",
+    );
+    expect(
+      displayNameMismatch("東京電力エナジーパートナー", "x@tepco.co.jp"),
+    ).toBeNull();
+    expect(displayNameMismatch("SBI証券", "x@evil.example.net")).toBe(
+      "SBI証券",
+    );
+    // 「SBI」だけでは当てない (SBI 新生銀行など別の会社がある)。
+    expect(
+      displayNameMismatch("SBI新生銀行", "x@sbishinseibank.co.jp"),
+    ).toBeNull();
+  });
+
   it("標準の取得元は、リポジトリの同じファイルを指す (場所を変えると配布済みのサーバーが読めなくなる)", () => {
     expect(existsSync(file)).toBe(true);
     expect(DEFAULT_SENDER_BRAND_LIST_URL).toBe(

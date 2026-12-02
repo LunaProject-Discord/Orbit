@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OWNER_LEAF } from "./mark-certificate.fixtures.js";
 import {
   acceptImage,
   createFetchBytes,
@@ -139,6 +140,52 @@ describe("fetchBimi", () => {
     );
     // l= のロゴは取りに行かない (証明書の中のロゴを使う)。
     expect(d.requested).toEqual(["https://example.co.jp/vmc.pem"]);
+  });
+
+  it("証明書を確かめられたときだけ、ロゴの持ち主とドメインを記録する", async () => {
+    const make = () =>
+      deps(
+        { "https://example.co.jp/vmc.pem": OWNER_LEAF },
+        {
+          "default._bimi.example.co.jp": [
+            ["v=BIMI1; l=; a=https://example.co.jp/vmc.pem"],
+          ],
+        },
+      );
+    const recorded: unknown[] = [];
+    const d = make();
+    d.verifyMark = async () => LOGO;
+    d.recordMark = async (mark) => {
+      recorded.push(mark);
+    };
+    await fetchBimi(d, "mail.example.co.jp");
+    expect(recorded).toEqual([
+      {
+        domain: "example.co.jp",
+        organization: "株式会社SBI証券, Inc.",
+        markType: "Registered Mark",
+      },
+    ]);
+
+    // 確かめられなかった証明書は記録しない。
+    const bad = make();
+    bad.verifyMark = async () => null;
+    bad.recordMark = async (mark) => {
+      recorded.push(mark);
+    };
+    await fetchBimi(bad, "mail.example.co.jp");
+    expect(recorded).toHaveLength(1);
+
+    // 記録に失敗しても、ロゴは返す。
+    const broken = make();
+    broken.verifyMark = async () => LOGO;
+    broken.recordMark = async () => {
+      throw new Error("db");
+    };
+    const image = await fetchBimi(broken, "mail.example.co.jp");
+    expect(image && image !== "error" ? image.contentType : null).toBe(
+      "image/svg+xml",
+    );
   });
 
   it("証明書が無い、または確かめられなければ使わない", async () => {

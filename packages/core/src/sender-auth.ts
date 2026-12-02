@@ -328,6 +328,30 @@ function containsName(name: string, word: string): boolean {
   }
 }
 
+/**
+ * 表示名 (normalizeName でそろえたもの) から、先頭や末尾の飾りを除いた名前。
+ * 「【重要】SBI証券」「"SBI証券"」「[SBI証券]」は「sbi証券」。全体が一致するかを比べるのに使う。
+ */
+export function bareDisplayName(normalized: string): string {
+  let name = normalized.trim();
+  for (let step = 0; step < 4; step++) {
+    const before = name;
+    name = name
+      // 先頭の「【重要】」「[お知らせ]」「(公式)」などの飾り。
+      .replace(/^(?:【[^】]*】|\[[^\]]*\]|\([^)]*\)|<[^>]*>)\s*(?=\S)/u, "")
+      // 全体を囲むかっこや引用符。
+      .replace(/^["'「『【[(<]\s*(.+?)\s*["'」』】\])>]$/u, "$1")
+      .trim();
+    if (name === before) break;
+  }
+  return name.replace(/\s+/g, " ");
+}
+
+/** 判定と同じ形 (NFKC の小文字) にそろえた表示名。 */
+export function normalizeDisplayName(value: string): string {
+  return normalizeName(value);
+}
+
 /** 知られた末尾 (.com や .co.jp など、ICANN の一覧にあるもの) を持つドメインか。 */
 function isKnownDomain(value: string): boolean {
   const parsed = parse(value, { allowPrivateDomains: false });
@@ -378,8 +402,13 @@ export function nameMismatch(
     }
   }
 
+  const whole = bareDisplayName(normalized);
   for (const brand of activeBrands()) {
-    if (!brand.names.some((word) => containsName(normalized, word))) continue;
+    const named =
+      brand.match === "exact"
+        ? brand.names.includes(whole)
+        : brand.names.some((word) => containsName(normalized, word));
+    if (!named) continue;
     const own = brand.domains.some((item) => sameOrganization(item, domain));
     if (!own) {
       return {

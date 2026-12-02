@@ -527,6 +527,7 @@ scp <利用者名>@<サーバーの IP アドレス>:orbit-latest.dump.gpg .
 | `PASSKEY_RP_ID` | | パスキーを結び付けるドメイン。既定は `DOMAIN`。変えると登録済みのパスキーは使えなくなる |
 | `IMAGE_FILTER_LISTS` | | メール本文の外部の画像の判定に使うフィルタリングリストの URL (カンマ区切り)。書かなければ EasyPrivacy を使い、ワーカーが 1 日 1 回 easylist.to から取得する (サーバーから外へ HTTPS で出られる必要がある)。空の値を書くと取得しない。[remote-images.md](remote-images.md) |
 | `SENDER_BRAND_LIST_URL` | | なりすましの警告に使う、有名な会社やサービスの名前と公式のドメインの一覧の取得元。書かなければ Orbit のリポジトリの一覧を使い、ワーカーが 1 日 1 回 raw.githubusercontent.com から取得する (サーバーから外へ HTTPS で出られる必要がある)。空の値を書くと取得せず、サーバーに組み込まれた一覧だけを使う。[sender-auth.md](sender-auth.md) |
+| `SENDER_BRAND_LEARNING` | | 届いたメールから、なりすましの警告に使う組織を自動で足すか (BIMI のロゴの証明書で確かめた送信元の名前とドメイン)。書かなければ足す。`false` にすると足さず、足した組織も使わない。[sender-auth.md](sender-auth.md) |
 | `EXTRA_ALLOWED_ORIGINS` | | Web 以外から API を使うときに許可するオリジン (カンマ区切り)。スマホアプリとデスクトップ版のオリジンは最初から許可しているので、足す必要はない |
 | `BACKUP_HOUR` | | バックアップを取る時刻 (0〜23)。既定は 4 |
 | `BACKUP_KEEP_DAYS` | | バックアップを残す日数。既定は 14 |

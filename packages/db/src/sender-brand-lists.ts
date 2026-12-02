@@ -157,7 +157,10 @@ export type ActiveBrandList = {
   /** fetched = 取得した一覧、builtin = アプリに組み込んだ一覧。 */
   source: "fetched" | "builtin";
   revision: number;
+  /** 判定に使う一覧。自動で足した組織 (learned) を含む。 */
   brands: Brand[];
+  /** brands のうち、届いたメールから自動で足した組織の数 (末尾に並ぶ)。無ければ 0。 */
+  learned?: number;
 };
 
 const BUILTIN: ActiveBrandList = { source: "builtin", ...BUILTIN_BRAND_LIST };
@@ -215,6 +218,7 @@ export async function saveAppliedBrands(
     source: active.source,
     revision: active.revision,
     brandCount: active.brands.length,
+    learnedCount: active.learned ?? 0,
     appliedBrands: active.brands,
     appliedAt: now,
   };

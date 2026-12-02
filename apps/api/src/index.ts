@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { createDb } from "@orbit/db";
+import { createDb, loadSenderBrandLearning, recordSenderMark } from "@orbit/db";
 import { createAdminAuth } from "./admin-auth.js";
 import { createApp } from "./app.js";
 import { createAuth } from "./auth.js";
@@ -90,10 +90,14 @@ try {
     error instanceof Error ? error.message : error,
   );
 }
-const senderIcons = createSenderIconService(
-  db,
-  defaultIconDeps(env.allowPrivateMailHosts),
-);
+const senderIcons = createSenderIconService(db, {
+  ...defaultIconDeps(env.allowPrivateMailHosts),
+  // BIMI のロゴの証明書で確かめた組織とドメインを記録する。worker が、なりすましの判定に使う
+  // 組織を届いたメールから学ぶのに使う (docs/sender-auth.md。SENDER_BRAND_LEARNING=false で止める)。
+  recordMark: loadSenderBrandLearning(process.env)
+    ? (mark) => recordSenderMark(db, mark)
+    : undefined,
+});
 const hub = new EventsHub(env.databaseUrl);
 await hub.start();
 

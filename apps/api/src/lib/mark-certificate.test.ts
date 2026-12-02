@@ -8,6 +8,7 @@ import {
   INT_REVOKED_CRL,
   INT_SHORT_CRL,
   NO_CRL_LEAF,
+  OWNER_LEAF,
   REAL_JCB_VMC_CHAIN,
   ROOT_EMPTY_CRL,
   TEST_INTERMEDIATE,
@@ -19,6 +20,7 @@ import {
   checkMarkCertificate,
   logotypeSvg,
   markCertificateNames,
+  markOwner,
   parsePemChain,
   verifyMarkCertificate,
 } from "./mark-certificate.js";
@@ -272,5 +274,25 @@ describe("MARK_CERTIFICATE_ROOTS", () => {
       expect(() => new X509Certificate(pem)).not.toThrow();
     }
     expect(MARK_CERTIFICATE_ROOTS.length).toBeGreaterThan(0);
+  });
+});
+
+describe("markOwner", () => {
+  it("証明書から、ロゴの持ち主の組織名とロゴの種類を読む", () => {
+    // 組織名の中のコンマ (Node は \\, で返す) は元に戻す。
+    expect(markOwner(OWNER_LEAF)).toEqual({
+      organization: "株式会社SBI証券, Inc.",
+      markType: "Registered Mark",
+    });
+    // 連なりの先頭 (本人の証明書) だけを読む。
+    expect(markOwner(chain(OWNER_LEAF, TEST_INTERMEDIATE))?.organization).toBe(
+      "株式会社SBI証券, Inc.",
+    );
+  });
+
+  it("組織名やロゴの種類が無い証明書、読めない内容は null", () => {
+    expect(markOwner(VMC_LEAF)).toBeNull();
+    expect(markOwner("PEM")).toBeNull();
+    expect(markOwner("")).toBeNull();
   });
 });

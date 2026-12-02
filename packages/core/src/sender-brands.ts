@@ -20,6 +20,12 @@ export type Brand = {
   names: string[];
   /** 公式のドメイン。組織のドメインが同じなら本物とみなす。 */
   domains: string[];
+  /**
+   * 語の当て方。省略時 (word) は、表示名の中に語があれば当てる。exact は、表示名の全体
+   * (先頭の【重要】などの飾りを除く) が語と同じときだけ当てる。ほかの会社や一般の語にも
+   * 当たる語と、サーバーが届いたメールから自動で足した組織に使う。
+   */
+  match?: "exact";
 };
 
 /** 一覧と、その版 (中身を変えるたびに 1 ずつ上げる番号)。 */
@@ -28,15 +34,25 @@ export type BrandList = { revision: number; brands: Brand[] };
 /** アプリに組み込んだ一覧 (sender-brands.json)。取得した一覧が無いときに使う。 */
 export const BUILTIN_BRAND_LIST: BrandList = {
   revision: builtin.revision,
-  brands: builtin.brands,
+  // JSON には根拠の URL (sources) もあるが、判定には使わない。
+  brands: (builtin.brands as (Brand & { sources?: string[] })[]).map(
+    ({ label, names, domains, match }) => ({
+      label,
+      names,
+      domains,
+      ...(match ? { match } : {}),
+    }),
+  ),
 };
 
 /** 一覧の状態 (GET /v1/sender-brands の応答。設定画面に出す)。 */
 export type SenderBrandListStatus = {
   /** いま使っている一覧。fetched = サーバーが取得した一覧、builtin = 組み込みの一覧。 */
   source: "fetched" | "builtin";
-  /** いま使っている一覧の組織の数。 */
+  /** いま使っている一覧の組織の数 (自動で足した組織を含む)。 */
   count: number;
+  /** count のうち、サーバーが届いたメールから自動で足した組織の数。古いサーバーには無い。 */
+  learned?: number;
   /** サーバーが一覧を取得する設定か。 */
   updates: boolean;
   /** 最後に新しい内容を受け取った日時。まだ無ければ null。 */

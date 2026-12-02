@@ -21,12 +21,16 @@ import {
   createDb,
   type Database,
   loadActiveBrandList,
+  loadSenderBrandLearning,
   loadSenderBrandListUrl,
   messages,
+  recordSenderMark,
   SENDER_BRAND_REFRESH_SECONDS,
   SENDER_BRAND_RETRY_SECONDS,
+  senderBrandLearned,
   senderBrandLists,
   senderBrandState,
+  senderMarks,
   users,
 } from "@orbit/db";
 import { asc, eq, sql } from "drizzle-orm";
@@ -97,6 +101,17 @@ describe.skipIf(!adminUrl)("組織の一覧の更新", () => {
       now,
       fetchImpl,
       batch,
+      learning: false,
+      pause: async () => {},
+      log: (message) => logs.push(message),
+    });
+  /** 届いたメールから学ぶ設定で、いま学ぶ。 */
+  const learn = (now: Date) =>
+    syncSenderBrands(db, {
+      url: null,
+      now,
+      learning: true,
+      learnDue: () => true,
       pause: async () => {},
       log: (message) => logs.push(message),
     });
@@ -190,6 +205,8 @@ describe.skipIf(!adminUrl)("組織の一覧の更新", () => {
     await db.delete(changes);
     await db.delete(senderBrandLists);
     await db.delete(senderBrandState);
+    await db.delete(senderMarks);
+    await db.delete(senderBrandLearned);
   });
 
   afterEach(() => setActiveBrands(null));
@@ -461,6 +478,129 @@ describe.skipIf(!adminUrl)("組織の一覧の更新", () => {
     await sync(new Date("2026-12-01T00:00:00Z"), null);
     expect((await checkOf(id))?.claimed).toBe("Amazon");
     expect(await changedIds()).toEqual([id]);
+  });
+
+  it("証明書で確かめた送信元の表示名を覚え、同じ名前を名乗る別のドメインのメールに警告を付ける", async () => {
+    const now = new Date();
+    const verified: SenderCheck = {
+      verified: true,
+      warnings: [],
+      claimed: null,
+      version: 2,
+    };
+    // 本物 (確認済み) のメールが 2 通。証明書は商標を確かめたもの。
+    const real1 = await addMessage(
+      "イグザンプル商店",
+      "news@mail.shop.example.com",
+      verified,
+    );
+    await addMessage("イグザンプル商店", "info@shop.example.com", verified);
+    await addMessage("お知らせ", "info@shop.example.com", verified);
+    await addMessage("お知らせ", "info@shop.example.com", verified);
+    // 同じ名前を名乗る、別のドメインのメール (届いたときは一覧に無いので警告なし)。
+    const fake = await addMessage(
+      "【重要】イグザンプル商店",
+      "a@evil.example.net",
+    );
+    const similar = await addMessage(
+      "イグザンプル商店街",
+      "a@evil.example.net",
+    );
+    const notice = await addMessage("お知らせ", "a@evil.example.net");
+    await recordSenderMark(db, {
+      domain: "shop.example.com",
+      organization: "株式会社イグザンプル商店",
+      markType: "Registered Mark",
+    });
+
+    const active = await learn(now);
+    expect(active.learned).toBe(1);
+    expect(active.brands.at(-1)).toEqual({
+      label: "イグザンプル商店",
+      names: ["イグザンプル商店"],
+      domains: ["example.com"],
+      match: "exact",
+    });
+    expect(await db.select().from(senderBrandLearned)).toMatchObject([
+      {
+        organization: "株式会社イグザンプル商店",
+        label: "イグザンプル商店",
+        names: ["イグザンプル商店"],
+        domains: ["example.com"],
+      },
+    ]);
+    expect(await checkOf(fake)).toMatchObject({
+      warnings: ["name_mismatch"],
+      claimed: "イグザンプル商店",
+      claimedDomains: ["example.com"],
+    });
+    // 本物、名前を含むだけの別の名前、どの会社も使う名前には付けない。
+    expect((await checkOf(real1))?.warnings).toEqual([]);
+    expect((await checkOf(similar))?.warnings).toEqual([]);
+    expect((await checkOf(notice))?.warnings).toEqual([]);
+    expect(await changedIds()).toEqual([fake]);
+    expect(await stateRow()).toMatchObject({
+      learnedCount: 1,
+      brandCount: BUILTIN_BRAND_LIST.brands.length + 1,
+    });
+
+    // 学ばない設定にすると、自動で足した組織を使わず、警告も外れる。
+    await sync(now, null);
+    expect((await checkOf(fake))?.warnings).toEqual([]);
+    expect((await stateRow())?.learnedCount).toBe(0);
+  });
+
+  it("商標を確かめていない証明書、古い証明書、通数の足りない名前からは学ばない", async () => {
+    const now = new Date();
+    const verified: SenderCheck = {
+      verified: true,
+      warnings: [],
+      claimed: null,
+      version: 2,
+    };
+    for (const domain of [
+      "prior.example.com",
+      "old.example.org",
+      "once.example.jp",
+    ]) {
+      await addMessage("イグザンプル商店", `a@${domain}`, verified);
+    }
+    await addMessage("イグザンプル商店", "b@prior.example.com", verified);
+    await addMessage("イグザンプル商店", "b@old.example.org", verified);
+    // 確認済みでないメールは数えない。
+    await addMessage("イグザンプル商店", "b@once.example.jp");
+    await recordSenderMark(db, {
+      domain: "prior.example.com",
+      organization: "株式会社イグザンプル商店",
+      markType: "Prior Use Mark",
+    });
+    await recordSenderMark(
+      db,
+      {
+        domain: "old.example.org",
+        organization: "株式会社イグザンプル商店",
+        markType: "Registered Mark",
+      },
+      new Date(now.getTime() - 40 * 86_400_000),
+    );
+    await recordSenderMark(db, {
+      domain: "once.example.jp",
+      organization: "株式会社イグザンプル商店",
+      markType: "Registered Mark",
+    });
+    expect((await learn(now)).learned).toBe(0);
+    expect(await db.select().from(senderBrandLearned)).toEqual([]);
+  });
+
+  it("SENDER_BRAND_LEARNING を読む (既定は学ぶ)", () => {
+    expect(loadSenderBrandLearning({})).toBe(true);
+    expect(loadSenderBrandLearning({ SENDER_BRAND_LEARNING: "true" })).toBe(
+      true,
+    );
+    expect(loadSenderBrandLearning({ SENDER_BRAND_LEARNING: " False " })).toBe(
+      false,
+    );
+    expect(loadSenderBrandLearning({ SENDER_BRAND_LEARNING: "0" })).toBe(false);
   });
 
   it("変わった組織が多いときは、語で絞らずに確かめる", async () => {
