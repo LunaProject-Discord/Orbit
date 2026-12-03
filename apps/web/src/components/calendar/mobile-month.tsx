@@ -266,7 +266,14 @@ export function MobileMonth({
                   ? weekdayTone(weekday, holidays.has(key))
                   : "text-foreground",
                 outside && "text-muted-foreground/50!",
-                isSelected && !isToday && "bg-muted",
+                // 選んだ日は前景色で塗る (今日の桃色と区別でき、ライト・ダークどちらでも目立つ)。
+                // 今日を選んでいるときは、桃色のまま外側に輪を付ける。
+                isSelected &&
+                  !isToday &&
+                  "bg-foreground font-semibold text-background!",
+                isSelected &&
+                  isToday &&
+                  "ring-2 ring-foreground ring-offset-2 ring-offset-background",
                 isToday && "font-semibold text-white!",
               )}
               style={isToday ? { background: CALENDAR_BRAND } : undefined}
