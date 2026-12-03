@@ -43,6 +43,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { Temporal } from "temporal-polyfill";
 import { AppSwitcher } from "@/components/brand/app-switcher";
+import type { DayDot } from "@/components/calendar/day-dots";
 import {
   type DefaultRemindersChanges,
   DefaultRemindersDialog,
@@ -124,7 +125,8 @@ export function CalendarSidebar({
   today,
   selected,
   selectedRange,
-  busyDays,
+  dots,
+  onMiniMonthChange,
   canCreate,
   online = true,
   syncStatus = null,
@@ -157,7 +159,10 @@ export function CalendarSidebar({
   today: Temporal.PlainDate;
   selected: Temporal.PlainDate;
   selectedRange: { from: Temporal.PlainDate; to: Temporal.PlainDate };
-  busyDays: ReadonlySet<string>;
+  /** 小さな月のカレンダーに出す、日ごとの予定の点。 */
+  dots: ReadonlyMap<string, readonly DayDot[]>;
+  /** 小さな月のカレンダーで出す月が変わった (その月の予定を読む)。 */
+  onMiniMonthChange?: (month: Temporal.PlainDate) => void;
   canCreate: boolean;
   /**
    * サーバーに届くか。届かない間は、接続が要る操作 (カレンダーの追加・削除、
@@ -259,7 +264,8 @@ export function CalendarSidebar({
           today={today}
           selected={selected}
           selectedRange={selectedRange}
-          busyDays={busyDays}
+          dots={dots}
+          onMonthChange={onMiniMonthChange}
           onSelect={onSelectDate}
         />
         {/* 小さなカレンダーの右下。すべてのカレンダーをまとめて表示する / 隠す。 */}

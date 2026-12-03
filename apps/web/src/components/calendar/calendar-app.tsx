@@ -31,6 +31,7 @@ import {
   ConflictList,
   ConflictsButton,
 } from "@/components/calendar/conflict-list";
+import { dayDots } from "@/components/calendar/day-dots";
 import { useDeleteUndo } from "@/components/calendar/delete-undo";
 import { EventDetail } from "@/components/calendar/event-detail";
 import { EventEditor } from "@/components/calendar/event-editor";
@@ -85,6 +86,7 @@ import {
   createCalendar,
   deleteCalendar,
   type EventFields,
+  type EventRange,
   refreshCalendar,
   subscribeCalendar,
   updateCalendar,
@@ -605,6 +607,13 @@ export function CalendarApp({ user }: { user: User }) {
     conflicts,
     storageFailed,
   } = useCalendarData(rangeQuery);
+  // サイドバーの小さな月のカレンダーが出している月。表示中の期間とは別に読み、予定のある日に点を出す。
+  const [miniMonth, setMiniMonth] = useState(() => date.with({ day: 1 }));
+  const miniQuery = useMemo(() => {
+    const { from, to } = viewRange("month", miniMonth);
+    return { from: from.toString(), to: to.toString(), timeZone };
+  }, [miniMonth, timeZone]);
+  const { data: miniData } = useCalendarData(miniQuery, client);
   // 表示 / 非表示は端末ごと (サーバーへ送らない)。端末に覚えた値を重ねて使う。
   const calendars = useLocalVisibility(syncedCalendars);
 
@@ -745,44 +754,54 @@ export function CalendarApp({ user }: { user: User }) {
       (calendar) =>
         calendar.accountDefault && !calendar.colorCustom && calendar.accountId,
     );
-  const items = useMemo<DisplayItem[]>(() => {
-    if (!data || !colorsReady) return [];
-    const result: DisplayItem[] = [];
-    for (const occurrence of data.occurrences) {
-      const event = eventsById.get(occurrence.eventId);
-      const master = eventsById.get(occurrence.masterId);
-      if (!event) continue;
-      const entry = calendarIndex.get(event.calendarId);
-      if (entry && !entry.calendar.visible) continue;
-      const local = toLocal(occurrence, timeZone);
-      if (!local) continue;
-      result.push({
-        key: `${occurrence.eventId}:${occurrence.recurrenceId ?? ""}`,
-        local,
-        event,
-        color: entry ? colorOf(entry.calendar) : calendarColor(undefined, 0),
-        pending: event.attendees.some(
-          (attendee) => attendee.self && attendee.status === "needs_action",
-        ),
-        declined: event.attendees.some(
-          (attendee) => attendee.self && attendee.status === "declined",
-        ),
-        repeating:
-          occurrence.recurrenceId !== null &&
-          Boolean(master?.rrule || master?.rdates.length),
-        readOnly: entry?.calendar.readOnly ?? true,
+  /** 読んだ期間の予定を、描く予定 (色付き、隠したカレンダーを除く) にする。 */
+  const toItems = useCallback(
+    (range: EventRange | null): DisplayItem[] => {
+      if (!range || !colorsReady) return [];
+      const events = new Map(range.events.map((event) => [event.id, event]));
+      const result: DisplayItem[] = [];
+      for (const occurrence of range.occurrences) {
+        const event = events.get(occurrence.eventId);
+        const master = events.get(occurrence.masterId);
+        if (!event) continue;
+        const entry = calendarIndex.get(event.calendarId);
+        if (entry && !entry.calendar.visible) continue;
+        const local = toLocal(occurrence, timeZone);
+        if (!local) continue;
+        result.push({
+          key: `${occurrence.eventId}:${occurrence.recurrenceId ?? ""}`,
+          local,
+          event,
+          color: entry ? colorOf(entry.calendar) : calendarColor(undefined, 0),
+          pending: event.attendees.some(
+            (attendee) => attendee.self && attendee.status === "needs_action",
+          ),
+          declined: event.attendees.some(
+            (attendee) => attendee.self && attendee.status === "declined",
+          ),
+          repeating:
+            occurrence.recurrenceId !== null &&
+            Boolean(master?.rrule || master?.rdates.length),
+          readOnly: entry?.calendar.readOnly ?? true,
+        });
+      }
+      // 複数のサービスにある同じ誕生日・祝日は 1 つにする。
+      return dedupeMerged(result, (item) => {
+        const calendar = calendarIndex.get(item.event.calendarId)?.calendar;
+        return {
+          kind: calendar ? mergeKindOf(calendar) : null,
+          title: itemTitle(item),
+          day: item.local.firstDay.toString(),
+        };
       });
-    }
-    // 複数のサービスにある同じ誕生日・祝日は 1 つにする。
-    return dedupeMerged(result, (item) => {
-      const calendar = calendarIndex.get(item.event.calendarId)?.calendar;
-      return {
-        kind: calendar ? mergeKindOf(calendar) : null,
-        title: itemTitle(item),
-        day: item.local.firstDay.toString(),
-      };
-    });
-  }, [data, colorsReady, eventsById, calendarIndex, timeZone, colorOf]);
+    },
+    [colorsReady, calendarIndex, timeZone, colorOf],
+  );
+  const items = useMemo(() => toItems(data), [toItems, data]);
+  const miniDots = useMemo(
+    () => dayDots(toItems(miniData)),
+    [toItems, miniData],
+  );
 
   // 予定のドラッグ (日時の変更)。動かしている間と、繰り返しの予定の範囲を選ぶまでは、動かした先に描く。
   const [heldMove, setHeldMove] = useState<DragPreview | null>(null);
@@ -1717,7 +1736,8 @@ export function CalendarApp({ user }: { user: User }) {
       today={today}
       selected={date}
       selectedRange={range}
-      busyDays={busyDays}
+      dots={miniDots}
+      onMiniMonthChange={setMiniMonth}
       canCreate={calendars !== null}
       online={online}
       syncStatus={syncStatus}

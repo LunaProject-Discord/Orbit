@@ -52,7 +52,7 @@ describe("サイドバーのカレンダーごとの通知", () => {
           today={today}
           selected={today}
           selectedRange={{ from: today, to: today }}
-          busyDays={new Set()}
+          dots={new Map()}
           canCreate
           onSelectDate={() => {}}
           onCreateEvent={() => {}}
@@ -186,7 +186,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
           today={today}
           selected={today}
           selectedRange={{ from: today, to: today }}
-          busyDays={new Set()}
+          dots={new Map()}
           canCreate
           onSelectDate={() => {}}
           onCreateEvent={() => {}}
@@ -267,7 +267,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
         today={today}
         selected={today}
         selectedRange={{ from: today, to: today }}
-        busyDays={new Set()}
+        dots={new Map()}
         canCreate
         onSelectDate={() => {}}
         onCreateEvent={() => {}}
@@ -340,7 +340,7 @@ describe("アカウントの中のカレンダーの並び替え", () => {
           today={today}
           selected={today}
           selectedRange={{ from: today, to: today }}
-          busyDays={new Set()}
+          dots={new Map()}
           canCreate
           onSelectDate={() => {}}
           onCreateEvent={() => {}}
