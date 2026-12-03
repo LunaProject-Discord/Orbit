@@ -11,6 +11,7 @@ import {
   timedBackground,
   weekdayTone,
 } from "@/components/calendar/colors";
+import { dayDots } from "@/components/calendar/day-dots";
 import {
   PAN_TRANSITION,
   PeriodSwipe,
@@ -116,30 +117,7 @@ export function MobileMonth({
   /** ドラッグで動かしている予定。 */
   movingKey?: string | null;
 }) {
-  const dots = useMemo(() => {
-    // 終日・日をまたぐ予定は横長の印、時刻付きの予定は丸 (終日を先に)。
-    const map = new Map<string, { color: string; long: boolean }[]>();
-    for (const item of items) {
-      const long =
-        showsInAllDayRow(item.local) ||
-        Temporal.PlainDate.compare(item.local.firstDay, item.local.lastDay) !==
-          0;
-      for (
-        let day = item.local.firstDay;
-        Temporal.PlainDate.compare(day, item.local.lastDay) <= 0;
-        day = day.add({ days: 1 })
-      ) {
-        const key = day.toString();
-        const list = map.get(key) ?? [];
-        list.push({ color: item.color, long });
-        map.set(key, list);
-      }
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => Number(b.long) - Number(a.long));
-    }
-    return map;
-  }, [items]);
+  const dots = useMemo(() => dayDots(items), [items]);
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => {
     setExpanded(readExpanded());
