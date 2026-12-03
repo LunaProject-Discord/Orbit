@@ -234,7 +234,7 @@ export function MobileMonth({
             aria-label={`${day.month}月${day.day}日`}
             className={cn(
               "flex min-w-0 flex-col items-center gap-1 overflow-hidden pt-1",
-              chips && "items-stretch gap-0.5",
+              chips && "gap-0.5",
             )}
           >
             <span
@@ -251,7 +251,7 @@ export function MobileMonth({
                   "bg-foreground font-semibold text-background!",
                 isSelected &&
                   isToday &&
-                  "shadow-[inset_0_0_0_2px_var(--background),inset_0_0_0_4px_var(--foreground)]",
+                  "border-2 border-foreground bg-clip-padding shadow-[inset_0_0_0_2px_var(--background)]",
                 isToday && "font-semibold text-white!",
               )}
               style={isToday ? { background: CALENDAR_BRAND } : undefined}
