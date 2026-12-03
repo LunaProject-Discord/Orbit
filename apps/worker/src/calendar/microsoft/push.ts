@@ -46,13 +46,19 @@ export async function maintainMicrosoftPush(
       at + SUBSCRIPTION_LIFETIME_MS,
     ).toISOString();
     try {
+      const notificationUrl = microsoftCalendarWebhookUrl(
+        ctx.webhookBaseUrl,
+        ctx.account.id,
+        row.id,
+      );
       let saved: { id: string; expiresAt: Date } | null = null;
       if (row.pushChannelId) {
         try {
+          // 受け口の URL (WEBHOOK_PUBLIC_URL) を変えた場合に備えて、延長のたびに今の URL も渡す。
           const renewed = await graph.request<Subscription>(
             "PATCH",
             `/subscriptions/${encodeURIComponent(row.pushChannelId)}`,
-            { body: { expirationDateTime } },
+            { body: { expirationDateTime, notificationUrl } },
           );
           saved = {
             id: row.pushChannelId,
@@ -68,11 +74,6 @@ export async function maintainMicrosoftPush(
         }
       }
       if (!saved) {
-        const notificationUrl = microsoftCalendarWebhookUrl(
-          ctx.webhookBaseUrl,
-          ctx.account.id,
-          row.id,
-        );
         const created = await graph.request<Subscription>(
           "POST",
           "/subscriptions",

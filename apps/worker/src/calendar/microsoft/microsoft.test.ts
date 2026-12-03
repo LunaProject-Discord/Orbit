@@ -1071,6 +1071,12 @@ describe("Microsoft の変更通知", () => {
     graph.requests = [];
     await provider.maintainPush?.(ctx, [near]);
     expect(graph.requests.map((r) => r.method)).toEqual(["PATCH"]);
+    // 受け口の URL (WEBHOOK_PUBLIC_URL) を変えた場合に備えて、延長のときも今の URL を渡す。
+    expect(graph.requests[0]?.body).toMatchObject({
+      notificationUrl: expect.stringContaining(
+        "/v1/webhooks/microsoft-calendar",
+      ),
+    });
 
     // 期限に余裕があれば何もしない。
     graph.requests = [];

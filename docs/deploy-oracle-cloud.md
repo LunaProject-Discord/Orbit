@@ -285,8 +285,31 @@ Cloudflare については次の点に注意してください。
   `https://orbit.example.com/v1/webhooks/microsoft-calendar` (カレンダー) に届きます。
   Cloudflare の Bot 対策や WAF がこれを止めると、即時の通知が届かず、定期的な確認だけの同期になります (同期自体は続きます)。
   ワーカーのログに購読の失敗 (「Subscription validation request failed. HTTP status code is 'Forbidden'」など) が出る場合は、
-  `/v1/webhooks/` で始まるパスを対象外にするルールを Cloudflare に追加してください。
+  下の「Cloudflare の Bot 対策と変更通知」を見てください。
 - アップロードの大きさの上限 (無料プランは 100 MB のはずです) は、添付の上限 25 MB より大きいので問題ありません。
+
+### Cloudflare の Bot 対策と変更通知
+
+Microsoft Graph の通知は Microsoft (AS8075) のサーバーから届きます。Cloudflare のセキュリティイベントで、
+`/v1/webhooks/` への要求が「Bot Fight Mode」の「Managed Challenge」になっていれば、Bot 対策が止めています。
+
+- 無料プランの Bot Fight モードは、WAF のカスタムルールやページルールで対象外にできません (Cloudflare の説明による)。
+  有料プランの Super Bot Fight モードなら、カスタムルール (パスが `/v1/webhooks/` で始まる、アクションは Skip) で対象外にできます。
+- Bot Fight モードを有効のまま無料プランで直すには、通知だけを Cloudflare を通さないサブドメインで受けます。
+
+1. Cloudflare の DNS に通知専用のサブドメイン (例 `hooks.orbit.example.com`) を、`orbit.example.com` と同じ向き先 (Linode) で足し、
+   プロキシを無効 (グレーの雲) にします。
+2. Linode の Apache に、[`deploy/apache/orbit-webhook-relay.conf`](../deploy/apache/orbit-webhook-relay.conf) を見本にした設定を足します。
+   `/v1/webhooks/` だけを中継し、ほかのパスは 404 にする設定です。Cloudflare を通さないので、証明書はこのサブドメインを含む
+   公的な証明書 (Let's Encrypt など) が要ります (`*.lunaproject.jp` のワイルドカードは `hooks.orbit.lunaproject.jp` のような
+   2 段下のドメインを含まないので、`orbit-hooks.lunaproject.jp` のような 1 段下にするか、`certbot` で取り直してください)。
+3. Oracle Cloud のサーバーの `deploy/.env` に `WEBHOOK_PUBLIC_URL=https://hooks.orbit.example.com` を書き、`docker compose up -d` で反映します。
+   ワーカーが起動すると、購読を新しい URL で作り直します。
+4. 確かめ方: `curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://hooks.orbit.example.com/v1/webhooks/microsoft?validationToken=ok'`
+   が `200` を返し、`https://hooks.orbit.example.com/` が `404` を返せば正しく繋がっています。
+
+グレーの雲のサブドメインは、DNS から Linode のアドレスが分かります。同じ Linode のほかのサイトも、アドレスを直接指定すれば
+Cloudflare を通さずに届くようになるので、気になる場合はほかのサイトの VirtualHost で Cloudflare のアドレス以外からの接続を断ってください。
 
 ## 7. Microsoft と Google の設定を本番用にする
 
@@ -538,6 +561,7 @@ scp <利用者名>@<サーバーの IP アドレス>:orbit-latest.dump.gpg .
 | `SENDER_BRAND_LIST_URL` | | なりすましの警告に使う、有名な会社やサービスの名前と公式のドメインの一覧の取得元。書かなければ Orbit のリポジトリの一覧を使い、ワーカーが 1 日 1 回 raw.githubusercontent.com から取得する (サーバーから外へ HTTPS で出られる必要がある)。空の値を書くと取得せず、サーバーに組み込まれた一覧だけを使う。[sender-auth.md](sender-auth.md) |
 | `SENDER_BRAND_LEARNING` | | 届いたメールから、なりすましの警告に使う組織を自動で足すか (BIMI のロゴの証明書で確かめた送信元の名前とドメイン)。書かなければ足す。`false` にすると足さず、足した組織も使わない。[sender-auth.md](sender-auth.md) |
 | `EXTRA_ALLOWED_ORIGINS` | | Web 以外から API を使うときに許可するオリジン (カンマ区切り)。スマホアプリとデスクトップ版のオリジンは最初から許可しているので、足す必要はない |
+| `WEBHOOK_PUBLIC_URL` | | Microsoft と Google からの変更通知 (Webhook) だけを受ける URL (`https://` から)。空なら `https://<DOMAIN>`。Cloudflare の Bot Fight モードが通知を止める場合に使う (「Cloudflare の Bot 対策と変更通知」) |
 | `BACKUP_HOUR` | | バックアップを取る時刻 (0〜23)。既定は 4 |
 | `BACKUP_KEEP_DAYS` | | バックアップを残す日数。既定は 14 |
 | `BACKUP_PUBLIC_KEY` | | バックアップを暗号化する公開鍵 (`backup-key.sh` が書き込む)。空なら暗号化せずに書き出す |
@@ -554,7 +578,7 @@ scp <利用者名>@<サーバーの IP アドレス>:orbit-latest.dump.gpg .
 | 名前 | 本番での値 |
 | --- | --- |
 | `DATABASE_URL` | `postgres://orbit:<POSTGRES_PASSWORD>@postgres:5432/orbit` |
-| `API_PUBLIC_URL` | `https://<DOMAIN>` (Microsoft Graph の変更通知の受け口にもなる) |
+| `API_PUBLIC_URL` | `https://<DOMAIN>` (`WEBHOOK_PUBLIC_URL` が無ければ、Microsoft Graph の変更通知の受け口にもなる) |
 | `NEXT_PUBLIC_API_URL` | `https://<DOMAIN>` (Web のビルド時に埋め込む) |
 | `ALLOWED_ORIGINS` | `https://<DOMAIN>` と `EXTRA_ALLOWED_ORIGINS` |
 | `MICROSOFT_REDIRECT_URI` | `https://<DOMAIN>/oauth/microsoft` |

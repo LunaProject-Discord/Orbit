@@ -13,6 +13,7 @@ import {
   type SendPayload,
   setActiveBrands,
   sweepAttachments,
+  webhookPublicUrl,
 } from "@orbit/core";
 import {
   createDb,
@@ -80,7 +81,8 @@ const manager = new AccountManager(
   encryptionKey,
   microsoftOAuth,
   // API が公開された HTTPS の URL で動いていれば、Microsoft Graph の変更通知を使う。
-  graphWebhookBaseUrl(process.env.API_PUBLIC_URL),
+  // 通知だけ別のドメインで受ける場合は WEBHOOK_PUBLIC_URL (docs/deploy-oracle-cloud.md)。
+  graphWebhookBaseUrl(webhookPublicUrl(process.env)),
   // 開発用のローカルサーバーを登録できる設定のときは、TLS の無い SMTP も許す。
   process.env.ALLOW_PRIVATE_MAIL_HOSTS === "true",
   googleOAuth,
@@ -112,7 +114,7 @@ const calendarManager = new CalendarSyncManager(db, databaseUrl, {
   encryptionKey,
   google: googleOAuth,
   microsoft: microsoftOAuth,
-  webhookBaseUrl: graphWebhookBaseUrl(process.env.API_PUBLIC_URL),
+  webhookBaseUrl: graphWebhookBaseUrl(webhookPublicUrl(process.env)),
   allowPrivateHosts: process.env.ALLOW_PRIVATE_MAIL_HOSTS === "true",
 });
 await calendarManager.start();

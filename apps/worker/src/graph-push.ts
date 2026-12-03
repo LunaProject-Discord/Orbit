@@ -42,7 +42,8 @@ export async function ensureSubscription(
       const renewed = await client.request<Subscription>(
         "PATCH",
         `/subscriptions/${encodeURIComponent(subscriptionId)}`,
-        { expirationDateTime },
+        // 受け口の URL (WEBHOOK_PUBLIC_URL) を変えた場合に備えて、延長のたびに今の URL も渡す。
+        { expirationDateTime, notificationUrl: options.notificationUrl },
         options.signal,
       );
       return {
