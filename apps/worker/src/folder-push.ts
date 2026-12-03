@@ -252,9 +252,17 @@ export class NotifyWatcher {
         this.connected = true;
         retry = MIN_RETRY_MS;
         warned = false;
+        this.log(
+          "受信トレイ以外のフォルダの変更をすぐに受け取る接続を張りました (NOTIFY、全フォルダ)",
+        );
         // 接続までの間に起きた変化を取りこぼさないよう、一度確認させる。
         this.onEvent({ kind: "folders" });
         await closed;
+        if (!this.closed) {
+          this.log(
+            "フォルダの変更を受け取る接続 (NOTIFY) が切れました。つなぎ直します",
+          );
+        }
       } catch (error) {
         if (!this.closed && !warned) {
           warned = true;
@@ -420,6 +428,12 @@ export class FolderPush {
         (changed) => this.options.onEvent({ kind: "mailbox", path: changed }),
         this.options.log,
         (failed, reason) => this.onGiveUp(failed, reason),
+        (linked, state) =>
+          this.options.log(
+            state === "up"
+              ? `フォルダの変更をすぐに受け取る接続を張りました (IDLE): ${linked}`
+              : `フォルダの変更を受け取る接続 (${linked}) が切れました。つなぎ直します`,
+          ),
       );
       this.watchers.set(path, watcher);
       watcher.watch(path);
