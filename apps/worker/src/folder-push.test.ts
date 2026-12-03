@@ -224,7 +224,7 @@ const CANDIDATES = [
 
 describe("FolderPush", () => {
   it("NOTIFY に対応していれば、接続 1 本で全フォルダの通知を受ける", async () => {
-    const { push, clients, events } = setup({
+    const { push, clients, events, logs } = setup({
       limit: 3,
       clients: () => new FakeClient({ notify: "ok" }),
     });
@@ -232,6 +232,9 @@ describe("FolderPush", () => {
     await settle();
     expect(clients).toHaveLength(1);
     expect(clients[0]?.commands).toEqual(["NOTIFY"]);
+    expect(logs).toEqual([
+      "受信トレイ以外のフォルダの変更をすぐに受け取る接続を張りました (NOTIFY、全フォルダ)",
+    ]);
     expect(clients[0]?.opened).toBe("INBOX");
     expect(push.notifyActive).toBe(true);
     expect(push.isActive("仕事")).toBe(true);
@@ -278,13 +281,19 @@ describe("FolderPush", () => {
   });
 
   it("上限まで、大事なフォルダから順に IDLE し、変化を知らせる", async () => {
-    const { push, clients, events } = setup({
+    const { push, clients, events, logs } = setup({
       limit: 3,
       clients: () => new FakeClient({}),
     });
     push.configure(CANDIDATES, false);
     await settle();
     expect(push.idlePaths).toEqual(["Junk", "Sent", "仕事"]);
+    // 張れたことを、フォルダごとにログへ出す (張れているかを確かめられるように)。
+    expect(logs).toEqual([
+      "フォルダの変更をすぐに受け取る接続を張りました (IDLE): Junk",
+      "フォルダの変更をすぐに受け取る接続を張りました (IDLE): Sent",
+      "フォルダの変更をすぐに受け取る接続を張りました (IDLE): 仕事",
+    ]);
     events.length = 0;
     clients[1]?.emit("exists", { path: "Sent" });
     expect(events).toEqual([{ kind: "mailbox", path: "Sent" }]);

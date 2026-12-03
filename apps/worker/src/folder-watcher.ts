@@ -12,6 +12,8 @@ const MAX_RETRY_MS = 5 * 60_000;
  * 呼び出し側は短い間隔の確認に切り替える。
  * onGiveUp を渡した場合は、繋がらなかった時点でやり直さずに知らせて終わる
  * (張る本数を減らすかどうかを呼び出し側が決める)。
+ * onLink を渡した場合は、接続を張れたときと、張れていた接続が切れたときに知らせる
+ * (張れているかをログで確かめられるようにするため)。
  */
 export class FolderWatcher {
   private path: string | null = null;
@@ -25,6 +27,7 @@ export class FolderWatcher {
     private readonly onChange: (path: string) => void,
     private readonly log: (message: string) => void,
     private readonly onGiveUp?: (path: string, reason: string) => void,
+    private readonly onLink?: (path: string, state: "up" | "down") => void,
   ) {}
 
   /** いま IDLE で通知を受けられているか。 */
@@ -77,9 +80,11 @@ export class FolderWatcher {
         this.connected = true;
         retry = MIN_RETRY_MS;
         warned = false;
+        this.onLink?.(path, "up");
         // 接続までの間に起きた変化を取りこぼさないよう、一度確認させる。
         changed();
         await closed;
+        if (generation === this.generation) this.onLink?.(path, "down");
       } catch (error) {
         const reason =
           (error as { responseText?: string }).responseText ||
