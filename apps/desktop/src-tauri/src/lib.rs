@@ -475,7 +475,11 @@ pub fn run() {
             match (restored, requested) {
                 (Some(session), requested) => {
                     session::restore(&handle, &session)?;
-                    if requested == Some(launch::OrbitApp::Calendar) {
+                    // 再起動では最初の起動の引数がそのまま渡されるので、引数が変わっていない
+                    // (新しく頼まれたのではない) ときは、閉じていたカレンダーを開かない。
+                    if requested == Some(launch::OrbitApp::Calendar)
+                        && session.requested_anew(&session::launch_args())
+                    {
                         launch::open_app(&handle, launch::OrbitApp::Calendar);
                     }
                 }

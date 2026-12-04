@@ -61,6 +61,27 @@ pub struct Session {
     /// 保存した時刻 (UNIX 時間のミリ秒)。
     pub saved_at: u64,
     pub windows: Vec<SavedWindow>,
+    /// 保存したときのアプリの起動の引数 (実行ファイルの名前を除く)。
+    /// 再起動 (Tauri の restart、Windows のインストーラーの起動し直し) では、最初に起動したときの
+    /// 引数 (Orbit Calendar のショートカットの --app=calendar など) がそのまま渡される。
+    /// 同じ引数なら新しく頼まれたものではないので、閉じていたウィンドウを開かない。
+    /// 前の版 (0.4.0) が書いたものには無い (None)。
+    #[serde(default)]
+    pub args: Option<Vec<String>>,
+}
+
+/// いまのアプリの起動の引数 (実行ファイルの名前を除く)。
+pub fn launch_args() -> Vec<String> {
+    std::env::args().skip(1).collect()
+}
+
+impl Session {
+    /// 起動の引数が、再起動の前から引き継いだものではなく、新しく頼まれたものか。
+    /// 引数を書いていない前の版のものは、再起動から引き継いだものとみなす (この一覧は更新のための
+    /// 再起動でだけ書かれるので、新しく頼まれたことはまず無い)。
+    pub fn requested_anew(&self, args: &[String]) -> bool {
+        self.args.as_deref().is_some_and(|saved| saved != args)
+    }
 }
 
 /// 画面からの返事 (ウィンドウの名前 → 開いている画面のパス)。準備していないときは None。
@@ -209,6 +230,7 @@ pub fn prepare_restart(app: &AppHandle) {
     let session = Session {
         saved_at: now_ms(),
         windows: saved,
+        args: Some(launch_args()),
     };
     if let Err(error) = write(app, &session) {
         eprintln!("再起動の前のウィンドウを保存できませんでした: {error}");
@@ -264,6 +286,7 @@ fn sanitize(session: Session, now: u64) -> Option<Session> {
     Some(Session {
         saved_at: session.saved_at,
         windows,
+        args: session.args,
     })
 }
 
@@ -401,6 +424,7 @@ mod tests {
     fn 古い一覧と知らないウィンドウは使わない() {
         let now = 10_000_000;
         let session = Session {
+            args: None,
             saved_at: now - 1_000,
             windows: vec![
                 window("window-2", Some("/mail/compose/abc?window=compose"), true),
@@ -445,6 +469,7 @@ mod tests {
     #[test]
     fn 保存する形() {
         let session = Session {
+            args: Some(vec!["--app=calendar".into()]),
             saved_at: 5,
             windows: vec![SavedWindow {
                 label: "main".into(),
@@ -459,7 +484,8 @@ mod tests {
             json,
             serde_json::json!({
                 "savedAt": 5,
-                "windows": [{ "label": "main", "path": "/mail", "visible": true, "focused": true }]
+                "windows": [{ "label": "main", "path": "/mail", "visible": true, "focused": true }],
+                "args": ["--app=calendar"]
             })
         );
         assert_eq!(serde_json::from_value::<Session>(json).unwrap(), session);
@@ -473,5 +499,22 @@ mod tests {
         assert!(!is_calendar_path("/calendars"));
         assert!(!is_calendar_path("/mail/messages/abc"));
         assert!(!is_calendar_path("/settings/common/about"));
+    }
+
+    #[test]
+    fn 再起動の前から引き継いだ引数では閉じたウィンドウを開かない() {
+        let session = Session {
+            saved_at: 5,
+            windows: Vec::new(),
+            args: Some(vec!["--app=calendar".into()]),
+        };
+        assert!(!session.requested_anew(&["--app=calendar".into()]));
+        assert!(session.requested_anew(&[]));
+        assert!(session.requested_anew(&["--app=mail".into()]));
+        // 前の版 (0.4.0) が書いた、引数を持たないものは、再起動から引き継いだものとみなす。
+        let old: Session =
+            serde_json::from_value(serde_json::json!({ "savedAt": 5, "windows": [] })).unwrap();
+        assert_eq!(old.args, None);
+        assert!(!old.requested_anew(&["--app=calendar".into()]));
     }
 }
