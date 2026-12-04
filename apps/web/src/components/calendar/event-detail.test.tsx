@@ -357,3 +357,78 @@ describe("予定の詳細の通知の表示", () => {
     ).toEqual(["前日 9:00に通知", "当日 8:00にメール"]);
   });
 });
+
+describe("吹き出しの外を押したとき", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let anchor: HTMLElement;
+  let other: HTMLElement;
+
+  beforeEach(() => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    anchor = document.createElement("button");
+    anchor.dataset.calendarItem = invited.id;
+    anchor.append(document.createElement("span"));
+    other = document.createElement("button");
+    other.dataset.calendarItem = "other";
+    document.body.append(container, anchor, other);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    anchor.remove();
+    other.remove();
+  });
+
+  async function press(element: Element) {
+    await act(async () => {
+      for (const type of ["pointerdown", "mousedown"]) {
+        element.dispatchEvent(
+          new MouseEvent(type, { bubbles: true, button: 0 }),
+        );
+      }
+      for (const type of ["pointerup", "mouseup", "click"]) {
+        element.dispatchEvent(
+          new MouseEvent(type, { bubbles: true, button: 0 }),
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+
+  async function renderDetail(onClose: () => void) {
+    await act(async () => {
+      root.render(
+        <EventDetail
+          item={itemOf(invited)}
+          anchor={anchor}
+          calendar={calendar({ source: "google" })}
+          calendarLabel="個人"
+          onEdit={null}
+          onDelete={null}
+          onClose={onClose}
+        />,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+
+  it("開いている予定をもう一度押しても (ダブルクリックの 2 回目など) 閉じない", async () => {
+    const onClose = vi.fn();
+    await renderDetail(onClose);
+    await press(anchor.firstElementChild as Element);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("ほかの予定を押したら閉じる", async () => {
+    const onClose = vi.fn();
+    await renderDetail(onClose);
+    await press(other);
+    expect(onClose).toHaveBeenCalled();
+  });
+});

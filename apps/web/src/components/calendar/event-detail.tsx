@@ -495,6 +495,16 @@ function clippedAnchor(element: HTMLElement) {
   };
 }
 
+/** 押した場所の予定 (data-calendar-item) の key。予定の外なら null。 */
+function pressedItemKey(event: Event | undefined): string | null {
+  const target = event?.target;
+  if (!(target instanceof Element)) return null;
+  return (
+    target.closest<HTMLElement>("[data-calendar-item]")?.dataset.calendarItem ??
+    null
+  );
+}
+
 /**
  * 予定の詳細。広い画面では予定の横に出し、狭い画面では下から出るシートにする。
  */
@@ -520,8 +530,19 @@ export function EventDetail({
   return (
     <Popover
       open={item !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(open, details) => {
+        if (open) return;
+        // 開いている予定をもう一度押した (ダブルクリックの 2 回目など) ときは閉じない。
+        // 閉じると、続くクリックですぐ開き直して吹き出しがちらつく。
+        if (
+          item &&
+          details.reason === "outside-press" &&
+          pressedItemKey(details.event) === item.key
+        ) {
+          details.cancel();
+          return;
+        }
+        onClose();
       }}
     >
       {item && (
