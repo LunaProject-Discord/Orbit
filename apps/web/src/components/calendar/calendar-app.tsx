@@ -10,7 +10,14 @@ import {
   PlusIcon,
   SearchIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { Temporal } from "temporal-polyfill";
 import {
@@ -965,6 +972,19 @@ export function CalendarApp({ user }: { user: User }) {
     });
   };
 
+  // 予定をダブルクリックしたら編集画面を開く (1 回目のクリックで出た詳細の吹き出しは閉じる)。
+  // 書き込めない予定は、詳細の吹き出しのまま。
+  const openEditFromDoubleClick = (event: ReactMouseEvent) => {
+    if (event.button !== 0 || editor !== null) return;
+    const key = (event.target as Element).closest<HTMLElement>(
+      "[data-calendar-item]",
+    )?.dataset.calendarItem;
+    const item = key ? items.find((candidate) => candidate.key === key) : null;
+    if (!item || item.readOnly) return;
+    event.preventDefault();
+    openEdit(item);
+  };
+
   const masterOf = (item: DisplayItem): CalendarEvent | undefined =>
     item.event.parentId ? eventsById.get(item.event.parentId) : item.event;
 
@@ -1855,6 +1875,7 @@ export function CalendarApp({ user }: { user: User }) {
       {/* data-sidebar-resize: サイドバーの開閉の間、幅を少しずつ変える (globals.css)。 */}
       <main
         data-sidebar-resize=""
+        onDoubleClick={openEditFromDoubleClick}
         className="@container/pane relative flex min-w-0 flex-1 flex-col [view-transition-name:app-main]"
       >
         <span
