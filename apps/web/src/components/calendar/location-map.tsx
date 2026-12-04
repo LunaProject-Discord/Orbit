@@ -208,6 +208,23 @@ export function LocationMap({
 }) {
   const target = useLocationMap(location, { delay, enabled });
   if (!target || !location) return null;
+  if (target.embedUrl) {
+    return (
+      <iframe
+        key={target.embedUrl}
+        src={target.embedUrl}
+        title={`${location.trim()} の地図`}
+        loading="lazy"
+        // Maps Embed API のキーはリファラで制限するので、オリジンだけを送る。
+        referrerPolicy="strict-origin-when-cross-origin"
+        allowFullScreen
+        className={cn(
+          "h-48 w-full rounded-lg border-0 bg-muted ring-1 ring-foreground/10",
+          className,
+        )}
+      />
+    );
+  }
   return (
     <LocationMapView
       key={`${target.lat},${target.lon}`}

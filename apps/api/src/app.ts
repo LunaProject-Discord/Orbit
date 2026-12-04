@@ -364,12 +364,22 @@ export function createApp({
     const google = photonConfig.enabled
       ? loadGooglePlacesConfig(process.env)
       : null;
+    // Google マップの埋め込みのキー。画面に見えるので、Places のキー (サーバーの IP で制限) とは分ける。
+    const embedKey = photonConfig.enabled
+      ? process.env.GOOGLE_MAPS_EMBED_API_KEY?.trim() || null
+      : null;
     authed.route(
       "/places",
       placeRoutes({
         places: placeSearch ?? (google ? createGooglePlaces(google) : photon),
         geocoder: placeSearch ?? photon,
         tiles: mapTiles ?? createMapTiles(loadMapTileConfig(process.env)),
+        embed: embedKey
+          ? {
+              apiKey: embedKey,
+              googlePlaces: google ? createGooglePlaces(google) : null,
+            }
+          : null,
       }),
     );
   }
