@@ -17,6 +17,7 @@ import {
 import { useEffect, useId, useState } from "react";
 import { CalendarPicker } from "@/components/calendar/calendar-picker";
 import { LocationInput } from "@/components/calendar/location-input";
+import { LocationMap } from "@/components/calendar/location-map";
 import {
   ReminderValueInput,
   useRowKeys,
@@ -575,6 +576,7 @@ export function EventEditor({
               value={form.location}
               onValueChange={(value) => set("location", value)}
             />
+            <LocationMap location={form.location} delay={800} />
           </Field>
           <Field icon={BellIcon}>
             {/* biome-ignore lint/a11y/noLabelWithoutControl: Checkbox が中の入力になる */}

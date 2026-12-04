@@ -29,6 +29,11 @@ import {
   verifyEmailForDisabledUser,
 } from "./lib/login-policy.js";
 import {
+  createMapTiles,
+  loadMapTileConfig,
+  type MapTileService,
+} from "./lib/map-tiles.js";
+import {
   createPlaceSearch,
   loadPlaceSearchConfig,
   type PlaceSearchService,
@@ -125,6 +130,8 @@ export type AppOptions = {
   senderIcons?: SenderIconService;
   /** 施設・住所の検索 (予定の場所の候補)。省略すると環境変数から作る。 */
   placeSearch?: PlaceSearchService;
+  /** 予定の場所の地図の画像。省略すると環境変数から作る。 */
+  mapTiles?: MapTileService;
 };
 
 export function createApp({
@@ -149,6 +156,7 @@ export function createApp({
   appReleasesDir,
   senderIcons,
   placeSearch,
+  mapTiles,
   publicUrl,
 }: AppOptions) {
   const app = new Hono();
@@ -350,6 +358,7 @@ export function createApp({
     placeRoutes({
       places:
         placeSearch ?? createPlaceSearch(loadPlaceSearchConfig(process.env)),
+      tiles: mapTiles ?? createMapTiles(loadMapTileConfig(process.env)),
     }),
   );
   authed.route("/attachments", attachmentRoutes({ db, hub }));

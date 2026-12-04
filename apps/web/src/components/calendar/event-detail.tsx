@@ -15,6 +15,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useMemo } from "react";
+import { LocationMap } from "@/components/calendar/location-map";
 import { PendingBadge } from "@/components/calendar/pending-badge";
 import {
   RsvpButtons,
@@ -307,12 +308,15 @@ function DetailBody({
           </p>
         )}
         {event.location && (
-          <p className="flex items-start gap-3">
+          <div className="flex items-start gap-3">
             <MapPinIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <span className="break-words" data-selectable>
-              {event.location}
-            </span>
-          </p>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <span className="break-words" data-selectable>
+                {event.location}
+              </span>
+              <LocationMap location={event.location} />
+            </div>
+          </div>
         )}
         {reminders.length > 0 && (
           <p className="flex items-start gap-3">

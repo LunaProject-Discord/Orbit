@@ -784,3 +784,41 @@ export async function searchPlaces(
   });
   return (await response.json()) as PlaceSearchResponse;
 }
+
+export type GeocodeResponse =
+  | { enabled: false }
+  | {
+      enabled: true;
+      /** 地図で表せる場所と言い切れなければ null。 */
+      place: Place | null;
+      attribution: string;
+      /** 地図の画像の出典と最大の拡大率。サーバーが地図の画像を止めていれば null。 */
+      tiles: { attribution: string; maxZoom: number } | null;
+    };
+
+/** 予定の「場所」の文字を地図の位置にする (サーバーが地図サービスへ中継する)。 */
+export async function geocodeLocation(
+  q: string,
+  options: { lang?: string; timeZone?: string; signal?: AbortSignal } = {},
+): Promise<GeocodeResponse> {
+  const query = new URLSearchParams({ q });
+  if (options.lang) query.set("lang", options.lang);
+  if (options.timeZone) query.set("tz", options.timeZone);
+  const response = await apiFetch(`/v1/places/geocode?${query}`, {
+    signal: options.signal,
+  });
+  return (await response.json()) as GeocodeResponse;
+}
+
+/** 地図の画像 (256px 四方のタイル) を取得する。 */
+export async function fetchMapTile(
+  z: number,
+  x: number,
+  y: number,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await apiFetch(`/v1/places/tiles/${z}/${x}/${y}`, {
+    signal,
+  });
+  return await response.blob();
+}
