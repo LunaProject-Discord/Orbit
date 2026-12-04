@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { AppUpdateState } from "@/lib/app-update";
 import type { DesktopBodyStatus } from "@/lib/app-update/body";
-import { bodyUpdateView } from "./about-settings";
+import { bodyUpdateView, updateNotice } from "./about-settings";
 
 const status = (over: Partial<DesktopBodyStatus> = {}): DesktopBodyStatus => ({
   configured: true,
@@ -65,7 +66,7 @@ describe("アプリ本体の更新の表示", () => {
     ).toMatchObject({ working: true });
   });
 
-  it("新しい版があれば「更新して再起動」、取得済みなら「今すぐ更新」、入れ終えていれば「今すぐ再起動」", () => {
+  it("新しい版・取得済み・入れ終えた のどれでも、入れて再起動するボタンを出す", () => {
     expect(
       bodyUpdateView(
         status({ phase: { kind: "available", version: "0.3.0" } }),
@@ -105,5 +106,62 @@ describe("アプリ本体の更新の表示", () => {
       tone: "muted",
       canCheck: true,
     });
+  });
+});
+
+describe("更新の知らせ", () => {
+  const base: AppUpdateState = {
+    native: null,
+    nativeTooOld: false,
+    status: { kind: "idle" },
+    server: null,
+    compatibility: "ok",
+    body: { kind: "none" },
+  };
+
+  it("入れられる更新が無ければ出さない", () => {
+    expect(updateNotice(base)).toBeNull();
+    expect(
+      updateNotice({ ...base, body: { kind: "desktop", status: status() } }),
+    ).toBeNull();
+  });
+
+  it("アプリ本体の新しい版は、見つかった・用意した・入れた のどれでも同じ形で知らせる", () => {
+    for (const over of [
+      { phase: { kind: "available", version: "0.3.0" } },
+      { pending: "0.3.0" },
+      { installed: "0.3.0" },
+    ] as const) {
+      expect(
+        updateNotice({
+          ...base,
+          body: { kind: "desktop", status: status(over) },
+        }),
+      ).toEqual({
+        kind: "body",
+        key: "body:0.3.0",
+        title: "Orbit v0.3.0 があります",
+      });
+    }
+  });
+
+  it("画面の新しい版を用意したら知らせる。本体の更新があればそちらを優先する", () => {
+    const ready = {
+      ...base,
+      status: { kind: "ready", version: "20261204051300" },
+    } as const;
+    expect(updateNotice(ready)).toMatchObject({
+      kind: "screen",
+      key: "screen:20261204051300",
+    });
+    expect(updateNotice(ready)?.title).toMatch(
+      /^新しい画面 \(.+\) があります$/,
+    );
+    expect(
+      updateNotice({
+        ...ready,
+        body: { kind: "desktop", status: status({ pending: "0.3.0" }) },
+      }),
+    ).toMatchObject({ kind: "body" });
   });
 });

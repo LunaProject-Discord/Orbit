@@ -264,7 +264,7 @@ pub fn native_update_check(app: AppHandle) {
     check(app, true);
 }
 
-/// 画面の「更新して再起動」「今すぐ更新」「再起動」から呼ぶ。
+/// 画面の「更新して再起動」(設定と、画面の下の知らせ) から呼ぶ。
 /// 取得済みの更新 (pending) があれば入れて再起動し、入れ終えていれば (installed) 再起動するだけ。
 /// 見つかっただけの更新 (available) は、取得してから入れて再起動する。
 #[tauri::command]

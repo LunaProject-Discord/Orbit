@@ -269,11 +269,13 @@ export function AboutSettings() {
                 icon={
                   working
                     ? null
-                    : tone === "error"
-                      ? CircleAlertIcon
-                      : tone === "ok"
-                        ? CircleCheckIcon
-                        : null
+                    : status.kind === "ready"
+                      ? CircleArrowUpIcon
+                      : tone === "error"
+                        ? CircleAlertIcon
+                        : tone === "ok"
+                          ? CircleCheckIcon
+                          : null
                 }
                 spin={working}
               >
@@ -300,7 +302,7 @@ export function AboutSettings() {
                   onClick={() => void run(applyAppUpdate)}
                 >
                   <DownloadIcon />
-                  {isDesktopApp() ? "再起動して切り替える" : "今すぐ切り替える"}
+                  {UPDATE_RESTART_LABEL}
                 </Button>
               )}
             </div>
@@ -425,11 +427,53 @@ export function bodyUpdateView(
   }
 }
 
-const INSTALL_LABEL = {
-  "update-restart": "更新して再起動",
-  "install-now": "今すぐ更新",
-  restart: "今すぐ再起動",
-} as const;
+/**
+ * 更新を入れて切り替えるボタンの文言。アプリ本体の更新と画面の更新、設定と画面の下の知らせで
+ * 同じにする (どれも押すとアプリが再起動する。スマホアプリの画面の更新は読み込み直す)。
+ */
+export const UPDATE_RESTART_LABEL = "更新して再起動";
+
+/** 画面の下に出す更新の知らせ。kind は押したときに入れる更新。 */
+export type UpdateNotice = {
+  kind: "body" | "screen";
+  /** 同じ知らせを何度も出さないための鍵 (更新の種類と版)。 */
+  key: string;
+  title: string;
+};
+
+/**
+ * いま入れられる更新があれば、その知らせを返す。アプリ本体の更新を優先する
+ * (本体を入れ替えると、同梱の新しい画面に切り替わるため)。
+ */
+export function updateNotice(state: AppUpdateState): UpdateNotice | null {
+  const { body, server, status } = state;
+  if (body.kind === "desktop") {
+    const view = bodyUpdateView(body.status, server?.updates.appUpdate ?? null);
+    const phase = body.status.phase;
+    const version =
+      phase?.kind === "available"
+        ? phase.version
+        : (body.status.pending ?? body.status.installed);
+    if (view.install && version) {
+      return {
+        kind: "body",
+        key: `body:${version}`,
+        title: `Orbit v${version} があります`,
+      };
+    }
+  }
+  if (status.kind === "ready") {
+    const built = formatBuildVersion(status.version);
+    return {
+      kind: "screen",
+      key: `screen:${status.version}`,
+      title: built
+        ? `新しい画面 (${built}) があります`
+        : "新しい画面があります",
+    };
+  }
+  return null;
+}
 
 /**
  * アプリ本体の更新 (lib/app-update/body.ts)。接続先のサーバーが配る版に揃える。
@@ -471,7 +515,7 @@ function BodyUpdateSection({ update }: { update: AppUpdateState }) {
           icon={
             view.working
               ? null
-              : view.install === "update-restart"
+              : view.install
                 ? CircleArrowUpIcon
                 : view.tone === "error"
                   ? CircleAlertIcon
@@ -504,7 +548,7 @@ function BodyUpdateSection({ update }: { update: AppUpdateState }) {
                 onClick={() => void run(installDesktopUpdateNow)}
               >
                 <DownloadIcon />
-                {INSTALL_LABEL[view.install]}
+                {UPDATE_RESTART_LABEL}
               </Button>
             )}
           </div>
