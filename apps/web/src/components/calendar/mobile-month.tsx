@@ -34,7 +34,7 @@ const WEEK_ROW = 48;
 /** 広げた表示で、1 つの予定の帯の高さ (px)。 */
 const CHIP_ROW = 16;
 /** 広げた表示で、日付の数字の部分の高さ (px)。 */
-const CELL_HEAD = 30;
+const CELL_HEAD = 34;
 /** 広げた表示にしているかを端末に覚えておく key。 */
 const EXPANDED_KEY = "calendar.month-expanded";
 /** 同じ日をこの時間のうちにもう一度押したら、2 度押し (ダブルタップ) とみなす (ms)。 */
@@ -446,8 +446,11 @@ const HANDLE_SWIPE_PX = 16;
 /** つまみの行の高さ (px)。 */
 const HANDLE_HEIGHT = 20;
 
-/** 広げた表示で、予定の題名の帯が始まる高さ (日の上の余白 4px + 日付 28px + 間 2px)。 */
-const CHIPS_TOP = 34;
+/**
+ * 広げた表示で、予定の題名の帯が始まる高さ (日の上の余白 4px + 日付 28px + 今日を選んだときの
+ * 外側の輪が出る 4px + 間 2px)。輪が帯の下に隠れないようにする。
+ */
+const CHIPS_TOP = 38;
 
 /**
  * 広げた表示の、週の予定の題名。日をまたぐ予定は 1 本の帯にし、同じ予定は週の中で同じ段に
