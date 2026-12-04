@@ -245,13 +245,13 @@ export function MobileMonth({
                   : "text-foreground",
                 outside && "text-muted-foreground/50!",
                 // 選んだ日は前景色で塗る (今日の桃色と区別でき、ライト・ダークどちらでも目立つ)。
-                // 今日を選んでいるときは、桃色のまま内側に輪を付ける (外側に出すと、日のボタンの overflow-hidden で欠ける)。
+                // 今日を選んでいるときは、桃色のまま外側に輪を付ける (輪は丸の外へ 4px 出る。日の上の余白 pt-1 と、丸を日の中央に置くことで、overflow-hidden でも切れない)。
                 isSelected &&
                   !isToday &&
                   "bg-foreground font-semibold text-background!",
                 isSelected &&
                   isToday &&
-                  "border-2 border-foreground bg-clip-padding shadow-[inset_0_0_0_2px_var(--background)]",
+                  "ring-2 ring-foreground ring-offset-2 ring-offset-background",
                 isToday && "font-semibold text-white!",
               )}
               style={isToday ? { background: CALENDAR_BRAND } : undefined}
