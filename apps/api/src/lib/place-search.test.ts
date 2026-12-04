@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPlaceSearch,
   formatAddress,
+  kanjiToNumber,
   loadPlaceSearchConfig,
+  matchAddress,
   matchLocation,
+  normalizeJapaneseAddress,
   toPlace,
+  townLevelQuery,
 } from "./place-search.js";
 
 const tokyoStation = {
@@ -197,7 +201,7 @@ describe("場所の文字を地図の位置にする", () => {
     expect(matchLocation(station.label, [station])).toBe(station);
     expect(matchLocation("東京駅", [station])).toBe(station);
     expect(matchLocation("東京駅 八重洲口", [station])).toBe(station);
-    expect(matchLocation("東京都渋谷区神南1丁目", [street])).toBeNull();
+    expect(matchLocation("東京都渋谷区神南1丁目", [street])).toBe(street);
     expect(matchLocation("東京都渋谷区神南一丁目", [street])).toBe(street);
   });
 
@@ -205,5 +209,72 @@ describe("場所の文字を地図の位置にする", () => {
     expect(matchLocation("本社 会議室A", [hq])).toBeNull();
     expect(matchLocation("さくら歯科", [station])).toBeNull();
     expect(matchLocation("", [station])).toBeNull();
+  });
+});
+
+describe("手入力の住所", () => {
+  const town = {
+    id: "W3",
+    name: null,
+    address: "〒150-0041 東京都渋谷区神南一丁目",
+    label: "〒150-0041 東京都渋谷区神南一丁目",
+    lat: 1,
+    lon: 2,
+  };
+
+  it("漢数字・丁目・番・号・郵便番号の書き方をそろえる", () => {
+    expect(kanjiToNumber("二十三")).toBe(23);
+    expect(kanjiToNumber("一〇三")).toBe(103);
+    expect(
+      normalizeJapaneseAddress("〒150-0041 東京都渋谷区神南一丁目2番3号"),
+    ).toEqual({
+      postcode: "1500041",
+      body: "東京都渋谷区神南1-2-3",
+    });
+    expect(normalizeJapaneseAddress("東京都渋谷区神南１－２－３").body).toBe(
+      "東京都渋谷区神南1-2-3",
+    );
+    expect(normalizeJapaneseAddress("神南1ー2の3 ABCビル").body).toBe(
+      "神南1-2-3abcビル",
+    );
+    // 地名の中の漢数字は変えない。
+    expect(normalizeJapaneseAddress("千代田区九段南一丁目").body).toBe(
+      "千代田区九段南1",
+    );
+  });
+
+  it("番地まで入れた住所は、丁目までの地図データと前から合えば同じ場所にする", () => {
+    for (const input of [
+      "東京都渋谷区神南1-2-3",
+      "渋谷区神南一丁目2番3号",
+      "〒150-0041 東京都渋谷区神南1丁目2-3 ABCビル 5F",
+      "150-0041",
+      "東京都渋谷区神南",
+    ]) {
+      expect(matchAddress(input, town), input).toBe(true);
+    }
+  });
+
+  it("違う丁目・違う郵便番号・市区町村までの住所・住所でない文字は同じ場所にしない", () => {
+    for (const input of [
+      "東京都渋谷区神南12-3",
+      "〒150-0042 東京都渋谷区神南1-2-3",
+      "東京都渋谷区",
+      "本社 会議室A",
+      "神南1-2-3",
+    ]) {
+      expect(matchAddress(input, town), input).toBe(false);
+    }
+  });
+
+  it("番地を外して丁目までで探し直す語を作る", () => {
+    expect(townLevelQuery("東京都渋谷区神南1-2-3")).toBe(
+      "東京都渋谷区神南1丁目",
+    );
+    expect(townLevelQuery("渋谷区神南一丁目2番3号 ABCビル")).toBe(
+      "渋谷区神南1丁目",
+    );
+    expect(townLevelQuery("東京都渋谷区神南1丁目")).toBeNull();
+    expect(townLevelQuery("本社 会議室A")).toBeNull();
   });
 });

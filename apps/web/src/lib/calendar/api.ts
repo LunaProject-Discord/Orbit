@@ -836,3 +836,17 @@ export async function fetchMapTile(
   });
   return await response.blob();
 }
+
+/**
+ * 候補から選んだ場所を覚えてもらう。地図を出すときに、名前の照らし合わせに頼らずその場所を使う
+ * (Google マップの名前と候補の名前が違っても地図が出るように)。
+ */
+export async function recordPlacePick(
+  location: string,
+  place: Pick<Place, "id" | "lat" | "lon">,
+): Promise<void> {
+  await apiFetch("/v1/places/picks", {
+    method: "POST",
+    body: { location, place: { id: place.id, lat: place.lat, lon: place.lon } },
+  });
+}

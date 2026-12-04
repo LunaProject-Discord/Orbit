@@ -7,6 +7,7 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -2027,4 +2028,30 @@ export const eventConflicts = pgTable(
       .where(sql`${t.resolvedAt} is null`),
     index("event_conflicts_created_idx").on(t.createdAt),
   ],
+);
+
+/**
+ * 予定の「場所」の候補から選んだ場所 (選んだ文字 → 地図の位置)。地図を出すときに、名前の照らし合わせに頼らず
+ * 選んだ場所そのものを使うために覚えておく。
+ * - Google Places の場所は place_id だけを持つ (利用規約で保存してよいのは place_id だけ)。
+ * - OpenStreetMap (Photon) の場所は緯度・経度を持つ。
+ */
+export const placePicks = pgTable(
+  "place_picks",
+  {
+    id: id(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** 選んだときに「場所」に入れた文字を、照らし合わせ用にそろえたもの (placeKey)。 */
+    locationKey: text().notNull(),
+    /** google: placeId を持つ。osm: lat / lon を持つ。 */
+    provider: text().$type<"google" | "osm">().notNull(),
+    placeId: text(),
+    lat: doublePrecision(),
+    lon: doublePrecision(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("place_picks_user_key_idx").on(t.userId, t.locationKey)],
 );
