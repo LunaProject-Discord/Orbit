@@ -175,26 +175,12 @@ function ProgressBar({ value }: { value: number }) {
 
 export function AboutSettings() {
   const update = useAppUpdate();
-  const { native, nativeTooOld, status, server } = update;
+  const { native, server } = update;
   const serverUrl = apiUrl();
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     void refreshServerInfo();
   }, []);
-  const inApp = isDesktopApp() || isNativeApp();
   const builtAt = formatBuildVersion(BUILD_VERSION);
-  const { text, tone } = statusText(status);
-  const working =
-    busy || status.kind === "checking" || status.kind === "downloading";
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    try {
-      await action();
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <>
@@ -244,69 +230,7 @@ export function AboutSettings() {
         )}
       </section>
 
-      <BodyUpdateSection update={update} />
-
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <h3 className="font-semibold text-base">画面の更新</h3>
-          <p className="text-muted-foreground text-sm">
-            {inApp
-              ? "サーバーに新しい画面が配置されると、裏で取得して、次に起動したときに切り替えます。署名を確認してから使うので、改ざんされた画面は使いません。アプリ本体の機能が変わったときは、アプリの更新が必要です。"
-              : "Web 版は、開くたびにサーバーの新しい画面を自動で読み込みます。"}
-          </p>
-        </div>
-        {inApp && native && (
-          // 設定のほかの行 (settings-view.tsx の SettingRow) と同じく、状態を左、ボタンを右に置く。
-          // 縦に重ねると、状態のアイコンとボタンのアイコン・文字の左端がそろわないため。
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-3 py-2.5">
-            {nativeTooOld ? (
-              <StatusLine tone="error" icon={CircleAlertIcon}>
-                アプリ本体が古いため、画面の更新を確認できません。アプリを更新してください。
-              </StatusLine>
-            ) : (
-              <StatusLine
-                tone={tone}
-                icon={
-                  working
-                    ? null
-                    : tone === "error"
-                      ? CircleAlertIcon
-                      : tone === "ok"
-                        ? CircleCheckIcon
-                        : null
-                }
-                spin={working}
-              >
-                {text}
-                {status.kind === "downloading" && status.progress !== null && (
-                  <ProgressBar value={status.progress} />
-                )}
-              </StatusLine>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={working || status.kind === "disabled"}
-                onClick={() => void run(checkForAppUpdate)}
-              >
-                <RefreshCwIcon />
-                更新を確認
-              </Button>
-              {status.kind === "ready" && (
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void run(applyAppUpdate)}
-                >
-                  <DownloadIcon />
-                  {isDesktopApp() ? "再起動して切り替える" : "今すぐ切り替える"}
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-      </section>
+      <UpdateSection update={update} />
 
       {isNativeApp() && backLogEnabled() && <BackLogSection />}
     </>
@@ -425,21 +349,96 @@ export function bodyUpdateView(
   }
 }
 
-const INSTALL_LABEL = {
-  "update-restart": "更新して再起動",
-  "install-now": "今すぐ更新",
-  restart: "今すぐ再起動",
-} as const;
+/**
+ * 更新を入れて切り替えるボタンの文言。アプリ本体の更新と画面の更新、設定と画面の下の知らせで
+ * 同じにする (どれも押すとアプリが再起動する。スマホアプリの画面の更新は読み込み直す)。
+ */
+export const UPDATE_RESTART_LABEL = "更新して再起動";
+
+/** 画面の下に出す更新の知らせ。kind は押したときに入れる更新。 */
+export type UpdateNotice = {
+  kind: "body" | "screen";
+  /** 同じ知らせを何度も出さないための鍵 (更新の種類と版)。 */
+  key: string;
+  title: string;
+};
 
 /**
- * アプリ本体の更新 (lib/app-update/body.ts)。接続先のサーバーが配る版に揃える。
- * 確認中・取得中・入れ替え待ちなどの状態は、OS のダイアログではなくここに出す。
- * デスクトップ版だけ。スマホアプリの本体はアプリストアで更新するので出さない。
+ * いま入れられる更新があれば、その知らせを返す。アプリ本体の更新を優先する
+ * (本体を入れ替えると、同梱の新しい画面に切り替わるため)。
  */
-function BodyUpdateSection({ update }: { update: AppUpdateState }) {
+export function updateNotice(state: AppUpdateState): UpdateNotice | null {
+  const { body, server, status } = state;
+  if (body.kind === "desktop") {
+    const view = bodyUpdateView(body.status, server?.updates.appUpdate ?? null);
+    const phase = body.status.phase;
+    const version =
+      phase?.kind === "available"
+        ? phase.version
+        : (body.status.pending ?? body.status.installed);
+    if (view.install && version) {
+      return {
+        kind: "body",
+        key: `body:${version}`,
+        title: `Orbit v${version} があります`,
+      };
+    }
+  }
+  if (status.kind === "ready") {
+    const built = formatBuildVersion(status.version);
+    return {
+      kind: "screen",
+      key: `screen:${status.version}`,
+      title: built
+        ? `新しい画面 (${built}) があります`
+        : "新しい画面があります",
+    };
+  }
+  return null;
+}
+
+/** 押すと入れる更新。アプリ本体を優先する (本体を入れ替えると、同梱の新しい画面に切り替わるため)。 */
+export function installTarget(state: AppUpdateState): "body" | "screen" | null {
+  return updateNotice(state)?.kind ?? null;
+}
+
+/**
+ * 入れられる更新をまとめて入れて再起動する。本体の更新があれば本体を入れる (取得済みの画面は
+ * 使わず、新しい本体に同梱の画面で起動し、サーバーにさらに新しい画面があれば次の確認で取得する)。
+ * 本体の更新が無ければ、取得済みの画面に切り替える。
+ */
+export async function installUpdates(state: AppUpdateState): Promise<void> {
+  const target = installTarget(state);
+  if (target === "body") await installDesktopUpdateNow();
+  else if (target === "screen") await applyAppUpdate();
+}
+
+/** アプリ本体と画面の更新をまとめて確かめる。 */
+async function checkUpdates(): Promise<void> {
+  await Promise.all([refreshServerInfo(true), checkForAppUpdate()]);
+}
+
+/** 状態の 1 行の上に置く見出し (アプリ本体 / 画面)。文字の左端を状態の文に合わせる。 */
+function UpdateRow(props: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 py-2.5">
+      <span className="pl-6 text-muted-foreground text-xs">{props.label}</span>
+      {/* StatusLine は横並びの中で使う前提 (basis-48) なので、横並びの箱に入れる。 */}
+      <div className="flex">{props.children}</div>
+    </div>
+  );
+}
+
+/**
+ * 更新。アプリ本体 (デスクトップ版だけ) と画面の状態を並べ、ボタンは 1 組にする。
+ * 「更新を確認」は両方を確かめ、「更新して再起動」は入れられる更新をまとめて入れる。
+ * 確認中・取得中・入れ替え待ちなどの状態は、OS のダイアログではなくここに出す。
+ * スマホアプリの本体はアプリストアで更新するので出さない。
+ */
+function UpdateSection({ update }: { update: AppUpdateState }) {
   const [busy, setBusy] = useState(false);
-  const { body, server } = update;
-  if (body.kind === "none") return null;
+  const { body, server, native, nativeTooOld, status } = update;
+  const inApp = isDesktopApp() || isNativeApp();
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -454,62 +453,116 @@ function BodyUpdateSection({ update }: { update: AppUpdateState }) {
     }
   }
 
-  const view = bodyUpdateView(body.status, server?.updates.appUpdate ?? null);
-  const disabled = busy || view.working;
+  const bodyView =
+    body.kind === "desktop"
+      ? bodyUpdateView(body.status, server?.updates.appUpdate ?? null)
+      : null;
+  const screen = statusText(status);
+  const screenWorking =
+    status.kind === "checking" || status.kind === "downloading";
+  const showScreen = inApp && native !== null;
+  const working = busy || screenWorking || (bodyView?.working ?? false);
+  const canCheck =
+    (bodyView?.canCheck ?? false) ||
+    (showScreen && !nativeTooOld && status.kind !== "disabled");
+  const target = installTarget(update);
 
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 className="font-semibold text-base">アプリ本体の更新</h3>
+        <h3 className="font-semibold text-base">更新</h3>
         <p className="text-muted-foreground text-sm">
-          アプリ本体は、接続先のサーバーが配る版に更新します。サーバーの版が固定されていれば、アプリもその版に揃います。
+          {!inApp
+            ? "Web 版は、開くたびにサーバーの新しい画面を自動で読み込みます。"
+            : bodyView
+              ? "アプリ本体は接続先のサーバーが配る版に、画面はサーバーに配置された新しい版に更新します。サーバーの版が固定されていれば、アプリもその版に揃います。画面は署名を確認してから使うので、改ざんされた画面は使いません。「更新して再起動」を押すと、入れられる更新をまとめて入れます。"
+              : "サーバーに新しい画面が配置されると、裏で取得して、次に起動したときに切り替えます。署名を確認してから使うので、改ざんされた画面は使いません。アプリ本体の機能が変わったときは、アプリの更新が必要です。"}
         </p>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-3 py-2.5">
-        <StatusLine
-          tone={view.tone}
-          icon={
-            view.working
-              ? null
-              : view.install === "update-restart"
-                ? CircleArrowUpIcon
-                : view.tone === "error"
-                  ? CircleAlertIcon
-                  : view.tone === "ok"
-                    ? CircleCheckIcon
-                    : null
-          }
-          spin={view.working}
-        >
-          {view.text}
-          {view.progress !== null && <ProgressBar value={view.progress} />}
-        </StatusLine>
-        {(view.canCheck || view.install) && (
-          <div className="flex flex-wrap gap-2">
-            {view.canCheck && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={() => void run(() => refreshServerInfo(true))}
+      {(bodyView || showScreen) && (
+        <div className="flex flex-col divide-y rounded-lg border px-3">
+          {bodyView && (
+            <UpdateRow label="アプリ本体">
+              <StatusLine
+                tone={bodyView.tone}
+                icon={
+                  bodyView.working
+                    ? null
+                    : bodyView.install
+                      ? CircleArrowUpIcon
+                      : bodyView.tone === "error"
+                        ? CircleAlertIcon
+                        : bodyView.tone === "ok"
+                          ? CircleCheckIcon
+                          : null
+                }
+                spin={bodyView.working}
               >
-                <RefreshCwIcon />
-                更新を確認
-              </Button>
-            )}
-            {view.install && (
-              <Button
-                size="sm"
-                disabled={disabled}
-                onClick={() => void run(installDesktopUpdateNow)}
-              >
-                <DownloadIcon />
-                {INSTALL_LABEL[view.install]}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
+                {bodyView.text}
+                {bodyView.progress !== null && (
+                  <ProgressBar value={bodyView.progress} />
+                )}
+              </StatusLine>
+            </UpdateRow>
+          )}
+          {showScreen && (
+            <UpdateRow label="画面">
+              {nativeTooOld ? (
+                <StatusLine tone="error" icon={CircleAlertIcon}>
+                  アプリ本体が古いため、画面の更新を確認できません。アプリを更新してください。
+                </StatusLine>
+              ) : (
+                <StatusLine
+                  tone={screen.tone}
+                  icon={
+                    screenWorking
+                      ? null
+                      : status.kind === "ready"
+                        ? CircleArrowUpIcon
+                        : screen.tone === "error"
+                          ? CircleAlertIcon
+                          : screen.tone === "ok"
+                            ? CircleCheckIcon
+                            : null
+                  }
+                  spin={screenWorking}
+                >
+                  {screen.text}
+                  {status.kind === "downloading" &&
+                    status.progress !== null && (
+                      <ProgressBar value={status.progress} />
+                    )}
+                </StatusLine>
+              )}
+            </UpdateRow>
+          )}
+          {(canCheck || target) && (
+            <div className="flex flex-wrap justify-end gap-2 py-2.5">
+              {canCheck && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={working}
+                  onClick={() => void run(checkUpdates)}
+                >
+                  <RefreshCwIcon />
+                  更新を確認
+                </Button>
+              )}
+              {target && (
+                <Button
+                  size="sm"
+                  disabled={working}
+                  onClick={() => void run(() => installUpdates(update))}
+                >
+                  <DownloadIcon />
+                  {UPDATE_RESTART_LABEL}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
