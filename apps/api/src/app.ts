@@ -29,6 +29,11 @@ import {
   verifyEmailForDisabledUser,
 } from "./lib/login-policy.js";
 import {
+  createPlaceSearch,
+  loadPlaceSearchConfig,
+  type PlaceSearchService,
+} from "./lib/place-search.js";
+import {
   createSenderIconService,
   defaultIconDeps,
   iconCacheBuild,
@@ -53,6 +58,7 @@ import {
 import { calendarRoutes } from "./routes/calendars.js";
 import { contactRoutes } from "./routes/contacts.js";
 import { draftRoutes } from "./routes/drafts.js";
+import { eventLocationRoutes } from "./routes/event-locations.js";
 import { failureRoutes } from "./routes/failures.js";
 import { focusRoutes } from "./routes/focus.js";
 import { invitationPublicRoutes } from "./routes/invitations.js";
@@ -60,6 +66,7 @@ import { mailboxRoutes } from "./routes/mailboxes.js";
 import { messageInviteRoutes } from "./routes/message-invite.js";
 import { messageRoutes } from "./routes/messages.js";
 import { notificationActionRoutes } from "./routes/notification-actions.js";
+import { placeRoutes } from "./routes/places.js";
 import { pushRoutes } from "./routes/push.js";
 import { remoteImageRoutes } from "./routes/remote-images.js";
 import { searchRoutes } from "./routes/search.js";
@@ -116,6 +123,8 @@ export type AppOptions = {
   publicUrl: string;
   /** 差出人のアイコンの取得 (裏の先読みと共有する)。省略すると作る。 */
   senderIcons?: SenderIconService;
+  /** 施設・住所の検索 (予定の場所の候補)。省略すると環境変数から作る。 */
+  placeSearch?: PlaceSearchService;
 };
 
 export function createApp({
@@ -139,6 +148,7 @@ export function createApp({
   updatePolicy,
   appReleasesDir,
   senderIcons,
+  placeSearch,
   publicUrl,
 }: AppOptions) {
   const app = new Hono();
@@ -332,8 +342,16 @@ export function createApp({
   authed.route("/contacts", contactRoutes(deps));
   // 反映されなかった変更 (/calendars/conflicts) は、/calendars/:id より先に登録する。
   authed.route("/calendars/conflicts", calendarConflictRoutes(deps));
+  authed.route("/calendars/locations", eventLocationRoutes(deps));
   authed.route("/calendars", calendarRoutes(deps));
   authed.route("/focus", focusRoutes(deps));
+  authed.route(
+    "/places",
+    placeRoutes({
+      places:
+        placeSearch ?? createPlaceSearch(loadPlaceSearchConfig(process.env)),
+    }),
+  );
   authed.route("/attachments", attachmentRoutes({ db, hub }));
   authed.route("/push", pushRoutes(deps));
   authed.route("/drafts", draftRoutes(deps));

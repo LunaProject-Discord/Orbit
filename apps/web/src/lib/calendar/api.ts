@@ -732,3 +732,55 @@ export async function saveCalendarNotificationSettings(
     },
   });
 }
+
+/** 過去の予定で使った場所 (予定の「場所」の候補)。よく使う・最近使った順。 */
+export type EventLocation = {
+  location: string;
+  count: number;
+  lastAt: string | null;
+  score: number;
+};
+
+export async function getEventLocations(
+  options: { q?: string; limit?: number; signal?: AbortSignal } = {},
+): Promise<EventLocation[]> {
+  const query = new URLSearchParams();
+  if (options.q) query.set("q", options.q);
+  if (options.limit) query.set("limit", String(options.limit));
+  const response = await apiFetch(`/v1/calendars/locations?${query}`, {
+    signal: options.signal,
+  });
+  return ((await response.json()) as { locations: EventLocation[] }).locations;
+}
+
+/** 地図サービスで見つけた施設・住所。 */
+export type Place = {
+  id: string;
+  name: string | null;
+  address: string;
+  /** 選んだときに「場所」に入れる文字列。 */
+  label: string;
+  lat: number;
+  lon: number;
+};
+
+export type PlaceSearchResponse =
+  | { enabled: false }
+  | { enabled: true; places: Place[]; attribution: string };
+
+/**
+ * 施設・住所を探す。問い合わせはサーバーが地図サービスへ中継する (端末から直接は送らない)。
+ * 回数の上限や相手の不調は ApiError (429 / 502) になる。
+ */
+export async function searchPlaces(
+  q: string,
+  options: { lang?: string; timeZone?: string; signal?: AbortSignal } = {},
+): Promise<PlaceSearchResponse> {
+  const query = new URLSearchParams({ q });
+  if (options.lang) query.set("lang", options.lang);
+  if (options.timeZone) query.set("tz", options.timeZone);
+  const response = await apiFetch(`/v1/places/search?${query}`, {
+    signal: options.signal,
+  });
+  return (await response.json()) as PlaceSearchResponse;
+}
