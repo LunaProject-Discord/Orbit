@@ -200,7 +200,7 @@ export function AboutSettings() {
     <>
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <OrbitLogo className="h-8 w-auto" />
+          <OrbitLogo className="h-8 w-auto" product="orbit" />
         </div>
         <p className="text-muted-foreground text-sm">by Luna Project</p>
         <dl className="flex flex-col divide-y rounded-lg border px-3">
