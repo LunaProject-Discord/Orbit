@@ -156,7 +156,9 @@ import {
   isHeld,
   OfflineCalendarClient,
   OfflineUnavailableError,
+  peekSavedCalendars,
   type QueuedOp,
+  saveCalendarsSnapshot,
   useCalendarData,
 } from "@/lib/calendar/offline";
 import {
@@ -623,6 +625,17 @@ export function CalendarApp({ user }: { user: User }) {
   const { data: miniData } = useCalendarData(miniQuery, client);
   // 表示 / 非表示は端末ごと (サーバーへ送らない)。端末に覚えた値を重ねて使う。
   const calendars = useLocalVisibility(syncedCalendars);
+  // 前に取得したカレンダーの一覧 (localStorage の控え)。端末の保存先を開くまでの間、
+  // サイドバーと予定の色に使う (アカウントの一覧と同じく、読み込み中の Skeleton を出さない)。
+  // 予定の作成や「読み込み済み」の判定は、これまでどおり calendars (保存先から読んだもの) で行う。
+  const [savedCalendars] = useState(peekSavedCalendars);
+  const savedShown = useLocalVisibility(
+    syncedCalendars === null ? savedCalendars : null,
+  );
+  const shownCalendars = calendars ?? savedShown;
+  useEffect(() => {
+    if (syncedCalendars) saveCalendarsSnapshot(syncedCalendars);
+  }, [syncedCalendars]);
 
   // 端末に書けなかった (容量不足など)。送信待ちはこのタブのメモリーにしか無い。
   useEffect(() => {
@@ -706,13 +719,16 @@ export function CalendarApp({ user }: { user: User }) {
 
   const calendarIndex = useMemo(() => {
     const map = new Map<string, { calendar: Calendar; index: number }>();
-    for (const [index, calendar] of (calendars ?? []).entries()) {
+    for (const [index, calendar] of (shownCalendars ?? []).entries()) {
       map.set(calendar.id, { calendar, index });
     }
     return map;
-  }, [calendars]);
+  }, [shownCalendars]);
   // 誕生日・祝日のカレンダーは 1 つずつにまとめて出す (色もまとめた先の 1 色)。
-  const merged = useMemo(() => mergeCalendars(calendars ?? []), [calendars]);
+  const merged = useMemo(
+    () => mergeCalendars(shownCalendars ?? []),
+    [shownCalendars],
+  );
   const colorOf = useCallback(
     (calendar: Calendar) => {
       const target = mergeColorSource(calendar, merged);
@@ -726,11 +742,11 @@ export function CalendarApp({ user }: { user: User }) {
   );
   const groups = useMemo(
     () =>
-      groupCalendars(calendars ?? [], accounts, {
+      groupCalendars(shownCalendars ?? [], accounts, {
         // 一覧を取得できなかったときだけ、名前の分からないアカウントのまとまりを出す。
         unknownAccounts: accountsFailed,
       }),
-    [calendars, accounts, accountsFailed],
+    [shownCalendars, accounts, accountsFailed],
   );
   /** 検索欄の calendar: の候補 (サイドバーと同じまとまりのカレンダーの名前)。 */
   const calendarNameOptions = useCallback(
@@ -1267,7 +1283,9 @@ export function CalendarApp({ user }: { user: User }) {
       ),
     );
     setCalendarVisibility(
-      (calendars ?? []).map((other) => [other.id, keep.has(other.id)] as const),
+      (shownCalendars ?? []).map(
+        (other) => [other.id, keep.has(other.id)] as const,
+      ),
     );
   };
 
@@ -1750,7 +1768,7 @@ export function CalendarApp({ user }: { user: User }) {
       user={user}
       groups={groups}
       loading={
-        calendars === null || (loadedAccounts === null && !accountsFailed)
+        shownCalendars === null || (loadedAccounts === null && !accountsFailed)
       }
       colorOf={colorOf}
       today={today}

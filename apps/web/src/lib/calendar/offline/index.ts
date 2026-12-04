@@ -164,6 +164,49 @@ export function openCalendarOffline(
   return opening.then(() => {});
 }
 
+const CALENDARS_KEY = "orbit.calendars.v1";
+
+/**
+ * 前に取得したカレンダーの一覧 (localStorage の控え)。端末の保存先 (IndexedDB) を開くより先に、
+ * 待たずにサイドバーを描くために使う (メールの orbit.sidebar.v1 と同じ考え方)。
+ * ほかの利用者の控えや、カレンダーが 1 つも無い一覧は「控えなし」として null。
+ */
+export function peekSavedCalendars(): Calendar[] | null {
+  if (!sessionUserId || typeof window === "undefined") return null;
+  try {
+    const value: unknown = JSON.parse(
+      window.localStorage.getItem(CALENDARS_KEY) ?? "null",
+    );
+    if (!value || typeof value !== "object") return null;
+    const { userId, calendars } = value as Record<string, unknown>;
+    if (userId !== sessionUserId || !Array.isArray(calendars)) return null;
+    return calendars.length > 0 ? (calendars as Calendar[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 取得したカレンダーの一覧を、次に開いたときすぐ出せるよう控えておく。 */
+export function saveCalendarsSnapshot(calendars: readonly Calendar[]): void {
+  if (!sessionUserId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      CALENDARS_KEY,
+      JSON.stringify({ userId: sessionUserId, calendars }),
+    );
+  } catch {
+    // 置けなくても (容量不足など)、端末の保存先から読める。
+  }
+}
+
+function forgetCalendarsSnapshot(): void {
+  try {
+    window.localStorage.removeItem(CALENDARS_KEY);
+  } catch {
+    // 消せなくても、利用者の ID が違えば使われない。
+  }
+}
+
 /** 保存先を閉じる (内容は残る)。 */
 export function closeCalendarOffline(): void {
   generation += 1;
@@ -179,6 +222,7 @@ export async function clearCalendarOffline(userId: string): Promise<void> {
   const closing = session;
   closeCalendarOffline();
   await closing?.catch(() => {});
+  if (typeof window !== "undefined") forgetCalendarsSnapshot();
   await deleteCalendarStore(userId);
 }
 
