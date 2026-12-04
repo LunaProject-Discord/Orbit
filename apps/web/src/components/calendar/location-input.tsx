@@ -306,14 +306,22 @@ export function LocationInput({
           )}
           {placeItems > 0 && search.attribution && (
             <div className="px-2 pt-1.5 pb-1 text-right text-[11px] text-muted-foreground">
-              <a
-                href={OSM_COPYRIGHT_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="underline-offset-2 hover:underline"
-              >
-                {search.attribution}
-              </a>
+              {search.provider === "google" ? (
+                // Google Places の帰属。Google のロゴの代わりに文字で「Google Maps」と出す
+                // (帰属の決まりで、ロゴが入らないときに認められている書き方)。
+                <span translate="no" className="font-medium">
+                  {search.attribution}
+                </span>
+              ) : (
+                <a
+                  href={OSM_COPYRIGHT_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline-offset-2 hover:underline"
+                >
+                  {search.attribution}
+                </a>
+              )}
             </div>
           )}
         </div>

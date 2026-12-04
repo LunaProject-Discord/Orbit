@@ -24,6 +24,10 @@ import {
 } from "./lib/auth-state.js";
 import type { EventsHub } from "./lib/events-hub.js";
 import {
+  createGooglePlaces,
+  loadGooglePlacesConfig,
+} from "./lib/google-places.js";
+import {
   isPasswordLoginPath,
   passwordLoginEnabled,
   verifyEmailForDisabledUser,
@@ -353,14 +357,22 @@ export function createApp({
   authed.route("/calendars/locations", eventLocationRoutes(deps));
   authed.route("/calendars", calendarRoutes(deps));
   authed.route("/focus", focusRoutes(deps));
-  authed.route(
-    "/places",
-    placeRoutes({
-      places:
-        placeSearch ?? createPlaceSearch(loadPlaceSearchConfig(process.env)),
-      tiles: mapTiles ?? createMapTiles(loadMapTileConfig(process.env)),
-    }),
-  );
+  {
+    const photonConfig = loadPlaceSearchConfig(process.env);
+    const photon = createPlaceSearch(photonConfig);
+    // PLACE_SEARCH=off なら、API キーがあっても候補を出さない。
+    const google = photonConfig.enabled
+      ? loadGooglePlacesConfig(process.env)
+      : null;
+    authed.route(
+      "/places",
+      placeRoutes({
+        places: placeSearch ?? (google ? createGooglePlaces(google) : photon),
+        geocoder: placeSearch ?? photon,
+        tiles: mapTiles ?? createMapTiles(loadMapTileConfig(process.env)),
+      }),
+    );
+  }
   authed.route("/attachments", attachmentRoutes({ db, hub }));
   authed.route("/push", pushRoutes(deps));
   authed.route("/drafts", draftRoutes(deps));

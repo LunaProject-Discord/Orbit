@@ -760,13 +760,22 @@ export type Place = {
   address: string;
   /** 選んだときに「場所」に入れる文字列。 */
   label: string;
-  lat: number;
-  lon: number;
+  /** Google Places の候補には無い。 */
+  lat: number | null;
+  lon: number | null;
 };
 
 export type PlaceSearchResponse =
   | { enabled: false }
-  | { enabled: true; places: Place[]; attribution: string };
+  | {
+      enabled: true;
+      places: Place[];
+      attribution: string;
+      /** 候補を出した地図サービス (osm: OpenStreetMap、google: Google Places)。 */
+      provider?: "osm" | "google";
+      /** false なら結果を覚えておかない (Google Places の利用規約)。 */
+      cacheable?: boolean;
+    };
 
 /**
  * 施設・住所を探す。問い合わせはサーバーが地図サービスへ中継する (端末から直接は送らない)。

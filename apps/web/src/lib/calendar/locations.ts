@@ -147,7 +147,11 @@ const PLACE_DEBOUNCE_MS = 350;
 /** これより短い入力では問い合わせない。 */
 const PLACE_MIN_LENGTH = 2;
 
-type PlaceCacheEntry = { places: Place[]; attribution: string };
+type PlaceCacheEntry = {
+  places: Place[];
+  attribution: string;
+  provider: "osm" | "google";
+};
 const placeCache = new Map<string, PlaceCacheEntry>();
 /** サーバーが地図サービスを止めている (PLACE_SEARCH=off) と分かったら、問い合わせない。 */
 let placesDisabled = false;
@@ -156,12 +160,15 @@ export type PlaceSearchState = {
   places: Place[];
   /** 出典 (結果があるときに必ず表示する)。 */
   attribution: string | null;
+  /** 候補を出した地図サービス。出典の出し方を変える。 */
+  provider: "osm" | "google" | null;
   loading: boolean;
 };
 
 const IDLE: PlaceSearchState = {
   places: [],
   attribution: null,
+  provider: null,
   loading: false,
 };
 
@@ -212,11 +219,13 @@ export function usePlaceSearch(
             setResult({ key, state: IDLE });
             return;
           }
-          const entry = {
+          const entry: PlaceCacheEntry = {
             places: response.places,
             attribution: response.attribution,
+            provider: response.provider ?? "osm",
           };
-          placeCache.set(key, entry);
+          // Google Places の結果は、利用規約で保存が制限されるので覚えておかない。
+          if (response.cacheable !== false) placeCache.set(key, entry);
           if (placeCache.size > 200) {
             const oldest = placeCache.keys().next().value;
             if (oldest !== undefined) placeCache.delete(oldest);

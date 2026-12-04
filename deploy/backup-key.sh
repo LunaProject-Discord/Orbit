@@ -34,8 +34,10 @@ output="$(
     gpg --batch --quiet --pinentry-mode loopback --passphrase "" --armor --export-secret-keys
   '
 )"
-public_key="$(printf '%s\n' "$output" | head -n 1)"
-secret_key="$(printf '%s\n' "$output" | tail -n +2)"
+# 1 行目と 2 行目以降に分ける。printf | head にすると、head が先に終わったときに printf が
+# SIGPIPE で失敗し、pipefail で止まることがある (出力が大きいと起きる) ので、シェルの展開で分ける。
+public_key="${output%%$'\n'*}"
+secret_key="${output#*$'\n'}"
 case "$secret_key" in
 *"BEGIN PGP PRIVATE KEY BLOCK"*"END PGP PRIVATE KEY BLOCK"*) ;;
 *)

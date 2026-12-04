@@ -594,6 +594,14 @@ HTML の文字参照 (`&#12354;` など) も文字に戻してから探します
 API は `GET /v1/calendars/events/search` です。`q` のほかに `timeZone` (日付の区切りに使う。省略すると UTC)、`sort` (`date` か `title`)、
 `order` (`asc` か `desc`。省略すると新しい順)、`limit` を受け付けます。仕組みは [docs/search.md](docs/search.md) の「予定の検索」にあります。
 
+## 予定の場所の候補と地図
+
+予定の「場所」には、過去の予定で使った場所と、地図の施設・住所を候補に出します。場所が地図で表せるときは、予定の詳細と編集画面に地図を出します。
+
+- 地図の施設・住所の候補は、既定では Photon (OpenStreetMap のデータ、API キー不要) で探します。`GOOGLE_PLACES_API_KEY` を設定すると Google Places で探します (手順と料金は [docs/google-places.md](docs/google-places.md))。
+- 地図は OpenStreetMap のタイルです。どちらも Orbit のサーバーが中継するので、端末から外部の地図サービスへは直接つながりません。
+- 設定は `.env.example` の `PLACE_SEARCH`、`PHOTON_URL`、`GOOGLE_PLACES_*`、`MAP_TILE*` を参照。
+
 ## よく使うコマンド
 
 | コマンド | 内容 |
