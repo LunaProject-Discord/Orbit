@@ -5,6 +5,21 @@ import type { AppEnv } from "../context.js";
 import type { MapTileService } from "../lib/map-tiles.js";
 import { matchLocation, type PlaceSearchService } from "../lib/place-search.js";
 
+/** Google マップの埋め込みの URL。キーは画面 (iframe) に見えるので、リファラと API で制限したキーを使う。 */
+export function embedUrl(apiKey: string, q: string, lang?: string): string {
+  const url = new URL("https://www.google.com/maps/embed/v1/place");
+  url.searchParams.set("key", apiKey);
+  url.searchParams.set("q", q);
+  // 中国語は地域で字が変わるので zh-TW などのまま、それ以外は ja-JP → ja のように言語だけにする。
+  if (lang) {
+    url.searchParams.set(
+      "language",
+      /^zh-/i.test(lang) ? lang : (lang.split("-")[0] ?? lang),
+    );
+  }
+  return url.toString();
+}
+
 const searchQuery = z.object({
   q: z.string().trim().min(1).max(200),
   /** 結果の言語 (ja、en など)。 */
@@ -33,6 +48,7 @@ export function placeRoutes({
   places,
   geocoder = places,
   tiles,
+  embed = null,
 }: {
   /** 場所の候補を探す地図サービス (API キーがあれば Google Places、無ければ Photon)。 */
   places: PlaceSearchService;
@@ -42,8 +58,15 @@ export function placeRoutes({
    */
   geocoder?: PlaceSearchService;
   tiles: MapTileService;
+  /**
+   * Google マップの埋め込み (Maps Embed API)。キーがあるときだけ、予定の地図を OpenStreetMap の代わりに
+   * Google マップにする。googlePlaces もあれば、場所の判定を Google Places で行い、place_id で地図を出す。
+   */
+  embed?: { apiKey: string; googlePlaces: PlaceSearchService | null } | null;
 }) {
   const app = new Hono<AppEnv>();
+  // 場所の文字 → Google の place_id (見つからなければ null)。place_id は利用規約で保存してよいとされている。
+  const googleIds = new Map<string, string | null>();
 
   app.get("/search", zValidator("query", searchQuery), async (c) => {
     const { q, lang, tz } = c.req.valid("query");
@@ -63,6 +86,22 @@ export function placeRoutes({
    */
   app.get("/geocode", zValidator("query", searchQuery), async (c) => {
     const { q, lang, tz } = c.req.valid("query");
+    if (embed) {
+      const target = await embedTarget(c.var.user.id, q, {
+        lang,
+        timeZone: tz,
+      });
+      if (target && "error" in target) {
+        return c.json(target, target.error === "rate_limited" ? 429 : 502);
+      }
+      return c.json({
+        enabled: true,
+        place: null,
+        attribution: "Google Maps",
+        tiles: null,
+        embed: target ? { url: embedUrl(embed.apiKey, target.q, lang) } : null,
+      });
+    }
     const result = await geocoder.search(c.var.user.id, q, {
       lang,
       timeZone: tz,
@@ -83,8 +122,45 @@ export function placeRoutes({
             maxZoom: tiles.config.maxZoom,
           }
         : null,
+      embed: null,
     });
   });
+
+  /**
+   * Google マップに出す場所 (埋め込みの q)。地図で表せると言い切れなければ null。
+   * Google Places があればその結果から選んで place_id で出し、無ければ Photon で判定して場所の文字で出す。
+   */
+  async function embedTarget(
+    userId: string,
+    q: string,
+    options: { lang?: string; timeZone?: string },
+  ): Promise<{ q: string } | { error: "rate_limited" | "unavailable" } | null> {
+    const google = embed?.googlePlaces;
+    if (google) {
+      const key = q.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+      if (googleIds.has(key)) {
+        const id = googleIds.get(key);
+        return id ? { q: `place_id:${id}` } : null;
+      }
+      const result = await google.search(userId, q, options);
+      if ("error" in result) return result;
+      if (!result.enabled) return null;
+      const place = matchLocation(q, result.places);
+      const id = place?.id.startsWith("google:")
+        ? place.id.slice("google:".length)
+        : null;
+      googleIds.set(key, id);
+      if (googleIds.size > 5000) {
+        const oldest = googleIds.keys().next().value;
+        if (oldest !== undefined) googleIds.delete(oldest);
+      }
+      return id ? { q: `place_id:${id}` } : null;
+    }
+    const result = await geocoder.search(userId, q, options);
+    if ("error" in result) return result;
+    if (!result.enabled) return null;
+    return matchLocation(q, result.places) ? { q } : null;
+  }
 
   /** 地図の画像 (タイル)。端末から直接ではなく、このサーバーが取得して覚えておく。 */
   app.get(

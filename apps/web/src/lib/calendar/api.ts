@@ -803,6 +803,11 @@ export type GeocodeResponse =
       attribution: string;
       /** 地図の画像の出典と最大の拡大率。サーバーが地図の画像を止めていれば null。 */
       tiles: { attribution: string; maxZoom: number } | null;
+      /**
+       * Google マップの埋め込み。サーバーに埋め込みのキーがあり、地図で表せる場所のときだけ。
+       * このときは place と tiles の代わりにこれを使う。
+       */
+      embed?: { url: string } | null;
     };
 
 /** 予定の「場所」の文字を地図の位置にする (サーバーが地図サービスへ中継する)。 */

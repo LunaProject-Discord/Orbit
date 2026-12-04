@@ -12,6 +12,8 @@ import { placeLocale } from "@/lib/calendar/locations";
  */
 
 export type MapTarget = {
+  /** Google マップの埋め込みの URL。あれば、タイルの代わりにこれを出す (lat / lon は 0)。 */
+  embedUrl?: string;
   lat: number;
   lon: number;
   /** 地図の画像の出典。null なら地図の画像は出さない (地図アプリへのリンクだけ)。 */
@@ -29,7 +31,18 @@ function key(location: string): string {
 }
 
 function toTarget(response: GeocodeResponse): MapTarget | null {
-  if (!response.enabled || !response.place) return null;
+  if (!response.enabled) return null;
+  if (response.embed) {
+    return {
+      embedUrl: response.embed.url,
+      lat: 0,
+      lon: 0,
+      tileAttribution: null,
+      maxZoom: 19,
+      attribution: response.attribution,
+    };
+  }
+  if (!response.place) return null;
   if (response.place.lat === null || response.place.lon === null) return null;
   return {
     lat: response.place.lat,
