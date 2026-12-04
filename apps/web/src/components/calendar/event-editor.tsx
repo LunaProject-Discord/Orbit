@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { CalendarPicker } from "@/components/calendar/calendar-picker";
+import { LocationInput } from "@/components/calendar/location-input";
 import {
   ReminderValueInput,
   useRowKeys,
@@ -48,6 +49,7 @@ import {
   inviteFormView,
 } from "@/lib/calendar/event-form";
 import { blockedSenderAddress, inviteSenderAddress } from "@/lib/calendar/imip";
+import { rememberEventLocation } from "@/lib/calendar/locations";
 import {
   ALL_DAY_REMINDER_NEW,
   calendarDefaultMinutes,
@@ -355,7 +357,10 @@ export function EventEditor({
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto max-sm:px-4 max-sm:pt-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:-m-1 sm:max-h-[min(70dvh_+_0.5rem,648px)] sm:p-1"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canSave && !busy) onSave(saved());
+            if (canSave && !busy) {
+              rememberEventLocation(form.location);
+              onSave(saved());
+            }
           }}
         >
           <Input
@@ -563,12 +568,12 @@ export function EventEditor({
             )}
           </Field>
           <Field icon={MapPinIcon}>
-            <Input
+            <LocationInput
               aria-label="場所"
               disabled={locked}
               placeholder="場所またはオンライン会議"
               value={form.location}
-              onChange={(event) => set("location", event.target.value)}
+              onValueChange={(value) => set("location", value)}
             />
           </Field>
           <Field icon={BellIcon}>
