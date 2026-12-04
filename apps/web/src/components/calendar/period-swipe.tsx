@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   createWheelPan,
   insideVerticalScroller,
@@ -70,12 +71,18 @@ function motionOff(): boolean {
  * lib/calendar/wheel-shift.ts の createWheelPan)。少しだけ動かして止めたら元へ戻す。
  * crossWheel が true の
  * 横の枠では、縦のホイールでも前後へ移る (中に縦にスクロールできる枠があれば、そちらに任せる)。
+ *
+ * shiftFirst が true なら、十分にずらして離したときに先に onShift を呼び、期間が変わってから
+ * 隣の期間 (今の期間になったもの) を、離した位置から収まる位置まで動かす。期間によって大きさが
+ * 変わる表示 (週の数が変わる月) で、大きさの変化と移る動きを同時に見せるため。期間が変わった
+ * 直後の大きさ (中身はまだ前の期間の大きさで描いている) から、動かし始める位置を測る。
  */
 export function PeriodSwipe({
   axis,
   onShift,
   resetKey,
   crossWheel = false,
+  shiftFirst = false,
   className,
   children,
 }: {
@@ -85,32 +92,37 @@ export function PeriodSwipe({
   resetKey: string;
   /** 横の枠で、縦のホイールでも前後の期間へ移るか (縦にスクロールしない表示用)。 */
   crossWheel?: boolean;
+  /** 移るときに先に onShift を呼び、期間が変わってから動かすか。 */
+  shiftFirst?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ axis, onShift, crossWheel });
-  latest.current = { axis, onShift, crossWheel };
+  const latest = useRef({ axis, onShift, crossWheel, shiftFirst });
+  latest.current = { axis, onShift, crossWheel, shiftFirst };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** shiftFirst で先に移ったときの、向きと離した位置 (期間が変わったら動かし始める)。 */
+  const pending = useRef<{ direction: 1 | -1; offset: number } | null>(null);
 
   /** 隣の期間までの距離 (px)。 */
   const distance = (direction: 1 | -1) => {
     const content = contentRef.current;
     if (!content) return 0;
-    const measure = (selector: string) => {
-      const element = content.querySelector<HTMLElement>(selector);
-      if (!element) return null;
-      return latest.current.axis === "x"
-        ? element.offsetWidth
-        : element.offsetHeight;
-    };
-    const current =
-      measure("[data-pan-current]") ??
-      (latest.current.axis === "x"
-        ? content.offsetWidth
-        : content.offsetHeight);
+    const current = measure("[data-pan-current]") ?? contentSize(content);
     return direction === 1 ? current : (measure("[data-pan-prev]") ?? current);
+  };
+
+  const contentSize = (content: HTMLElement) =>
+    latest.current.axis === "x" ? content.offsetWidth : content.offsetHeight;
+
+  /** 中身の印の付いた部分の大きさ (px)。無ければ null。 */
+  const measure = (selector: string) => {
+    const element = contentRef.current?.querySelector<HTMLElement>(selector);
+    if (!element) return null;
+    return latest.current.axis === "x"
+      ? element.offsetWidth
+      : element.offsetHeight;
   };
 
   const place = (offset: number, animate: boolean) => {
@@ -119,6 +131,17 @@ export function PeriodSwipe({
     if (animate && !motionOff()) content.dataset.settling = "";
     else delete content.dataset.settling;
     content.style.setProperty("--pan", `${offset}px`);
+  };
+
+  /** 動き終わったら、data-settling を外して then を呼ぶ。 */
+  const settleLater = (then: () => void) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const content = contentRef.current;
+      if (content) delete content.dataset.settling;
+      then();
+    }, SETTLE_MS);
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: place と size は ref だけを読む
@@ -216,6 +239,22 @@ export function PeriodSwipe({
         latest.current.onShift(direction);
         return;
       }
+      if (latest.current.shiftFirst) {
+        const content = contentRef.current;
+        const offset = content
+          ? Number.parseFloat(content.style.getPropertyValue("--pan")) || 0
+          : 0;
+        pending.current = { direction, offset };
+        // 期間が変わったら、この中で描き直して動かし始める (useLayoutEffect)。
+        flushSync(() => latest.current.onShift(direction));
+        // 期間が変わらなかったとき (移れない期間など) は、元の位置へ戻す。
+        if (pending.current) {
+          pending.current = null;
+          place(0, true);
+          settleLater(() => {});
+        }
+        return;
+      }
       place(direction === 1 ? -distance(1) : distance(-1), true);
       settleLater(() => latest.current.onShift(direction));
     };
@@ -227,17 +266,6 @@ export function PeriodSwipe({
       if (!done?.locked) return;
       place(0, true);
       settleLater(() => {});
-    };
-
-    /** 動き終わったら、data-settling を外して then を呼ぶ。 */
-    const settleLater = (then: () => void) => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        const content = contentRef.current;
-        if (content) delete content.dataset.settling;
-        then();
-      }, SETTLE_MS);
     };
 
     // マウスのホイール・タッチパッド。
@@ -371,9 +399,29 @@ export function PeriodSwipe({
 
   // 期間が変わったら、ずらした量を 0 に戻す。隣の期間が今の期間として同じ位置に描かれるので、
   // 動かさずに戻せば途切れずにつながって見える。
+  //
+  // shiftFirst で先に移ったときは、離したときに見えていた位置から動かし始める。次へ移ったなら、
+  // 前の期間 (さっきまでの今の期間) の大きさだけ下 (右) から、前へ移ったなら、今の期間
+  // (さっきまでの前の期間) の大きさだけ上 (左) から。
   // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey が変わったときだけ動かす
   useLayoutEffect(() => {
-    place(0, false);
+    const moving = pending.current;
+    pending.current = null;
+    const content = contentRef.current;
+    if (!moving || !content) {
+      place(0, false);
+      return;
+    }
+    const from =
+      moving.direction === 1
+        ? moving.offset + (measure("[data-pan-prev]") ?? contentSize(content))
+        : moving.offset -
+          (measure("[data-pan-current]") ?? contentSize(content));
+    place(from, false);
+    // 動かし始める位置を描いたことにしてから、transition を効かせて 0 へ動かす。
+    void content.offsetHeight;
+    place(0, true);
+    settleLater(() => {});
   }, [resetKey]);
 
   return (

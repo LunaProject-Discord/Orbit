@@ -203,6 +203,7 @@ export function MonthGrid({
       <div ref={areaRef} className="flex min-h-0 flex-1 flex-col">
         <PeriodSwipe
           axis="y"
+          shiftFirst
           className="flex-1 [container-type:size]"
           resetKey={monthKey}
           onShift={onShiftMonth}

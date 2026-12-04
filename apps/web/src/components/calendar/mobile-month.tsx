@@ -305,6 +305,7 @@ export function MobileMonth({
       <div ref={areaRef} className="flex min-h-0 flex-1 flex-col">
         <PeriodSwipe
           axis="y"
+          shiftFirst
           className="shrink-0 px-2"
           resetKey={month.toString()}
           onShift={onShiftMonth}
