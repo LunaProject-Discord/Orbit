@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { formatDateValue, parseDateValue } from "@/components/ui/date-picker";
 import type { Account, MailboxSummary, SearchParams } from "@/lib/api";
+import { keepEdgeArrowKey } from "@/lib/edge-arrow-key";
 import {
   type ContactSuggestion,
   useSearchContacts,
@@ -788,6 +789,9 @@ export function SearchBox<T extends { text: string }>({
       }
       case "ArrowLeft":
       case "ArrowRight": {
+        // 欄の端で押したキーは欄の中で止める (Android では止めないとフォーカスが外へ移り、
+        // 検索欄が閉じる)。隣のチップへ移るときは、下で改めてカーソルを置く。
+        keepEdgeArrowKey(event);
         // カーソルが欄の端にあれば、隣のチップの中へ移る。
         if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
           return;

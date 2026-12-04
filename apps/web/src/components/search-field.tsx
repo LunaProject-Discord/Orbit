@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { keepEdgeArrowKey } from "@/lib/edge-arrow-key";
 
 /**
  * 検索欄の枠 (Mail と Calendar で共通の見た目)。Mail の検索欄 (components/mail/search-bar.tsx) も
@@ -373,6 +374,8 @@ export function SearchField({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={(event) => {
+              // 欄の端の ← → は欄の中で止める (Android でフォーカスが外へ移らないように)。
+              if (keepEdgeArrowKey(event)) return;
               if (event.key !== "Escape") return;
               event.preventDefault();
               if (value) onChange("");

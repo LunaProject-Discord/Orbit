@@ -24,6 +24,7 @@ import {
   useSearchRoom,
 } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
+import { keepEdgeArrowKey } from "@/lib/edge-arrow-key";
 import {
   clearFind,
   type FindMatch,
@@ -240,6 +241,7 @@ export function MessageFindBar({
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (handleFindKey(event, step, toggleCase)) return;
+          if (keepEdgeArrowKey(event)) return;
           if (event.key === "Escape") {
             event.preventDefault();
             onClose();
@@ -371,6 +373,7 @@ export function MessageFindField({
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (handleFindKey(event, step, toggleCase)) return;
+              if (keepEdgeArrowKey(event)) return;
               if (event.key !== "Escape") return;
               event.preventDefault();
               if (text) setText("");
