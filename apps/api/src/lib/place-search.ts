@@ -21,9 +21,9 @@ export type Place = {
   address: string;
   /** 候補を選んだときに「場所」に入れる文字列。 */
   label: string;
-  /** 緯度・経度。 */
-  lat: number;
-  lon: number;
+  /** 緯度・経度。Google Places の候補には無い (地図の位置は geocode で別に求める)。 */
+  lat: number | null;
+  lon: number | null;
 };
 
 export type PlaceSearchResult =
@@ -33,6 +33,12 @@ export type PlaceSearchResult =
       places: Place[];
       /** 画面に出す出典。 */
       attribution: string;
+      /** 候補を出した地図サービス。画面の出典の出し方を変える。 */
+      provider?: "osm" | "google";
+      /**
+       * 端末が結果を覚えておいてよいか。Google Places は利用規約で内容の保存が制限されるので false。
+       */
+      cacheable?: boolean;
     }
   | { enabled: true; error: "rate_limited" | "unavailable" };
 
@@ -77,7 +83,7 @@ const PHOTON_LANGUAGES = new Set(["en", "de", "fr"]);
  * タイムゾーンからの、おおよその中心 (緯度・経度)。近い結果を前に出すためだけに使う。
  * 位置情報の許可を求めずに済むよう、端末の現在地は使わない。
  */
-const TIME_ZONE_CENTERS: Record<string, [number, number]> = {
+export const TIME_ZONE_CENTERS: Record<string, [number, number]> = {
   "Asia/Tokyo": [35.68, 139.76],
   "Asia/Seoul": [37.57, 126.98],
   "Asia/Shanghai": [31.23, 121.47],
@@ -245,7 +251,13 @@ export function createPlaceSearch(
       const lang = (options.lang ?? "").toLowerCase().split("-")[0] ?? "";
       const timeZone = options.timeZone ?? "";
       if (!query) {
-        return { enabled: true, places: [], attribution: OSM_ATTRIBUTION };
+        return {
+          enabled: true,
+          places: [],
+          attribution: OSM_ATTRIBUTION,
+          provider: "osm" as const,
+          cacheable: true,
+        };
       }
       const key = cacheKey(query, lang, timeZone);
       const cached = cache.get(key);
@@ -254,6 +266,8 @@ export function createPlaceSearch(
           enabled: true,
           places: cached.places,
           attribution: OSM_ATTRIBUTION,
+          provider: "osm" as const,
+          cacheable: true,
         };
       }
       if (!allow(userId)) return { enabled: true, error: "rate_limited" };
@@ -292,7 +306,13 @@ export function createPlaceSearch(
           places.push(place);
         }
         remember(key, places);
-        return { enabled: true, places, attribution: OSM_ATTRIBUTION };
+        return {
+          enabled: true,
+          places,
+          attribution: OSM_ATTRIBUTION,
+          provider: "osm" as const,
+          cacheable: true,
+        };
       } catch {
         return { enabled: true, error: "unavailable" };
       }

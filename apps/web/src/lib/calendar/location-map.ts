@@ -30,6 +30,7 @@ function key(location: string): string {
 
 function toTarget(response: GeocodeResponse): MapTarget | null {
   if (!response.enabled || !response.place) return null;
+  if (response.place.lat === null || response.place.lon === null) return null;
   return {
     lat: response.place.lat,
     lon: response.place.lon,

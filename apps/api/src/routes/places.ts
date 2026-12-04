@@ -31,9 +31,16 @@ const searchQuery = z.object({
  */
 export function placeRoutes({
   places,
+  geocoder = places,
   tiles,
 }: {
+  /** 場所の候補を探す地図サービス (API キーがあれば Google Places、無ければ Photon)。 */
   places: PlaceSearchService;
+  /**
+   * 地図の位置を求める地図サービス。地図は OpenStreetMap なので、Google Places の内容は使えない
+   * (Google の利用規約で、Google 以外の地図との組み合わせが禁止されている)。常に Photon を渡す。
+   */
+  geocoder?: PlaceSearchService;
   tiles: MapTileService;
 }) {
   const app = new Hono<AppEnv>();
@@ -56,7 +63,7 @@ export function placeRoutes({
    */
   app.get("/geocode", zValidator("query", searchQuery), async (c) => {
     const { q, lang, tz } = c.req.valid("query");
-    const result = await places.search(c.var.user.id, q, {
+    const result = await geocoder.search(c.var.user.id, q, {
       lang,
       timeZone: tz,
     });
