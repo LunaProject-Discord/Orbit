@@ -8,10 +8,13 @@ import {
   clearCalendarOffline,
   getCalendarClient,
   openCalendarOffline,
+  peekSavedCalendars,
+  saveCalendarsSnapshot,
   useCalendarData,
 } from "@/lib/calendar/offline/index";
 import {
   CALENDAR_ID,
+  calendar,
   event,
   FakeCalendarServer,
   persistentStore,
@@ -118,5 +121,25 @@ describe("openCalendarOffline / clearCalendarOffline", () => {
     expect(getCalendarClient()).toBe(client);
     await clearCalendarOffline("u1");
     expect(getCalendarClient()).toBeNull();
+  });
+});
+
+describe("peekSavedCalendars / saveCalendarsSnapshot", () => {
+  it("同じ利用者の控えだけを返し、ログアウトで消す", async () => {
+    await openCalendarOffline("u1", async () => persistentStore());
+    expect(peekSavedCalendars()).toBeNull();
+    saveCalendarsSnapshot([calendar()]);
+    expect(peekSavedCalendars()?.map((item) => item.id)).toEqual([CALENDAR_ID]);
+    // ほかの利用者には出さない。
+    await openCalendarOffline("u2", async () => persistentStore());
+    expect(peekSavedCalendars()).toBeNull();
+    await openCalendarOffline("u1", async () => persistentStore());
+    expect(peekSavedCalendars()).not.toBeNull();
+    // カレンダーが無い一覧は「控えなし」。
+    saveCalendarsSnapshot([]);
+    expect(peekSavedCalendars()).toBeNull();
+    saveCalendarsSnapshot([calendar()]);
+    await clearCalendarOffline("u1");
+    expect(window.localStorage.getItem("orbit.calendars.v1")).toBeNull();
   });
 });
