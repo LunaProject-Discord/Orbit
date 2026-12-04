@@ -111,6 +111,8 @@ const ESTIMATED_ROW_HEIGHT = 88;
 const ESTIMATED_CHILD_HEIGHT = 52;
 /** 見えている範囲の前後に余分に描画しておく行数。 */
 const OVERSCAN = 8;
+/** 一覧の末尾がスクロール領域の何画面分手前まで近づいたら続きを読み込み始めるか。 */
+const LOAD_AHEAD_SCREENS = 3;
 
 /** テーブル表示で使う列と、CSS grid の列の幅の指定。 */
 type TableLayout = { columns: readonly TableColumn[]; template: string };
@@ -780,23 +782,34 @@ export function MessageList({
   const onLoadMoreRef = useRef(onLoadMore);
   onLoadMoreRef.current = onLoadMore;
 
-  // 一覧の末尾 (「さらに読み込む」ボタン) が見えたら、続きを自動で読み込む。
+  // 一覧の末尾 (「さらに読み込む」ボタン) に近づいたら、続きを自動で読み込む。
+  // 末尾が見えてからでは読み込みを待つ間スクロールが止まるので、スクロール領域の高さの
+  // LOAD_AHEAD_SCREENS 画面分手前で読み込みを始める。
   // 読み込みに失敗したあとは繰り返さず、ボタンを押してやり直してもらう。
-  // 件数が変わるたびに監視し直すので、読み込んでも末尾が見えたままなら次も読み込む。
+  // 件数が変わるたびに監視し直すので、読み込んでもまだ末尾が近ければ次も読み込む。
   const count = messages?.length ?? 0;
   const autoLoad = hasMore && !loadingMore && !error && count > 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: count は監視し直すきっかけとして使う
   useEffect(() => {
     const target = loadMoreRef.current;
     if (!autoLoad || !target) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        onLoadMoreRef.current();
-      }
-    });
+    // 余白 (rootMargin) は監視の基準にした要素の大きさに対する割合で効く。基準を省いた
+    // ページ全体のままだと、埋め込まれたページなどで余白が無視されることがあるので、
+    // 一覧のスクロール領域を基準にする。
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMoreRef.current();
+        }
+      },
+      {
+        root: scrollRef.current,
+        rootMargin: `0px 0px ${LOAD_AHEAD_SCREENS * 100}% 0px`,
+      },
+    );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [autoLoad, count]);
+  }, [autoLoad, count, scrollRef]);
 
   // 一覧の上に出すもの (エラーの帯) の分だけ、行の並びはスクロール領域の先頭からずれる。
   const listRef = useRef<HTMLUListElement>(null);
