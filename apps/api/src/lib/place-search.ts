@@ -299,3 +299,53 @@ export function createPlaceSearch(
     },
   };
 }
+
+/** 照らし合わせ用に、大文字・小文字と全角・半角の違い、空白と区切りの記号をなくす。 */
+function compact(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s,、。・()（）〒-]+/g, "");
+}
+
+/**
+ * 予定の「場所」の文字が、検索結果のどれを指しているか。どれとも言い切れなければ null。
+ * 「本社 会議室A」のような社内の呼び名で、たまたま同じ名前の別の施設の地図を出さないよう、
+ * 次のどれかに当てはまるものだけを選ぶ。
+ * - 候補から選んだ文字そのまま (名前と住所) か、それを含む・それに含まれる
+ * - 名前と同じ
+ * - 名前 (3 文字以上) で始まる (「渋谷ヒカリエ 6F」など)
+ * - 住所だけの結果で、住所と先頭が同じ (住所を入れた場合)
+ */
+export function matchLocation(
+  location: string,
+  places: readonly Place[],
+): Place | null {
+  const text = compact(location);
+  if (!text) return null;
+  for (const place of places) {
+    const label = compact(place.label);
+    const name = place.name ? compact(place.name) : "";
+    const address = compact(place.address);
+    if (
+      label &&
+      (label === text || (label.includes(text) && text.length >= 4))
+    ) {
+      return place;
+    }
+    if (label && text.includes(label)) return place;
+    if (name && name === text) return place;
+    if (name && Array.from(name).length >= 3 && text.startsWith(name)) {
+      return place;
+    }
+    if (
+      !name &&
+      address &&
+      Array.from(text).length >= 6 &&
+      (address.startsWith(text) || text.startsWith(address))
+    ) {
+      return place;
+    }
+  }
+  return null;
+}

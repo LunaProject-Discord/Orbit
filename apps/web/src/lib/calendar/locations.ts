@@ -166,7 +166,7 @@ const IDLE: PlaceSearchState = {
 };
 
 /** 端末の言語とタイムゾーン。近い地域の結果を前に出すのに使う。 */
-function locale() {
+export function placeLocale() {
   const lang =
     typeof navigator !== "undefined" ? navigator.language : undefined;
   let timeZone: string | undefined;
@@ -204,7 +204,7 @@ export function usePlaceSearch(
     const controller = new AbortController();
     setResult({ key, state: { ...IDLE, loading: true } });
     const timer = setTimeout(() => {
-      const { lang, timeZone } = locale();
+      const { lang, timeZone } = placeLocale();
       searchPlaces(q, { lang, timeZone, signal: controller.signal })
         .then((response) => {
           if (!response.enabled) {

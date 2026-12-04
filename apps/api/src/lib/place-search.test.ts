@@ -3,6 +3,7 @@ import {
   createPlaceSearch,
   formatAddress,
   loadPlaceSearchConfig,
+  matchLocation,
   toPlace,
 } from "./place-search.js";
 
@@ -169,5 +170,40 @@ describe("施設・住所の検索", () => {
       enabled: true,
       error: "rate_limited",
     });
+  });
+});
+
+describe("場所の文字を地図の位置にする", () => {
+  const station = toPlace(tokyoStation);
+  const hq = {
+    id: "N1",
+    name: "本社",
+    address: "〒100-0001 東京都千代田区",
+    label: "本社, 〒100-0001 東京都千代田区",
+    lat: 1,
+    lon: 2,
+  };
+  const street = {
+    id: "W2",
+    name: null,
+    address: "〒150-0041 東京都渋谷区神南一丁目",
+    label: "〒150-0041 東京都渋谷区神南一丁目",
+    lat: 3,
+    lon: 4,
+  };
+  if (!station) throw new Error("toPlace");
+
+  it("候補から選んだ文字・名前と同じ・名前で始まる場所は、その位置にする", () => {
+    expect(matchLocation(station.label, [station])).toBe(station);
+    expect(matchLocation("東京駅", [station])).toBe(station);
+    expect(matchLocation("東京駅 八重洲口", [station])).toBe(station);
+    expect(matchLocation("東京都渋谷区神南1丁目", [street])).toBeNull();
+    expect(matchLocation("東京都渋谷区神南一丁目", [street])).toBe(street);
+  });
+
+  it("社内の呼び名など、言い切れない場所は地図にしない", () => {
+    expect(matchLocation("本社 会議室A", [hq])).toBeNull();
+    expect(matchLocation("さくら歯科", [station])).toBeNull();
+    expect(matchLocation("", [station])).toBeNull();
   });
 });
