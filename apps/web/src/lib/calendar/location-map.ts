@@ -25,6 +25,8 @@ export type MapTarget = {
 
 const geocodeCache = new Map<string, MapTarget | null>();
 let geocodeDisabled = false;
+/** 地図を忘れた場所を、表示中の地図に知らせる (問い合わせ直す)。 */
+const forgetListeners = new Set<(key: string) => void>();
 
 function key(location: string): string {
   return location.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
@@ -73,7 +75,22 @@ export function useLocationMap(
     key: string;
     target: MapTarget | null;
   } | null>(null);
+  // forgetLocationMap で忘れたら増やして、問い合わせ直す。
+  const [generation, setGeneration] = useState(0);
 
+  useEffect(() => {
+    const listener = (forgotten: string) => {
+      if (forgotten !== k) return;
+      setResult(null);
+      setGeneration((value) => value + 1);
+    };
+    forgetListeners.add(listener);
+    return () => {
+      forgetListeners.delete(listener);
+    };
+  }, [k]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: generation が変わったら問い合わせ直す。
   useEffect(() => {
     if (!active || geocodeCache.has(k)) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
@@ -99,7 +116,7 @@ export function useLocationMap(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [active, k, text, delay]);
+  }, [active, k, text, delay, generation]);
 
   if (!active) return null;
   if (geocodeCache.has(k)) return geocodeCache.get(k) ?? null;
@@ -195,6 +212,13 @@ export function tilesFor(
 /** 地図アプリ (Google マップ) で開く URL。 */
 export function mapAppUrl(lat: number, lon: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
+}
+
+/** 場所の文字の地図を忘れる (候補から場所を選び直したとき、次に開いたら問い合わせ直す)。 */
+export function forgetLocationMap(location: string) {
+  const k = key(location);
+  geocodeCache.delete(k);
+  for (const listener of forgetListeners) listener(k);
 }
 
 /** テスト用。 */

@@ -12,7 +12,8 @@ import {
 } from "react";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import type { Place } from "@/lib/calendar/api";
+import { type Place, recordPlacePick } from "@/lib/calendar/api";
+import { forgetLocationMap } from "@/lib/calendar/location-map";
 import {
   rankLocations,
   useEventLocations,
@@ -95,6 +96,15 @@ export function LocationInput({
   }
 
   const pick = (item: Item) => {
+    if (item.kind === "place") {
+      // 選んだ場所を覚えてもらい、地図はその場所で出す (名前が地図サービスと違っても出るように)。
+      const label = item.label;
+      recordPlacePick(label, item.place)
+        .then(() => forgetLocationMap(label))
+        .catch(() => {
+          // 覚えられなくても、場所の文字は入る (地図は名前の照らし合わせで出す)。
+        });
+    }
     onValueChange(item.label);
     setDismissedFor(item.label);
     setActive(-1);

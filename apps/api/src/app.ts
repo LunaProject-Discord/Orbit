@@ -37,6 +37,7 @@ import {
   loadMapTileConfig,
   type MapTileService,
 } from "./lib/map-tiles.js";
+import { createPlacePickStore } from "./lib/place-picks.js";
 import {
   createPlaceSearch,
   loadPlaceSearchConfig,
@@ -374,6 +375,7 @@ export function createApp({
         places: placeSearch ?? (google ? createGooglePlaces(google) : photon),
         geocoder: placeSearch ?? photon,
         tiles: mapTiles ?? createMapTiles(loadMapTileConfig(process.env)),
+        picks: createPlacePickStore(db),
         embed: embedKey
           ? {
               apiKey: embedKey,

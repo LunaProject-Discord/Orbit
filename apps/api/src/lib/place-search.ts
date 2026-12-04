@@ -355,6 +355,7 @@ export function matchLocation(
     }
     if (label && text.includes(label)) return place;
     if (name && name === text) return place;
+    if (matchAddress(location, place)) return place;
     if (name && Array.from(name).length >= 3 && text.startsWith(name)) {
       return place;
     }
@@ -368,4 +369,151 @@ export function matchLocation(
     }
   }
   return null;
+}
+
+const KANJI_DIGITS: Record<string, number> = {
+  〇: 0,
+  零: 0,
+  一: 1,
+  二: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+const KANJI_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+
+/** 漢数字 (「二十三」「一〇三」など) を数にする。読めなければ null。 */
+export function kanjiToNumber(text: string): number | null {
+  if (!text) return null;
+  // 「一〇三」のように位取りの字が無いものは、そのまま並べる。
+  if (!/[十百千]/.test(text)) {
+    let value = 0;
+    for (const char of text) {
+      const digit = KANJI_DIGITS[char];
+      if (digit === undefined) return null;
+      value = value * 10 + digit;
+    }
+    return value;
+  }
+  let total = 0;
+  let current = 0;
+  for (const char of text) {
+    const digit = KANJI_DIGITS[char];
+    const unit = KANJI_UNITS[char];
+    if (digit !== undefined) current = digit;
+    else if (unit !== undefined) {
+      total += (current || 1) * unit;
+      current = 0;
+    } else return null;
+  }
+  return total + current;
+}
+
+export type NormalizedAddress = {
+  /** 郵便番号 (数字 7 桁)。無ければ null。 */
+  postcode: string | null;
+  /**
+   * 住所の本体。空白と区切りの記号を除き、丁目・番地・番・号と「の」を「-」にそろえ、漢数字を算用数字にする
+   * (「東京都渋谷区神南一丁目2番3号」も「東京都渋谷区神南1-2-3」も「東京都渋谷区神南1-2-3」)。
+   */
+  body: string;
+};
+
+/** 日本の住所の書き方の違いをそろえる。 */
+export function normalizeJapaneseAddress(text: string): NormalizedAddress {
+  let value = text
+    .normalize("NFKC")
+    .toLowerCase()
+    // いろいろな横棒を「-」にする。数字の間の長音記号 (「1ー2」) も。
+    .replace(/[‐‑‒–—―−ｰ]/g, "-")
+    .replace(/(\d)\s*ー\s*(?=\d)/g, "$1-");
+  let postcode: string | null = null;
+  value = value.replace(/〒?\s*(\d{3})-?(\d{4})(?!\d)/, (_match, a, b) => {
+    postcode = `${a}${b}`;
+    return " ";
+  });
+  value = value
+    .replace(/^\s*日本[、,\s]*/, "")
+    .replace(/[\s,、。・()（）〒]+/g, "")
+    // 丁目・番地・番・号の前の漢数字を算用数字にする (地名の中の漢数字「九段」「三田」などは変えない)。
+    .replace(/([〇零一二三四五六七八九十百千]+)(?=丁目|番地|番|号)/g, (match) =>
+      String(kanjiToNumber(match) ?? match),
+    )
+    .replace(/(\d+)丁目/g, "$1-")
+    .replace(/(\d+)番地?/g, "$1-")
+    .replace(/(\d+)号/g, "$1")
+    .replace(/(\d)の(?=\d)/g, "$1-")
+    .replace(/-+/g, "-")
+    .replace(/-(?=\D|$)/g, (match, offset: number, whole: string) =>
+      // 番号の後ろに建物名などが続くときの「-」は区切りとして残さない。
+      /\d/.test(whole[offset + 1] ?? "") ? match : "",
+    );
+  return { postcode, body: value };
+}
+
+const PREFECTURE = /^(東京都|北海道|(?:京都|大阪)府|[^\d-]{2,3}県)/;
+const MUNICIPALITY = /[市区町村郡]/;
+
+/** 日本の住所らしいか (都道府県か市区町村の後に番号が続く)。社内の呼び名などを住所として扱わないため。 */
+function looksLikeAddress(body: string): boolean {
+  return (
+    (PREFECTURE.test(body) &&
+      MUNICIPALITY.test(body.replace(PREFECTURE, ""))) ||
+    /[市区町村郡].*\d/.test(body)
+  );
+}
+
+/**
+ * 手入力の住所が、検索結果の住所を指しているか。
+ * - 郵便番号が両方にあって違えば、別の場所。入力が郵便番号だけなら、郵便番号が同じなら同じ場所。
+ * - 入力が結果の住所で始まる (番地まで入れた住所と、丁目までの地図データ)。続く字が数字なら別の場所
+ *   (「神南1」と「神南12-3」)。
+ * - 結果の住所が入力で始まる (入力のほうが大まか)。6 文字以上のときだけ。
+ * 入力に都道府県が無ければ、結果からも外して比べる。結果の住所は市区町村より細かい必要がある。
+ */
+export function matchAddress(location: string, place: Place): boolean {
+  const input = normalizeJapaneseAddress(location);
+  const result = normalizeJapaneseAddress(place.address || place.label);
+  if (input.postcode && result.postcode && input.postcode !== result.postcode) {
+    return false;
+  }
+  if (!input.body)
+    return !!input.postcode && input.postcode === result.postcode;
+  if (!looksLikeAddress(input.body)) return false;
+  let body = result.body;
+  if (!PREFECTURE.test(input.body)) body = body.replace(PREFECTURE, "");
+  // 市区町村まででは大まかすぎる (区の真ん中に印を立てても場所を表さない)。
+  const lastMunicipality = Math.max(
+    ...["市", "区", "町", "村", "郡"].map((char) => body.lastIndexOf(char)),
+  );
+  if (lastMunicipality < 0 || lastMunicipality === body.length - 1)
+    return false;
+  // 入力も市区町村まででは、どこを指しているか決まらない。
+  const inputBody = PREFECTURE.test(input.body)
+    ? input.body.replace(PREFECTURE, "")
+    : input.body;
+  if (!/[市区町村郡].+/.test(inputBody)) return false;
+  if (input.body.startsWith(body)) {
+    return !/\d/.test(input.body[body.length] ?? "") || !/\d$/.test(body);
+  }
+  return Array.from(input.body).length >= 6 && body.startsWith(input.body);
+}
+
+/**
+ * 住所の番地を外し、丁目まで (無ければ町名まで) にした検索語。地図データに番地まで無いことが多いので、
+ * 番地まで入れた住所で見つからなければ、これで探し直す。住所らしくなければ null。
+ */
+export function townLevelQuery(location: string): string | null {
+  const { body } = normalizeJapaneseAddress(location);
+  if (!looksLikeAddress(body)) return null;
+  const match = body.match(/^(.*?[^\d-])(\d+)(?:-\d.*)?$/);
+  if (!match) return null;
+  const [, town, chome] = match;
+  if (!town || !chome || !MUNICIPALITY.test(town)) return null;
+  const query = `${town}${chome}丁目`;
+  return query === location.trim() ? null : query;
 }
