@@ -497,6 +497,7 @@ function threadMessageOf(
     flagged: detail.flagged,
     answered: detail.answered,
     draft: detail.draft,
+    ...(detail.junked === undefined ? {} : { junked: detail.junked }),
     mailboxIds: [mailboxId],
   };
 }

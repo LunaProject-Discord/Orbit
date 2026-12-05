@@ -59,18 +59,24 @@ function mailbox(
   };
 }
 
-const MAILBOXES = [mailbox("inbox", "inbox"), mailbox("spam", "junk")];
+const MAILBOXES = [
+  mailbox("inbox", "inbox"),
+  mailbox("spam", "junk"),
+  mailbox("bin", "trash"),
+];
 
 const BODY =
   '<p>本文</p><img src="https://example.com/photo.jpg" width="300"><img src="https://example.com/pixel.gif" width="1" height="1">';
 
 function setMessage({
   mailboxIds = ["inbox"],
+  junked,
   from = "news@shop.example",
   warnings = [],
   body = BODY,
 }: {
   mailboxIds?: string[];
+  junked?: boolean;
   from?: string;
   warnings?: string[];
   body?: string;
@@ -91,6 +97,7 @@ function setMessage({
     answered: false,
     draft: false,
     mailboxIds,
+    ...(junked === undefined ? {} : { junked }),
   };
   const detail: MessageDetail = {
     ...thread,
@@ -312,6 +319,36 @@ describe("本文の外部の画像", () => {
     click("リンクを有効にする");
     expect(srcDoc()).toContain('href="https://evil.example/login"');
     expect(container.textContent).not.toContain("リンクを無効にしています");
+  });
+
+  it("迷惑メールのフォルダからごみ箱へ移したメールも、画像とリンクを迷惑メールと同じに扱う", () => {
+    setMessage({
+      mailboxIds: ["bin"],
+      junked: true,
+      body: `${BODY}<a href="https://evil.example/login">ログイン</a>`,
+    });
+    render();
+    expect(srcDoc()).toContain('img-src data:"');
+    expect(srcDoc()).not.toContain('href="https://evil.example/login"');
+    expect(container.textContent).toContain(
+      "迷惑メールのフォルダから移したメールのため、外部の画像は表示していません。",
+    );
+    expect(container.textContent).toContain(
+      "迷惑メールのフォルダから移したメールのため、リンクを無効にしています。",
+    );
+  });
+
+  it("迷惑メールだったことがないごみ箱のメールは、ふつうに表示する", () => {
+    setMessage({ mailboxIds: ["bin"], body: LINK_BODY });
+    render();
+    expect(srcDoc()).toContain('href="https://evil.example/login"');
+    expect(container.textContent).not.toContain("リンクを無効にしています");
+  });
+
+  it("junked でも、ごみ箱以外にあれば (受信トレイへ戻した直後など) 迷惑メール扱いにしない", () => {
+    setMessage({ mailboxIds: ["inbox"], junked: true, body: LINK_BODY });
+    render();
+    expect(srcDoc()).toContain('href="https://evil.example/login"');
   });
 
   it("迷惑メールでなければリンクはそのままで、帯も出さない", () => {

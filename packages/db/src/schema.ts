@@ -795,6 +795,14 @@ export const messages = pgTable(
     flagged: boolean().notNull().default(false),
     answered: boolean().notNull().default(false),
     draft: boolean().notNull().default(false),
+    /**
+     * 迷惑メールのフォルダに入った時刻 (最初に入った時刻)。ごみ箱に移しても残るので、
+     * ごみ箱でも迷惑メールと同じ扱い (外部の画像とリンクを無効にする) にできる。
+     * 受信トレイなど、迷惑メールでもごみ箱でもないフォルダに入ると null に戻る。
+     * message_mailboxes のトリガー (マイグレーション 0069) が、所在の追加のたびに更新する。
+     * 迷惑メールだったかどうかが分からない (この列を足す前にごみ箱へ移したもの) は null。
+     */
+    junkedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

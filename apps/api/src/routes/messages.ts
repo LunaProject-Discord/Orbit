@@ -262,6 +262,8 @@ export function messageRoutes({
           flagged: t.flagged,
           answered: t.answered,
           draft: t.draft,
+          // 迷惑メールのフォルダに入ったことがあるか (ごみ箱でも迷惑メールと同じ扱いにする)。
+          junked: sql<boolean>`${t.junkedAt} is not null`,
           mailboxIds: sql<string[]>`(
             select coalesce(json_agg(tm.mailbox_id), '[]'::json)
             from message_mailboxes tm where tm.message_id = t.id
@@ -319,6 +321,8 @@ export function messageRoutes({
           flagged: messages.flagged,
           answered: messages.answered,
           draft: messages.draft,
+          // 迷惑メールのフォルダに入ったことがあるか (ごみ箱でも迷惑メールと同じ扱いにする)。
+          junked: sql<boolean>`${messages.junkedAt} is not null`,
         })
         .from(messages)
         .innerJoin(accounts, eq(accounts.id, messages.accountId))
