@@ -19,6 +19,7 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  type CSSProperties,
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
@@ -99,6 +100,7 @@ import {
 import { useDateStyle } from "@/lib/date-format-settings";
 import { insertIntoField } from "@/lib/emoji/insert";
 import { formatScheduledDate, formatShortTime, formatSize } from "@/lib/format";
+import { useKeyboardInset } from "@/lib/keyboard-inset";
 import { sendMailOrQueue, useOnline } from "@/lib/offline";
 import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import { randomUuid } from "@/lib/uuid";
@@ -449,6 +451,9 @@ export function ComposeWindow({
   // 同じウィンドウの中に重ねて出す作成画面では変えない。
   const windowName = draft ? draft.subject.trim() || titles[draft.mode] : null;
   usePageTitle(standalone ? windowName : null, PAGE_TITLE_PRIORITY.window);
+  // スマホ幅 (全画面) で、画面のキーボードが下の書式バーに重ならないようにする。
+  // (広い画面では CSS の max-sm が効かないので、値は使われない。)
+  const keyboardInset = useKeyboardInset();
 
   if (!draft || !open) return null;
 
@@ -938,8 +943,13 @@ export function ComposeWindow({
     <section
       aria-label="メールの作成"
       data-maximized={maximized || undefined}
+      style={
+        keyboardInset > 0
+          ? ({ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties)
+          : undefined
+      }
       className={cn(
-        "fixed inset-0 top-(--titlebar-height) z-40 flex flex-col bg-popover text-popover-foreground sm:shadow-2xl",
+        "fixed inset-0 top-(--titlebar-height) z-40 max-sm:bottom-(--keyboard-inset,0px) flex flex-col bg-popover text-popover-foreground sm:shadow-2xl",
         standalone
           ? "sm:shadow-none"
           : maximized
