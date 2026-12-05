@@ -294,6 +294,12 @@ export function buildSrcDoc(
 
 type ReplyMode = Exclude<ComposeMode, "new">;
 
+/**
+ * メールを迷惑メールとして扱うか。folder は迷惑メールのフォルダにある、trash は迷惑メールの
+ * フォルダからごみ箱へ移したもの (どちらも外部の画像とリンクを無効にする)。
+ */
+type JunkState = false | "folder" | "trash";
+
 type Props = {
   /** 開いたメール。会話 (スレッド) がある場合は、その会話全体を表示する。 */
   messageId: string;
@@ -1191,8 +1197,10 @@ function describeLocation({
       : (last?.mailboxIds[0] ?? null));
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
   /**
-   * メール自身が迷惑メールのフォルダにあるか (外部の画像を表示しない)。統合フォルダや検索から
+   * メール自身が迷惑メールとして扱われるか (外部の画像とリンクを無効にする)。統合フォルダや検索から
    * 開いたときも、一覧のフォルダではなく、そのメールのあるフォルダの役割で決める。
+   * 迷惑メールのフォルダにあるもののほか、迷惑メールのフォルダから (受信トレイなどを経ずに)
+   * ごみ箱へ移したメール (junked) も同じ扱いにする。
    * フォルダが分からない (端末の控えの古い内容など) ときは、迷惑メールでないものとして扱う。
    */
   const junkIds = new Set(
@@ -1200,13 +1208,23 @@ function describeLocation({
       .filter((item) => item.specialUse === "junk")
       .map((item) => item.id),
   );
-  const inJunk = (message: ThreadMessage) =>
-    (message.mailboxIds.length > 0
-      ? message.mailboxIds
-      : summary?.threadMessageIds?.includes(message.id)
-        ? [summary.mailboxId]
-        : []
-    ).some((id) => junkIds.has(id));
+  const trashIds = new Set(
+    mailboxes
+      .filter((item) => item.specialUse === "trash")
+      .map((item) => item.id),
+  );
+  const inJunk = (message: ThreadMessage): JunkState => {
+    const ids =
+      message.mailboxIds.length > 0
+        ? message.mailboxIds
+        : summary?.threadMessageIds?.includes(message.id)
+          ? [summary.mailboxId]
+          : [];
+    if (ids.some((id) => junkIds.has(id))) return "folder";
+    if (message.junked === true && ids.some((id) => trashIds.has(id)))
+      return "trash";
+    return false;
+  };
   const place = [
     account ? account.displayName || account.email : null,
     mailbox ? mailboxLabel(mailbox) : null,
@@ -1351,8 +1369,8 @@ function LoadedMessage({
   meta?: React.ReactNode;
   /** メールのあるフォルダ。折りたたんだ見出しのアイコンに使う。 */
   mailbox?: MailboxSummary;
-  /** メールが迷惑メールのフォルダにある (外部の画像の扱いを決めるのに使う)。 */
-  junk?: boolean;
+  /** メールを迷惑メールとして扱うか (外部の画像とリンクの扱いを決めるのに使う)。 */
+  junk?: JunkState;
   profile?: ProfileActions;
   /** 会話の中の 1 通として表示する (件名と宛先の見出しは会話側で出す)。 */
   inThread?: boolean;
@@ -1451,7 +1469,7 @@ function ThreadItem({
   expanded: boolean;
   refreshKey: number;
   /** メールが迷惑メールのフォルダにある。 */
-  junk: boolean;
+  junk: JunkState;
   profile: ProfileActions;
   onToggle: () => void;
   onDetail: (message: MessageDetail) => void;
@@ -2209,8 +2227,8 @@ function MessageContent({
   details?: boolean;
   meta?: React.ReactNode;
   mailbox?: MailboxSummary;
-  /** メールが迷惑メールのフォルダにある。 */
-  junk?: boolean;
+  /** メールを迷惑メールとして扱うか。 */
+  junk?: JunkState;
   /** 差出人や宛先のプロフィールカードから始める操作。 */
   profile?: ProfileActions;
   /** 会話の中の 1 通として表示する (件名と差出人は会話側の見出しに出ている)。 */
@@ -2232,7 +2250,7 @@ function MessageContent({
   const senderAddress = message.from[0]?.address ?? null;
   const imageInput = {
     mode: preferences.remoteImages,
-    junk,
+    junk: !!junk,
     senderAllowed: imageSenderMatches(imageSenders, senderAddress),
     senderWarned: (message.senderCheck?.warnings.length ?? 0) > 0,
   };
@@ -2289,7 +2307,11 @@ function MessageContent({
   const embeddedUrlsRef = useRef(embeddedUrls);
   embeddedUrlsRef.current = embeddedUrls;
   // 迷惑メールのリンクは、本文を組み立てる最後に無効にする (本文に手を加えた後のリンクも含めるため)。
-  const linksDisabled = junk && linksEnabledFor !== message.id;
+  const linksDisabled = !!junk && linksEnabledFor !== message.id;
+  const junkReason =
+    junk === "trash"
+      ? "迷惑メールのフォルダから移したメールのため"
+      : "迷惑メールのフォルダにあるため";
   // テキストの本文で、リンクにできる URL やメールアドレスがあるか (無効にしたことを帯で知らせる)。
   const textHasLinks = useMemo(
     () =>
@@ -2646,7 +2668,7 @@ function MessageContent({
               icon={ImageOffIcon}
               text={`${
                 junk
-                  ? "迷惑メールのフォルダにあるため、外部の画像は表示していません。"
+                  ? `${junkReason}、外部の画像は表示していません。`
                   : "外部の画像は表示していません。表示すると、開封したことが差出人に伝わる場合があります。"
               }${
                 removedImages > 0
@@ -2679,7 +2701,7 @@ function MessageContent({
           {linksDisabled && disabledLinks > 0 && (
             <ImageBanner
               icon={Link2OffIcon}
-              text="迷惑メールのフォルダにあるため、リンクを無効にしています。リンクを押すと URL を確認できます。"
+              text={`${junkReason}、リンクを無効にしています。リンクを押すと URL を確認できます。`}
             >
               <Button
                 variant="outline"
@@ -2704,7 +2726,7 @@ function MessageContent({
           {linksDisabled && textHasLinks && (
             <ImageBanner
               icon={Link2OffIcon}
-              text="迷惑メールのフォルダにあるため、本文の URL をリンクにしていません。"
+              text={`${junkReason}、本文の URL をリンクにしていません。`}
             >
               <Button
                 variant="outline"

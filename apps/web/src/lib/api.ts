@@ -395,6 +395,11 @@ export type ThreadMessage = {
   draft: boolean;
   /** このメッセージがあるフォルダ。 */
   mailboxIds: string[];
+  /**
+   * 迷惑メールのフォルダに入ったことがあり、その後ごみ箱以外へ出ていない。ごみ箱にあっても
+   * 迷惑メールと同じ扱いにする。端末に保存してあった古い内容には無いことがある。
+   */
+  junked?: boolean;
 };
 
 /** 認証の 1 つの方式 (SPF など) の結果。result は pass / fail / softfail / none など。 */
@@ -498,6 +503,8 @@ export type MessageDetail = {
   bodyHtml: string | null;
   /** 本文は後から取得される。取得前は null。 */
   bodyFetchedAt: string | null;
+  /** ThreadMessage.junked と同じ。端末に保存してあった古い内容には無いことがある。 */
+  junked?: boolean;
   seen: boolean;
   flagged: boolean;
   answered: boolean;

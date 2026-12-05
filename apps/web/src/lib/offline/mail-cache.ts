@@ -40,6 +40,8 @@ type IndexDoc = {
   flagged: boolean;
   answered: boolean;
   draft: boolean;
+  /** 迷惑メールのフォルダに入ったことがあるか (ごみ箱でも迷惑メール扱いにする)。 */
+  junked?: boolean;
   body: string | null;
 };
 
@@ -108,6 +110,7 @@ function indexDoc(detail: MessageDetail): IndexDoc {
     flagged: detail.flagged,
     answered: detail.answered,
     draft: detail.draft,
+    ...(detail.junked === undefined ? {} : { junked: detail.junked }),
     body: plainText(detail),
   };
 }
