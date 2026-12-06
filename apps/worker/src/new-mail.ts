@@ -2,6 +2,7 @@ import {
   CHANNEL_NEW_MAIL,
   type FcmClient,
   FcmError,
+  isMobileUserAgent,
   type NewMailCandidate,
   type NewMailNotification,
   type PushActionSigner,
@@ -22,6 +23,13 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { sendNotification, WebPushError } from "web-push";
 import type { Tx } from "./changes.js";
 import type { SyncAccount } from "./mailbox-store.js";
+import { mobileQuietNow } from "./mobile-quiet.js";
+
+/**
+ * いまこの利用者のスマホへの通知を止めるか (デスクトップ版を使っている間)。
+ * テストで差し替えられるように、送り手に渡す。
+ */
+export type MobileQuietCheck = (userId: string) => Promise<boolean>;
 
 /**
  * 受信トレイに届いた新しいメールを知らせる。取り込みと同じトランザクションで呼ぶ
@@ -151,15 +159,18 @@ export class PushSender {
     private readonly transport: PushTransport,
     private readonly log: (message: string) => void = console.warn,
     private readonly actions: PushActionConfig = null,
+    private readonly quiet: MobileQuietCheck = (userId) =>
+      mobileQuietNow(db, userId),
   ) {}
 
   async deliver(notification: NewMailNotification): Promise<void> {
-    const subscriptions = await this.db
+    const rows = await this.db
       .select({
         id: pushSubscriptions.id,
         endpoint: pushSubscriptions.endpoint,
         p256dh: pushSubscriptions.p256dh,
         auth: pushSubscriptions.auth,
+        userAgent: pushSubscriptions.userAgent,
       })
       .from(pushSubscriptions)
       .where(
@@ -169,6 +180,13 @@ export class PushSender {
           eq(pushSubscriptions.notifyMail, true),
         ),
       );
+    if (rows.length === 0) return;
+    // デスクトップ版を使っている間は、スマホのブラウザーへは送らない (パソコンのブラウザーには送る)。
+    const subscriptions = rows.some((row) => isMobileUserAgent(row.userAgent))
+      ? (await this.quiet(notification.userId))
+        ? rows.filter((row) => !isMobileUserAgent(row.userAgent))
+        : rows
+      : rows;
     if (subscriptions.length === 0) return;
     const signer = await actionSigner(
       this.db,
@@ -213,6 +231,8 @@ export class DevicePushSender {
     private readonly fcm: Pick<FcmClient, "send">,
     private readonly log: (message: string) => void = console.warn,
     private readonly actions: PushActionConfig = null,
+    private readonly quiet: MobileQuietCheck = (userId) =>
+      mobileQuietNow(db, userId),
   ) {}
 
   async deliver(notification: NewMailNotification): Promise<void> {
@@ -228,6 +248,8 @@ export class DevicePushSender {
         ),
       );
     if (targets.length === 0) return;
+    // デスクトップ版を使っている間は、スマホアプリへは送らない。
+    if (await this.quiet(notification.userId)) return;
     // 受信専用のアカウント (送信サーバーが無い) のメールには、返信欄を付けない。
     const [sender] = await this.db
       .select({

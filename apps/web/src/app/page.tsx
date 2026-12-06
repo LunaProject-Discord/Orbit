@@ -12,6 +12,7 @@ import {
 import { onOpenAppUpdateSettings } from "@/lib/app-update";
 import { CALENDAR_PATH, isCalendarPath } from "@/lib/calendar/route";
 import { CALENDAR_WINDOW_LABEL, desktopWindowLabel } from "@/lib/desktop/app";
+import { startDesktopPresence } from "@/lib/desktop/presence";
 import { onNotificationOpen } from "@/lib/notifications";
 import { usePageBrand } from "@/lib/page-title";
 import { buildRoute, canonicalAppUrl, emptyRoute } from "@/lib/route";
@@ -85,6 +86,8 @@ export default function Home() {
   const signedIn = auth.status === "signed-in";
   // タブの題名とファビコンのアプリ (設定のダイアログでは、開いた元のアプリ)。
   usePageBrand(signedIn ? surface : null);
+  // デスクトップ版を使っている間は、スマホへの通知を止められるように操作を知らせる。
+  useEffect(() => (signedIn ? startDesktopPresence() : undefined), [signedIn]);
   useEffect(() => {
     // カレンダーのウィンドウはメールへ移らない (メールの通知はメールのウィンドウへ届く)。
     if (!signedIn || surface === "mail" || calendarWindow) return;

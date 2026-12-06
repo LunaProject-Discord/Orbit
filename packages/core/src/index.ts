@@ -5,6 +5,7 @@ export * from "./calendar-notifications.js";
 export * from "./client-time.js";
 export * from "./credentials.js";
 export * from "./date-format.js";
+export * from "./desktop-presence.js";
 export * from "./event-invite.js";
 export * from "./event-merge.js";
 export * from "./event-notification-actions.js";

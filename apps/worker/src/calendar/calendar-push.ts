@@ -3,6 +3,7 @@ import {
   calendarPushTtlSeconds,
   type FcmConfig,
   FcmError,
+  isMobileUserAgent,
   type ReminderCover,
   signServiceAccountJwt,
   toCalendarFcmData,
@@ -11,6 +12,7 @@ import {
 import { type Database, devices, pushSubscriptions } from "@orbit/db";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { sendNotification, WebPushError } from "web-push";
+import { mobileQuietNow } from "../mobile-quiet.js";
 
 /**
  * 予定の通知 (段取り 9) を端末へ送る。Web Push は notifyCalendar の購読、FCM は notifyCalendar の
@@ -181,6 +183,11 @@ export class CalendarPushSender {
     private readonly log: (message: string) => void = console.warn,
     private readonly now: () => number = Date.now,
     private readonly retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
+    /** いまスマホへの通知を止めるか (デスクトップ版を使っている間)。テストで差し替える。 */
+    private readonly quiet: (
+      userId: string,
+      now: number,
+    ) => Promise<boolean> = (userId, now) => mobileQuietNow(db, userId, now),
   ) {}
 
   /**
@@ -225,14 +232,22 @@ export class CalendarPushSender {
     const result: CalendarPushResult = { webPush: 0, fcm: 0 };
     if (deliveries.length === 0) return result;
     const tasks: Promise<void>[] = [];
+    // デスクトップ版を使っている間は、スマホ (アプリ、スマホのブラウザー) へは送らない。
+    // 必要になったときに 1 度だけ調べる。
+    let quietResult: Promise<boolean> | null = null;
+    const quiet = () => {
+      quietResult ??= this.quiet(userId, now);
+      return quietResult;
+    };
     const web = this.transports.webPush;
     if (web) {
-      const subscriptions = await this.db
+      const rows = await this.db
         .select({
           id: pushSubscriptions.id,
           endpoint: pushSubscriptions.endpoint,
           p256dh: pushSubscriptions.p256dh,
           auth: pushSubscriptions.auth,
+          userAgent: pushSubscriptions.userAgent,
         })
         .from(pushSubscriptions)
         .where(
@@ -241,6 +256,10 @@ export class CalendarPushSender {
             eq(pushSubscriptions.notifyCalendar, true),
           ),
         );
+      const subscriptions =
+        rows.some((row) => isMobileUserAgent(row.userAgent)) && (await quiet())
+          ? rows.filter((row) => !isMobileUserAgent(row.userAgent))
+          : rows;
       const gone: string[] = [];
       for (const subscription of subscriptions) {
         tasks.push(
@@ -296,6 +315,7 @@ export class CalendarPushSender {
           ),
         );
       const gone: string[] = [];
+      if (targets.length > 0 && (await quiet())) targets.length = 0;
       for (const target of targets) {
         const token = target.pushToken;
         if (!token) continue;

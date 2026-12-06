@@ -277,3 +277,62 @@ describe("combineSenders", () => {
     expect(delivered).toEqual(["fcm"]);
   });
 });
+
+describe("デスクトップ版を使っている間 (スマホへの通知を止める)", () => {
+  const mobile =
+    "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36";
+  const desktop =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+
+  it("止めている間は、スマホのブラウザーへは送らず、パソコンのブラウザーへは送る", async () => {
+    const { db } = fakeDb([
+      { ...row("phone"), userAgent: mobile },
+      { ...row("pc"), userAgent: desktop },
+    ]);
+    const sent: string[] = [];
+    await new PushSender(
+      db,
+      async (subscription) => {
+        sent.push(subscription.endpoint);
+      },
+      () => {},
+      null,
+      async () => true,
+    ).deliver(notification);
+    expect(new Set(sent)).toEqual(
+      new Set(["https://fcm.googleapis.com/fcm/send/pc"]),
+    );
+  });
+
+  it("止めていなければ、スマホのブラウザーにも送る", async () => {
+    const { db } = fakeDb([{ ...row("phone"), userAgent: mobile }]);
+    const sent: string[] = [];
+    await new PushSender(
+      db,
+      async (subscription) => {
+        sent.push(subscription.endpoint);
+      },
+      () => {},
+      null,
+      async () => false,
+    ).deliver(notification);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("止めている間は、スマホアプリへ送らない", async () => {
+    const { db } = fakeDb([{ id: "d1", pushToken: "token-d1" }]);
+    const sent: string[] = [];
+    await new DevicePushSender(
+      db,
+      {
+        send: async (token) => {
+          sent.push(token);
+        },
+      },
+      () => {},
+      null,
+      async () => true,
+    ).deliver(notification);
+    expect(sent).toEqual([]);
+  });
+});
