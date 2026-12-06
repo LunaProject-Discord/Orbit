@@ -1,12 +1,18 @@
 "use client";
 
 import {
+  CalendarDaysIcon,
   ChevronLeftIcon,
   CircleCheckIcon,
   InfoIcon,
   PencilIcon,
 } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
+import {
+  GoogleLogo,
+  IcloudLogo,
+  MicrosoftLogo,
+} from "@/components/accounts/service-logos";
 import {
   DEFAULT_POP_SETTINGS,
   discoverySourceLabel,
@@ -45,6 +51,7 @@ import {
   type OAuthProvider,
   startOAuthLogin,
 } from "@/lib/api";
+import { createCaldavAccount } from "@/lib/calendar/api";
 import { usesAppOAuth } from "@/lib/native/oauth";
 
 /**
@@ -52,8 +59,20 @@ import { usesAppOAuth } from "@/lib/native/oauth";
  * - email: 名前 (任意) とメールアドレス。ここで設定を自動で探す。
  * - oauth: Google / Microsoft のアカウントと分かったとき。それぞれのログインへ進む。
  * - password: パスワード (iCloud ならアプリ用パスワード) と、見つかった設定。
+ * - caldav: 1 画面目の「CalDAV サーバー」から。サーバーの URL、ユーザー名、パスワード。
  */
-type Step = "email" | "oauth" | "password";
+type Step = "email" | "oauth" | "password" | "caldav";
+
+/**
+ * 追加の画面を開いた場所。CalDAV サーバーはカレンダーだけの方式なので、Mail から開いたときは出さない。
+ * ログイン画面から戻ったときに開く場所にも使う。
+ */
+export type AddAccountOrigin = "mail" | "calendar" | "settings";
+
+/** 追加できたもの。CalDAV サーバーはカレンダーだけのアカウントで、カレンダーは同期のあとに現れる。 */
+export type AddedAccount =
+  | { kind: "account"; account: Account }
+  | { kind: "caldav"; accountId: string; merged: boolean };
 
 /** password の段階で、見つかった設定を一覧で見せるか (review)、入力欄で見せるか (edit)。 */
 type ServerPhase = "review" | "edit";
@@ -150,15 +169,31 @@ const initialForm = {
   allowLegacyTls: false,
   /** 受信専用にする (送信サーバーを使わない)。オンなら smtp の欄は使わない。 */
   receiveOnly: false,
+  /** CalDAV サーバーの URL。 */
+  caldavUrl: "",
 };
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (account: Account) => void;
+  onCreated: (added: AddedAccount) => void;
+  /** 開いた場所。省くと Mail。 */
+  origin?: AddAccountOrigin;
 };
 
-export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
+/** ログイン画面から戻ったときに開くパス。Mail は省いて、今までどおり受信トレイへ戻す。 */
+function returnPathOf(origin: AddAccountOrigin): string | undefined {
+  if (origin === "calendar") return "/calendar";
+  if (origin === "settings") return window.location.pathname;
+  return undefined;
+}
+
+export function AddAccountDialog({
+  open,
+  onOpenChange,
+  onCreated,
+  origin = "mail",
+}: Props) {
   const id = useId();
   const [step, setStep] = useState<Step>("email");
   const [form, setForm] = useState(initialForm);
@@ -170,6 +205,8 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
   const [discoveredFor, setDiscoveredFor] = useState<string | null>(null);
   /** Google / Microsoft のアカウントでも、パスワードで追加することにした。 */
   const [passwordInstead, setPasswordInstead] = useState(false);
+  /** 1 画面目の「iCloud」から進んだ。アドレスから見分けずに iCloud として追加する。 */
+  const [icloudChosen, setIcloudChosen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 古い TLS のサーバーだと分かったときだけ、許可のスイッチを出す。 */
   const [legacyTlsOffered, setLegacyTlsOffered] = useState(false);
@@ -182,7 +219,10 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
   const email = form.email.trim();
   const displayName = form.displayName.trim();
   const oauth = oauthOf(discovered);
-  const kind = passwordKindOf(discovered);
+  const kind: PasswordKind = icloudChosen
+    ? "icloud"
+    : passwordKindOf(discovered);
+  const showCaldav = origin !== "mail";
 
   async function handleOAuth(provider: OAuthProvider, withEmail = true) {
     setError(null);
@@ -191,13 +231,11 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
       // ログイン画面へ移動する。ログイン後は /oauth/google などに戻ってくる。
       // 新しく追加するアカウントは、カレンダーの権限も最初から求める (同意画面で外されたらメールだけで追加)。
       window.location.assign(
-        await startOAuthLogin(
-          provider,
-          undefined,
-          withEmail
-            ? { email, displayName, calendar: true }
-            : { calendar: true },
-        ),
+        await startOAuthLogin(provider, undefined, {
+          ...(withEmail ? { email, displayName } : {}),
+          calendar: true,
+          ...(returnPathOf(origin) ? { returnTo: returnPathOf(origin) } : {}),
+        }),
       );
       // スマホアプリとデスクトップ版では、ログイン画面はアプリの外のブラウザーで開き、この画面は残る。
       // ログインをやめて戻ってきたときに、もう一度押せるようにしておく。
@@ -220,6 +258,7 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
     setDiscovered(null);
     setDiscoveredFor(null);
     setPasswordInstead(false);
+    setIcloudChosen(false);
     setLegacyTlsOffered(false);
     setSmtpFailed(false);
     setError(null);
@@ -235,7 +274,29 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
       setStep("oauth");
       return;
     }
+    setIcloudChosen(false);
     setStep("email");
+  }
+
+  /** 1 画面目の「iCloud」。入力したアドレスはそのまま使い、アプリ用パスワードの画面へ進む。 */
+  function chooseIcloud() {
+    if (busy) return;
+    setError(null);
+    setIcloudChosen(true);
+    setForm((current) => ({ ...current, password: "" }));
+    setStep("password");
+  }
+
+  /** 1 画面目の「CalDAV サーバー」。 */
+  function chooseCaldav() {
+    if (busy) return;
+    setError(null);
+    setForm((current) => ({
+      ...current,
+      username: current.email.trim(),
+      password: "",
+    }));
+    setStep("caldav");
   }
 
   function handleOpenChange(next: boolean) {
@@ -304,6 +365,26 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
       await discover();
       return;
     }
+    if (step === "caldav") {
+      setSubmitting(true);
+      try {
+        const { accountId, merged } = await createCaldavAccount({
+          provider: "generic",
+          url: form.caldavUrl.trim(),
+          username: form.username.trim(),
+          password: form.password,
+          ...(displayName ? { displayName } : {}),
+        });
+        setSubmitting(false);
+        reset();
+        onCreated({ kind: "caldav", accountId, merged });
+        onOpenChange(false);
+      } catch (cause) {
+        setError(caldavMessageOf(cause));
+        setSubmitting(false);
+      }
+      return;
+    }
     if (step !== "password") return;
     setSubmitting(true);
     try {
@@ -340,7 +421,7 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
       );
       setSubmitting(false);
       reset();
-      onCreated(account);
+      onCreated({ kind: "account", account });
       onOpenChange(false);
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === "legacy_tls_required") {
@@ -358,31 +439,38 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
     </p>
   );
 
-  /** 2 段階目以降で、入力したアドレスを見せて、変えたいときに戻れるようにする。 */
-  const addressBar = (
-    <div className="flex items-center gap-3 rounded-lg border px-3 py-2">
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-sm">{email}</p>
-        {displayName && (
-          <p className="truncate text-muted-foreground text-xs">
-            {displayName}
-          </p>
-        )}
+  /**
+   * 2 段階目以降で、入力したアドレスを見せる。変えるときは「戻る」で 1 画面目へ戻る。
+   * 1 画面目の「iCloud」から進んだときは、アドレスをここで入れられるようにする。
+   */
+  const addressBar =
+    icloudChosen && step === "password" ? (
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-icloud-email`}>メールアドレス</Label>
+        <Input
+          id={`${id}-icloud-email`}
+          type="email"
+          required
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="name@icloud.com"
+          value={form.email}
+          onChange={(event) => set("email", event.target.value)}
+        />
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={busy}
-        onClick={() => {
-          setError(null);
-          setStep("email");
-        }}
-      >
-        変更
-      </Button>
-    </div>
-  );
+    ) : (
+      <div className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-sm">{email}</p>
+          {displayName && (
+            <p className="truncate text-muted-foreground text-xs">
+              {displayName}
+            </p>
+          )}
+        </div>
+      </div>
+    );
 
   const title =
     step === "oauth" && oauth
@@ -391,21 +479,30 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
         ? "iCloud のアカウントを追加"
         : step === "password" && kind === "gmail"
           ? "Gmail をアプリ パスワードで追加"
-          : "メールアカウントを追加";
+          : step === "caldav"
+            ? "CalDAV サーバーを追加"
+            : "アカウントを追加";
   const description =
     step === "email"
-      ? "名前とメールアドレスを入力してください。アドレスに合わせて、ログイン方法とサーバーの設定を自動で選びます。"
-      : step === "oauth"
-        ? "このアドレスは、パスワードの代わりにサービスのログイン画面で追加します。"
-        : kind === "icloud"
-          ? "このアプリ専用に作ったアプリ用パスワードを入力してください。"
-          : form.receiveOnly
-            ? "パスワードを入力してください。受信サーバーへ接続できるかを確認してから、受信専用で追加します。"
-            : "パスワードを入力してください。受信と送信のサーバーへ接続できるかを確認してから追加します。";
+      ? "名前とメールアドレスを入力してください。アドレスに合わせて、ログイン方法と、使えるもの (メール、カレンダー) を自動で選びます。"
+      : step === "caldav"
+        ? "カレンダーのサーバーの URL と、ログインに使うユーザー名、パスワードを入力してください。予定の変更はサーバーにも反映されます。"
+        : step === "oauth"
+          ? "このアドレスは、パスワードの代わりにサービスのログイン画面で追加します。"
+          : kind === "icloud"
+            ? "このアプリ専用に作ったアプリ用パスワードを入力してください。"
+            : form.receiveOnly
+              ? "パスワードを入力してください。受信サーバーへ接続できるかを確認してから、受信専用で追加します。"
+              : "パスワードを入力してください。受信と送信のサーバーへ接続できるかを確認してから追加します。";
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent showCloseButton={false} className="gap-5 sm:max-w-[560px]">
+      {/* スマホ幅では下から出るシートにする (中身が長いときはシートの中で動かす)。 */}
+      <DialogContent
+        showCloseButton={false}
+        sheet
+        className="flex flex-col gap-5 max-sm:[--sheet-max-height:92dvh] max-sm:[--sheet-pad:1rem] sm:max-w-[560px]"
+      >
         <DialogHeader>
           <DialogTitle className="font-semibold text-lg">{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -458,56 +555,49 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
                   {discovering ? "設定を探しています…" : "続ける"}
                 </Button>
               </DialogFooter>
-              <p className="text-center text-muted-foreground text-xs">
-                アドレスを入れずに{" "}
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="text-foreground underline underline-offset-2 disabled:opacity-60"
-                  onClick={() => void handleOAuth("google", false)}
-                >
-                  Google でログイン
-                </button>{" "}
-                ・{" "}
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="text-foreground underline underline-offset-2 disabled:opacity-60"
-                  onClick={() => void handleOAuth("microsoft", false)}
-                >
-                  Microsoft でログイン
-                </button>
-              </p>
+              <ServiceButtons
+                busy={busy}
+                onGoogle={() => void handleOAuth("google", false)}
+                onMicrosoft={() => void handleOAuth("microsoft", false)}
+                onIcloud={chooseIcloud}
+                more={
+                  showCaldav
+                    ? [
+                        {
+                          key: "caldav",
+                          icon: (
+                            <CalendarDaysIcon
+                              className="size-5 text-muted-foreground sm:size-4"
+                              aria-hidden="true"
+                            />
+                          ),
+                          label: "CalDAV サーバー",
+                          onClick: chooseCaldav,
+                        },
+                      ]
+                    : []
+                }
+              />
             </>
           )}
 
           {step === "oauth" && oauth && (
             <>
               {addressBar}
-              <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4">
-                <p className="text-sm leading-relaxed">
-                  {oauth === "google"
-                    ? "Gmail (Google アカウント) のアドレスです。Google のログイン画面でログインし、メールへのアクセスを許可してください。"
-                    : "Microsoft 365 / Outlook.com のアドレスです。Microsoft のログイン画面でログインし、メールへのアクセスを許可してください。"}
-                </p>
-                <Button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOAuth(oauth)}
-                >
-                  {redirecting
-                    ? "ログイン画面へ移動中…"
-                    : `${OAUTH_NAMES[oauth]} でログイン`}
-                </Button>
-              </div>
+              <p className="text-muted-foreground text-sm leading-relaxed">
+                {oauth === "google"
+                  ? "Gmail (Google アカウント) のアドレスです。Google のログイン画面でログインし、メールとカレンダーへのアクセスを許可してください。"
+                  : "Microsoft 365 / Outlook.com のアドレスです。Microsoft のログイン画面でログインし、メールと予定表へのアクセスを許可してください。"}
+              </p>
               {alert}
-              <DialogFooter className="gap-2 sm:justify-between">
+              {/* ログインのボタンは、ほかの画面の「追加」と同じ右下に置く。 */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   type="button"
                   variant="link"
                   size="sm"
                   disabled={busy}
-                  className="px-0"
+                  className="order-last px-0 sm:order-none"
                   onClick={() => {
                     setError(null);
                     setPasswordInstead(true);
@@ -519,16 +609,27 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
                     ? "アプリ パスワードで追加する"
                     : "パスワード (IMAP) で追加する"}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={back}
-                >
-                  <ChevronLeftIcon data-icon="inline-start" />
-                  戻る
-                </Button>
-              </DialogFooter>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={back}
+                  >
+                    <ChevronLeftIcon data-icon="inline-start" />
+                    戻る
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleOAuth(oauth)}
+                  >
+                    {redirecting
+                      ? "ログイン画面へ移動中…"
+                      : `${OAUTH_NAMES[oauth]} でログイン`}
+                  </Button>
+                </DialogFooter>
+              </div>
             </>
           )}
 
@@ -736,9 +837,172 @@ export function AddAccountDialog({ open, onOpenChange, onCreated }: Props) {
               </DialogFooter>
             </>
           )}
+
+          {step === "caldav" && (
+            <>
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`${id}-caldav-name`}>名前 (任意)</Label>
+                  <Input
+                    id={`${id}-caldav-name`}
+                    maxLength={200}
+                    autoComplete="off"
+                    placeholder="仕事、個人 など"
+                    value={form.displayName}
+                    onChange={(event) => set("displayName", event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`${id}-caldav-url`}>サーバーの URL</Label>
+                  <Input
+                    id={`${id}-caldav-url`}
+                    required
+                    type="text"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={2000}
+                    placeholder="https://dav.example.com/"
+                    value={form.caldavUrl}
+                    onChange={(event) => set("caldavUrl", event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`${id}-caldav-username`}>ユーザー名</Label>
+                  <Input
+                    id={`${id}-caldav-username`}
+                    required
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={320}
+                    value={form.username}
+                    onChange={(event) => set("username", event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`${id}-caldav-password`}>パスワード</Label>
+                  <Input
+                    id={`${id}-caldav-password`}
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    maxLength={1024}
+                    value={form.password}
+                    onChange={(event) => set("password", event.target.value)}
+                  />
+                </div>
+              </div>
+              {alert}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={back}
+                >
+                  <ChevronLeftIcon data-icon="inline-start" />
+                  戻る
+                </Button>
+                <Button type="submit" disabled={busy}>
+                  {submitting ? "接続を確認中…" : "追加"}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** CalDAV サーバーを追加できなかったときの文。サーバーが理由 (body.message) を返せばそれを出す。 */
+function caldavMessageOf(error: unknown): string {
+  if (error instanceof NetworkError) {
+    return "サーバーに接続できませんでした。ネットワークの状態を確認してください。";
+  }
+  if (error instanceof ApiError) {
+    const body = (error.body ?? {}) as { message?: string };
+    if (body.message) return body.message;
+  }
+  return "CalDAV サーバーを追加できませんでした。時間をおいてもう一度お試しください。";
+}
+
+type MoreService = {
+  key: string;
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+};
+
+/**
+ * 1 画面目の下の、サービスを選んで追加するボタン。
+ * 1 行目は Google / Microsoft / iCloud (広い画面ではアイコンと文字の二段重ね)。
+ * その下に、アプリごとに要る方式 (CalDAV サーバーなど) を並べる。スマホ幅では 1 行に 1 つ。
+ */
+function ServiceButtons({
+  busy,
+  onGoogle,
+  onMicrosoft,
+  onIcloud,
+  more,
+}: {
+  busy: boolean;
+  onGoogle: () => void;
+  onMicrosoft: () => void;
+  onIcloud: () => void;
+  more: MoreService[];
+}) {
+  const services = [
+    { key: "google", Logo: GoogleLogo, label: "Google", onClick: onGoogle },
+    {
+      key: "microsoft",
+      Logo: MicrosoftLogo,
+      label: "Microsoft",
+      onClick: onMicrosoft,
+    },
+    { key: "icloud", Logo: IcloudLogo, label: "iCloud", onClick: onIcloud },
+  ];
+  return (
+    <>
+      <div className="flex items-center gap-3 text-muted-foreground text-xs">
+        <span className="h-px flex-1 bg-border" />
+        または、サービスを選んで追加
+        <span className="h-px flex-1 bg-border" />
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {services.map((service) => (
+          <Button
+            key={service.key}
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={service.onClick}
+            className="h-11 gap-2 px-2 sm:h-auto sm:flex-col sm:gap-2.5 sm:py-4"
+          >
+            <service.Logo className="size-5 sm:size-8" />
+            {service.label}
+          </Button>
+        ))}
+        {more.length > 0 && (
+          <div className="flex flex-col gap-2 sm:col-span-3 sm:flex-row sm:flex-wrap">
+            {more.map((service) => (
+              <Button
+                key={service.key}
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={service.onClick}
+                className="h-11 gap-2 px-2 sm:flex-1 sm:basis-[30%]"
+              >
+                {service.icon}
+                {service.label}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

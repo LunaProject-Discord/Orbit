@@ -331,8 +331,19 @@ export async function subscribeCalendar(input: {
  */
 export async function createCaldavAccount(
   input:
-    | { provider: "icloud"; appleId: string; password: string }
-    | { provider: "generic"; url: string; username: string; password: string },
+    | {
+        provider: "icloud";
+        appleId: string;
+        password: string;
+        displayName?: string;
+      }
+    | {
+        provider: "generic";
+        url: string;
+        username: string;
+        password: string;
+        displayName?: string;
+      },
 ): Promise<{ accountId: string; merged: boolean }> {
   const response = await apiFetch("/v1/accounts/caldav", {
     method: "POST",

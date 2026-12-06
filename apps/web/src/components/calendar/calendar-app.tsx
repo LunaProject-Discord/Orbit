@@ -20,6 +20,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Temporal } from "temporal-polyfill";
+import { AddAccountDialog } from "@/components/accounts/add-account-dialog";
 import {
   AddCalendarDialog,
   type AddCalendarInput,
@@ -89,7 +90,6 @@ import {
   type Calendar,
   type CalendarEvent,
   calendarScheduling,
-  createCaldavAccount,
   createCalendar,
   deleteCalendar,
   type EventFields,
@@ -336,6 +336,8 @@ export function CalendarApp({ user }: { user: User }) {
     | null
   >(null);
   const [addOpen, setAddOpen] = useState(false);
+  /** 「アカウントを追加」の画面 (Mail と共通)。 */
+  const [accountAddOpen, setAccountAddOpen] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Calendar | null>(null);
@@ -1293,32 +1295,6 @@ export function CalendarApp({ user }: { user: User }) {
     setAddBusy(true);
     setAddError(null);
     try {
-      if (input.kind === "caldav") {
-        // アカウントを足すだけ。カレンダーは同期ワーカーが取り込み、変更の通知で現れる。
-        const { merged } = await createCaldavAccount(
-          input.service === "icloud"
-            ? {
-                provider: "icloud",
-                appleId: input.username,
-                password: input.password,
-              }
-            : {
-                provider: "generic",
-                url: input.url,
-                username: input.username,
-                password: input.password,
-              },
-        );
-        setAddOpen(false);
-        showNotice(
-          merged
-            ? "iCloud のメールのアカウントで、カレンダーの同期を始めました。"
-            : "アカウントを追加しました。カレンダーを同期しています。",
-          "info",
-        );
-        pullNow();
-        return;
-      }
       await (input.kind === "local"
         ? await createCalendar({
             name: input.name,
@@ -1795,6 +1771,10 @@ export function CalendarApp({ user }: { user: User }) {
         setAddError(null);
         setAddOpen(true);
       }}
+      onAddAccount={() => {
+        setSidebarOpen(false);
+        setAccountAddOpen(true);
+      }}
       onRefreshCalendar={(calendar) => void refreshSubscription(calendar)}
       onRemoveCalendar={(calendar) => setRemoving(calendar)}
       onChooseSender={openSenderSetting}
@@ -2261,6 +2241,24 @@ export function CalendarApp({ user }: { user: User }) {
         error={addError}
         onCreate={(input) => void addCalendar(input)}
         onClose={() => setAddOpen(false)}
+        onAddAccount={() => {
+          setAddOpen(false);
+          setAccountAddOpen(true);
+        }}
+      />
+      <AddAccountDialog
+        open={accountAddOpen}
+        onOpenChange={setAccountAddOpen}
+        origin="calendar"
+        onCreated={(added) => {
+          showNotice(
+            added.kind === "caldav" && added.merged
+              ? "iCloud のメールのアカウントで、カレンダーの同期を始めました。"
+              : "アカウントを追加しました。カレンダーを同期しています。",
+            "info",
+          );
+          pullNow();
+        }}
       />
       <AlertDialog
         open={confirmDelete !== null}
