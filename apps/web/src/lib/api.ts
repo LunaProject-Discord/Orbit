@@ -338,8 +338,10 @@ export type CreateAccountInput = {
   password: string;
   /** 古い TLS のサーバーへの接続を許す (接続先を手で設定したときだけ効く)。 */
   allowLegacyTls?: boolean;
-  /** iCloud: カレンダーも使う。省くと使う。false ならメールだけで追加する。 */
+  /** iCloud・CalDAV が見つかった一般のサーバー: カレンダーも使う。省くと使う。false ならメールだけで追加する。 */
   calendar?: boolean;
+  /** 一般のサーバー: 見つかった CalDAV の URL。同じユーザー名とパスワードでカレンダーにも入る。 */
+  caldavUrl?: string;
 };
 
 /** ログイン画面へ移動して追加するサービス (OAuth2)。 */
@@ -1667,14 +1669,28 @@ export type DiscoveredSettings = {
 };
 
 /** メールアドレスのドメインから、受信 (IMAP / POP3) と SMTP の設定を探す。見つからなければ null。 */
+/** メールアドレスのドメインで見つかった CalDAV のサーバー (RFC 6764)。 */
+export type DiscoveredCaldav = { url: string; host: string };
+
+/**
+ * メールアドレスから、メールの設定と CalDAV のサーバーを探す。
+ * CalDAV は一般のメールサーバーのときだけ探す (Google・Microsoft・iCloud などは別の方法で入る)。
+ */
+export async function discoverAccount(email: string): Promise<{
+  settings: DiscoveredSettings | null;
+  caldav: DiscoveredCaldav | null;
+}> {
+  const body = await apiJson<{
+    settings: DiscoveredSettings | null;
+    caldav?: DiscoveredCaldav | null;
+  }>("/v1/accounts/discover", { method: "POST", body: { email } });
+  return { settings: body.settings, caldav: body.caldav ?? null };
+}
+
 export async function discoverAccountSettings(
   email: string,
 ): Promise<DiscoveredSettings | null> {
-  const { settings } = await apiJson<{ settings: DiscoveredSettings | null }>(
-    "/v1/accounts/discover",
-    { method: "POST", body: { email } },
-  );
-  return settings;
+  return (await discoverAccount(email)).settings;
 }
 
 export type AccountServerInput = {

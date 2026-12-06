@@ -10,7 +10,14 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
-import { type CaldavFailure, verifyCaldav } from "../lib/caldav-verify.js";
+import {
+  type CaldavFailure,
+  normalizeCaldavUrl,
+  verifyCaldav,
+} from "../lib/caldav-verify.js";
+
+export { normalizeCaldavUrl };
+
 import { recordChanges } from "../lib/changes.js";
 import { accountColumns, publicAccount } from "./accounts.js";
 
@@ -67,30 +74,6 @@ export type CaldavAccountRouteOverrides = {
   fetchImpl?: typeof fetch;
   isPrivateHost?: (host: string) => Promise<boolean>;
 };
-
-/** 入力された URL を http(s) の URL にする。使えなければ null。 */
-export function normalizeCaldavUrl(
-  input: string,
-  allowHttp: boolean,
-): string | null {
-  const trimmed = input.trim();
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
-  let url: URL;
-  try {
-    url = new URL(withScheme);
-  } catch {
-    return null;
-  }
-  // パスワードを平文で送らないよう、http は開発用 (内部への接続を許すとき) だけにする。
-  if (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) {
-    return null;
-  }
-  if (url.username || url.password) return null;
-  url.hash = "";
-  return url.toString();
-}
 
 export function caldavAccountRoutes(
   {

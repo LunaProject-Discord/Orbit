@@ -53,8 +53,18 @@ import {
   type DiscoveryDeps,
   defaultDiscoveryDeps,
   discoverMailSettings,
+  domainOfEmail,
+  isPresetDomain,
 } from "../lib/autoconfig.js";
-import { verifyCaldav as defaultVerifyCaldav } from "../lib/caldav-verify.js";
+import {
+  type CaldavDiscoveryDeps,
+  defaultCaldavDiscoveryDeps,
+  discoverCaldav,
+} from "../lib/caldav-discovery.js";
+import {
+  verifyCaldav as defaultVerifyCaldav,
+  normalizeCaldavUrl,
+} from "../lib/caldav-verify.js";
 import { isDistinct, recordChanges } from "../lib/changes.js";
 import { verifyImap as defaultVerifyImap } from "../lib/imap-verify.js";
 import { verifyPop3 as defaultVerifyPop3 } from "../lib/pop3-verify.js";
@@ -106,6 +116,11 @@ const createAccountBody = z.object({
    * 入れればオンにする)。false ならメールだけで追加する。
    */
   calendar: z.boolean().optional(),
+  /**
+   * 一般のメールサーバーで見つかった CalDAV の起点 (discover の caldav.url)。同じユーザー名と
+   * パスワードで入れれば、同じアカウントでカレンダーもオンにする (calendar が false なら使わない)。
+   */
+  caldavUrl: z.string().trim().min(1).max(2000).optional(),
 });
 
 const microsoftAuthorizeBody = z.object({
@@ -431,6 +446,8 @@ async function resetMailData(tx: Tx, userId: string, accountId: string) {
 /** テストで差し替えるもの。省けば実際のネットワークを使う。 */
 export type AccountRouteOverrides = {
   discovery?: DiscoveryDeps;
+  /** 一般のメールサーバーのドメインで、CalDAV を探す。 */
+  caldavDiscovery?: CaldavDiscoveryDeps;
   verifyImap?: typeof defaultVerifyImap;
   verifyPop3?: typeof defaultVerifyPop3;
   verifySmtp?: typeof defaultVerifySmtp;
@@ -486,6 +503,9 @@ export function accountRoutes(
       }));
   const discovery =
     overrides.discovery ?? defaultDiscoveryDeps(allowPrivateMailHosts);
+  const caldavDiscovery =
+    overrides.caldavDiscovery ??
+    defaultCaldavDiscoveryDeps(allowPrivateMailHosts);
 
   /** 内部ネットワークを指すホストを断る。問題なければ null。 */
   async function checkHost(host: string): Promise<ServerCheck | null> {
@@ -539,8 +559,23 @@ export function accountRoutes(
    */
   app.post("/discover", zValidator("json", discoverBody), async (c) => {
     const { email } = c.req.valid("json");
-    const settings = await discoverMailSettings(email, discovery);
-    return c.json({ settings });
+    const domain = domainOfEmail(email);
+    // メールの設定と同時に、同じドメインの CalDAV も探す (論点 6、RFC 6764)。
+    // Gmail / Microsoft / iCloud はそれぞれのカレンダーを使うので、結果は捨てる。
+    const [settings, caldavUrl] = await Promise.all([
+      discoverMailSettings(email, discovery),
+      domain && !isPresetDomain(domain)
+        ? Promise.race([
+            discoverCaldav(domain, caldavDiscovery).catch(() => null),
+            new Promise<null>((resolve) => setTimeout(resolve, 8_000, null)),
+          ])
+        : Promise.resolve(null),
+    ]);
+    const caldav =
+      caldavUrl && (!settings || settings.provider === "generic")
+        ? { url: caldavUrl, host: new URL(caldavUrl).hostname }
+        : null;
+    return c.json({ settings, caldav });
   });
 
   app.get("/", async (c) => {
@@ -754,6 +789,20 @@ export function accountRoutes(
       const merged = await mergeIntoIcloudCalendarAccount(user.id, body, smtp);
       if (merged) return c.json({ account: publicAccount(merged) });
     }
+    // 一般のメールサーバー: discover で見つかった CalDAV に、同じユーザー名とパスワードで入れるか。
+    const genericCaldavUrl =
+      body.provider === "generic" && input.calendar !== false && input.caldavUrl
+        ? normalizeCaldavUrl(input.caldavUrl, allowPrivateMailHosts)
+        : null;
+    const genericCalendarVerified = genericCaldavUrl
+      ? (
+          await verifyCaldav(
+            genericCaldavUrl,
+            body.username,
+            body.password,
+          ).catch(() => ({ ok: false }))
+        ).ok
+      : false;
     const calendarVerified =
       icloudImap && input.calendar !== false
         ? (
@@ -798,7 +847,9 @@ export function accountRoutes(
           ),
           ...(calendarVerified
             ? { calendarEnabled: true, caldavUrl: ICLOUD_CALDAV_URL }
-            : {}),
+            : genericCalendarVerified && genericCaldavUrl
+              ? { calendarEnabled: true, caldavUrl: genericCaldavUrl }
+              : {}),
         })
         .onConflictDoNothing()
         .returning(accountColumns);
@@ -816,7 +867,16 @@ export function accountRoutes(
     if (!account) {
       return c.json({ error: "account_exists" }, 409);
     }
-    return c.json({ account: publicAccount(account) }, 201);
+    return c.json(
+      {
+        account: publicAccount(account),
+        // CalDAV も使おうとしたときだけ、入れたかを返す (入れなければメールだけで追加した)。
+        ...(input.caldavUrl && input.calendar !== false
+          ? { calendarGranted: genericCalendarVerified }
+          : {}),
+      },
+      201,
+    );
   });
 
   // Microsoft アカウント (Exchange Online、Outlook.com) の追加。

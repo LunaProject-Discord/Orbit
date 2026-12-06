@@ -48,8 +48,9 @@ import {
   type Account,
   ApiError,
   createAccount,
+  type DiscoveredCaldav,
   type DiscoveredSettings,
-  discoverAccountSettings,
+  discoverAccount,
   type IncomingProtocol,
   NetworkError,
   type OAuthProvider,
@@ -213,6 +214,8 @@ export function AddAccountDialog({
   const [discovering, setDiscovering] = useState(false);
   /** 設定を探したメールアドレス。同じアドレスのまま進んだら、手直しした設定を残す。 */
   const [discoveredFor, setDiscoveredFor] = useState<string | null>(null);
+  /** 一般のメールサーバーで、同じドメインに見つかった CalDAV のサーバー。 */
+  const [caldavFound, setCaldavFound] = useState<DiscoveredCaldav | null>(null);
   /** Google / Microsoft のアカウントでも、パスワードで追加することにした。 */
   const [passwordInstead, setPasswordInstead] = useState(false);
   /** 1 画面目の「iCloud」から進んだ。アドレスから見分けずに iCloud として追加する。 */
@@ -277,6 +280,7 @@ export function AddAccountDialog({
     setPhase("review");
     setDiscovered(null);
     setDiscoveredFor(null);
+    setCaldavFound(null);
     setPasswordInstead(false);
     setIcloudChosen(false);
     setFeatures(ALL_FEATURES);
@@ -347,8 +351,9 @@ export function AddAccountDialog({
     }
     setDiscovering(true);
     let found: DiscoveredSettings | null = null;
+    let caldav: DiscoveredCaldav | null = null;
     try {
-      found = await discoverAccountSettings(email);
+      ({ settings: found, caldav } = await discoverAccount(email));
     } catch (cause) {
       // 探せなくても、手で入力すれば追加できる。オフラインのときだけ知らせる。
       if (cause instanceof NetworkError) {
@@ -360,6 +365,7 @@ export function AddAccountDialog({
     setDiscovering(false);
     setDiscovered(found);
     setDiscoveredFor(email);
+    setCaldavFound(oauthOf(found) ? null : caldav);
     setPasswordInstead(false);
     setFeatures(ALL_FEATURES);
     setLegacyTlsOffered(false);
@@ -415,7 +421,29 @@ export function AddAccountDialog({
       await submitIcloud();
       return;
     }
+    const withCaldav = caldavFound !== null && features.calendar;
     setSubmitting(true);
+    if (caldavFound && !features.mail) {
+      // メールをオフにしたら、見つかった CalDAV のカレンダーだけのアカウントにする。
+      try {
+        const { accountId, merged } = await createCaldavAccount({
+          provider: "generic",
+          url: caldavFound.url,
+          username: form.username.trim() || email,
+          password: form.password,
+          email,
+          ...(displayName ? { displayName } : {}),
+        });
+        setSubmitting(false);
+        reset();
+        onCreated({ kind: "caldav", accountId, merged });
+        onOpenChange(false);
+      } catch (cause) {
+        setError(caldavMessageOf(cause));
+        setSubmitting(false);
+      }
+      return;
+    }
     try {
       const common = { email, ...(displayName ? { displayName } : {}) };
       const account = await createAccount({
@@ -435,11 +463,18 @@ export function AddAccountDialog({
         ...(legacyTlsOffered && form.allowLegacyTls
           ? { allowLegacyTls: true }
           : {}),
+        ...(withCaldav ? { caldavUrl: caldavFound.url } : {}),
       });
       setSubmitting(false);
       reset();
       onCreated({ kind: "account", account });
       onOpenChange(false);
+      // CalDAV に入れなくてもメールは追加する。カレンダーは設定からあとでオンにできる。
+      if (withCaldav && !account.calendarEnabled) {
+        showNotice(
+          "メールは追加しましたが、カレンダー (CalDAV) にはログインできませんでした。設定の「このアカウントで使うもの」からもう一度お試しください。",
+        );
+      }
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === "legacy_tls_required") {
         setLegacyTlsOffered(true);
@@ -530,7 +565,23 @@ export function AddAccountDialog({
             { key: "mail", label: "メール", sub: "iCloud メール" },
             { key: "calendar", label: "カレンダー", sub: "iCloud カレンダー" },
           ]
-        : [];
+        : step === "password" && kind === "generic" && caldavFound
+          ? [
+              {
+                key: "mail",
+                label: "メール",
+                sub:
+                  form.incomingProtocol === "pop3"
+                    ? "POP3 と SMTP"
+                    : "IMAP と SMTP",
+              },
+              {
+                key: "calendar",
+                label: "カレンダー",
+                sub: `CalDAV (${caldavFound.host}) が見つかりました`,
+              },
+            ]
+          : [];
 
   const featureSwitches = featureRows.length > 1 && (
     <FeatureSwitches
@@ -842,7 +893,7 @@ export function AddAccountDialog({
                 )}
               </div>
 
-              {kind !== "icloud" && phase === "review" && (
+              {kind !== "icloud" && features.mail && phase === "review" && (
                 <div className="flex flex-col gap-2">
                   <ServerSummary
                     imap={form.imap}
@@ -885,7 +936,7 @@ export function AddAccountDialog({
 
               {featureSwitches}
 
-              {kind !== "icloud" && phase === "edit" && (
+              {kind !== "icloud" && features.mail && phase === "edit" && (
                 <>
                   <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-username`}>ユーザー名</Label>

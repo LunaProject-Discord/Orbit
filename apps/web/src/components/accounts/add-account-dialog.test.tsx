@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   smtpFailure: false,
   /** 自動で見つかる設定。null なら見つからない。 */
   discovered: null as DiscoveredSettings | null,
+  /** 自動で見つかる CalDAV のサーバー。null なら見つからない。 */
+  discoveredCaldav: null as { url: string; host: string } | null,
   discoverCalls: [] as string[],
   oauth: [] as { provider: string; options: unknown }[],
   caldav: [] as unknown[],
@@ -41,9 +43,9 @@ vi.mock("@/lib/api", async (original) => {
       mocks.oauth.push({ provider, options });
       return "#oauth";
     },
-    discoverAccountSettings: async (email: string) => {
+    discoverAccount: async (email: string) => {
       mocks.discoverCalls.push(email);
-      return mocks.discovered;
+      return { settings: mocks.discovered, caldav: mocks.discoveredCaldav };
     },
     createAccount: async (input: CreateAccountInput) => {
       mocks.calls.push(input);
@@ -58,9 +60,18 @@ vi.mock("@/lib/api", async (original) => {
           detail: "timeout",
         });
       }
-      return { id: "account-1", email: input.email } as unknown as Account;
+      return {
+        id: "account-1",
+        email: input.email,
+        calendarEnabled: input.caldavUrl !== undefined,
+      } as unknown as Account;
     },
   };
+});
+
+// CalDAV が見つかるのは、それを確かめるテストだけ。
+beforeEach(() => {
+  mocks.discoveredCaldav = null;
 });
 
 describe("AddAccountDialog の古い TLS のサーバー", () => {
@@ -243,6 +254,8 @@ describe("AddAccountDialog の設定の自動検出", () => {
     mocks.legacyServer = false;
     mocks.smtpFailure = false;
     mocks.discoverCalls.length = 0;
+    mocks.discoveredCaldav = null;
+    mocks.caldav.length = 0;
     mocks.discovered = {
       source: "autoconfig",
       provider: "generic",
@@ -366,6 +379,83 @@ describe("AddAccountDialog の設定の自動検出", () => {
         'input[placeholder="imap.example.com"]',
       )?.value,
     ).toBe("imap2.shin.example");
+  });
+
+  /** CalDAV が見つかるドメインのアドレスで、もう一度探し直す。 */
+  async function rediscoverWithCaldav() {
+    mocks.discoveredCaldav = {
+      url: "https://dav.shin.example/",
+      host: "dav.shin.example",
+    };
+    await act(async () => {
+      button("戻る")?.click();
+    });
+    await type('input[type="email"]', "comugi2@work.example");
+    await submit();
+    await type('input[type="password"]', "secret");
+  }
+
+  const featureSwitch = (label: string) =>
+    [...document.body.querySelectorAll<HTMLElement>('[role="switch"]')].find(
+      (element) =>
+        document
+          .getElementById(element.getAttribute("aria-labelledby") ?? "")
+          ?.textContent?.includes(label),
+    );
+
+  it("CalDAV が見つからなければ、使うもののスイッチを出さない", () => {
+    expect(featureSwitch("カレンダー")).toBeUndefined();
+  });
+
+  it("CalDAV が見つかれば、カレンダーもオンにして caldavUrl を送る", async () => {
+    await rediscoverWithCaldav();
+    expect(document.body.textContent).toContain(
+      "CalDAV (dav.shin.example) が見つかりました",
+    );
+    expect(featureSwitch("カレンダー")?.getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await submit();
+    expect(mocks.calls.at(-1)).toMatchObject({
+      email: "comugi2@work.example",
+      provider: "generic",
+      caldavUrl: "https://dav.shin.example/",
+    });
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
+  it("カレンダーをオフにすると caldavUrl を送らない", async () => {
+    await rediscoverWithCaldav();
+    await act(async () => {
+      featureSwitch("カレンダー")?.click();
+    });
+    await submit();
+    expect(mocks.calls.at(-1)).not.toHaveProperty("caldavUrl");
+  });
+
+  it("メールをオフにすると、見つかった CalDAV のカレンダーだけで追加する", async () => {
+    await rediscoverWithCaldav();
+    await act(async () => {
+      featureSwitch("メール")?.click();
+    });
+    // メールのサーバーの一覧は隠す。
+    expect(document.body.textContent).not.toContain("imap.shin.example");
+    await submit();
+    expect(mocks.calls).toEqual([]);
+    expect(mocks.caldav).toEqual([
+      {
+        provider: "generic",
+        url: "https://dav.shin.example/",
+        username: "comugi@work.example",
+        password: "secret",
+        email: "comugi2@work.example",
+      },
+    ]);
+    expect(created).toHaveBeenCalledWith({
+      kind: "caldav",
+      accountId: "caldav-1",
+      merged: false,
+    });
   });
 });
 
