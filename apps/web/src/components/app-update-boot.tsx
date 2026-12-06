@@ -7,6 +7,7 @@ import {
   updateNotice,
 } from "@/components/mail/about-settings";
 import { showNotice } from "@/components/mail/toasts";
+import { usePathnameStore } from "@/lib/app-navigation";
 import {
   applyAppUpdate,
   installDesktopUpdateNow,
@@ -14,6 +15,7 @@ import {
   startAppUpdates,
   useAppUpdate,
 } from "@/lib/app-update";
+import { parseSettingsRoute } from "@/lib/settings-route";
 
 const UPDATE_TOAST = "app-update";
 
@@ -30,7 +32,10 @@ export function AppUpdateBoot() {
 }
 
 function useUpdateNotice() {
-  const notice = updateNotice(useAppUpdate());
+  const update = updateNotice(useAppUpdate());
+  // 設定の表示中は知らせない。更新の状態とボタンは設定の「バージョン情報」にある。
+  const inSettings = parseSettingsRoute(usePathnameStore()) !== null;
+  const notice = inSettings ? null : update;
   const key = notice?.key ?? null;
   /** 知らせた更新。閉じたあとに同じ版で何度も出さない (次に起動するまで)。 */
   const shown = useRef<string | null>(null);
@@ -41,6 +46,8 @@ function useUpdateNotice() {
     const current = latest.current;
     if (!key || !current) {
       toast.dismiss(UPDATE_TOAST);
+      // 設定を閉じたあとに、まだ入れていない更新をもう一度知らせる。
+      shown.current = null;
       return;
     }
     if (shown.current === key) return;
