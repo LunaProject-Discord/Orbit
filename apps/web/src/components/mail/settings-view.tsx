@@ -1109,6 +1109,12 @@ function ReadingPage() {
               ["confirm", "常に確認"],
             ]}
           />
+          <SwitchRow
+            label="本文を画面の幅に合わせる"
+            description="横に長いメールを、画面の幅に収まるよう縮小して表示します。レイアウトが崩れるメールは、メールの「その他の操作」(会話では各メールの見出しの右クリック・長押し) からメールごとにオフにできます。本文は 2 本指で拡大・縮小できます。"
+            checked={preferences.bodyAutoFit}
+            onChange={(bodyAutoFit) => set({ bodyAutoFit })}
+          />
         </SettingGroup>
         <ImageSendersList />
       </Section>
