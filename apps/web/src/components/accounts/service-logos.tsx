@@ -40,9 +40,16 @@ export function MicrosoftLogo({ className }: { className?: string }) {
 export function IcloudLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id="icloud-logo-gradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3DB4F5" />
+          <stop offset="1" stopColor="#2A6FEA" />
+        </linearGradient>
+      </defs>
+      {/* 雲の形は Simple Icons (CC0) の iCloud。色は iCloud の青。 */}
       <path
-        fill="#3b9cf5"
-        d="M17.5 19a4.5 4.5 0 0 0 .9-8.91A6 6 0 0 0 6.7 8.6 5.25 5.25 0 0 0 6.75 19z"
+        fill="url(#icloud-logo-gradient)"
+        d="M13.762 4.29a6.51 6.51 0 0 0-5.669 3.332 3.571 3.571 0 0 0-1.558-.36 3.571 3.571 0 0 0-3.516 3A4.918 4.918 0 0 0 0 14.796a4.918 4.918 0 0 0 4.92 4.914 4.93 4.93 0 0 0 .617-.045h14.42c2.305-.272 4.041-2.258 4.043-4.589v-.009a4.594 4.594 0 0 0-3.727-4.508 6.51 6.51 0 0 0-6.511-6.27z"
       />
     </svg>
   );
