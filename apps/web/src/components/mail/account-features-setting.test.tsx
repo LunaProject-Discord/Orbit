@@ -21,9 +21,14 @@ vi.mock("@/lib/api", async (original) => {
     ...actual,
     updateAccountFeatures: async (
       id: string,
-      patch: { calendarEnabled?: boolean },
+      patch: { calendarEnabled?: boolean; mailEnabled?: boolean },
     ) => {
       mocks.patches.push({ id, patch });
+      if (mocks.consentRequired && patch.mailEnabled) {
+        throw new actual.ApiError(409, "mail_consent_required", {
+          error: "mail_consent_required",
+        });
+      }
       if (mocks.consentRequired && patch.calendarEnabled) {
         throw new actual.ApiError(409, "consent_required", {
           error: "consent_required",
@@ -297,6 +302,33 @@ describe("AccountFeaturesSetting", () => {
     expect(document.body.textContent).toContain("メールの接続先がありません");
     // メールが使えないので、カレンダーもオフにできない。
     expect(calendarSwitch()?.hasAttribute("data-disabled")).toBe(true);
+  });
+
+  it("カレンダーだけで追加した Google のアカウントでメールをオンにすると、メールの権限を足すログインへ進む", async () => {
+    await render({
+      ...base,
+      imapHost: "imap.gmail.com",
+      mailEnabled: false,
+      mailConsent: "required",
+      calendarEnabled: true,
+      calendarConsent: "granted",
+    } as unknown as Account);
+    expect(document.body.textContent).toContain(
+      "メールの権限を追加するため、Google にもう一度ログインします",
+    );
+    await act(async () => {
+      mailSwitch()?.click();
+    });
+    await act(async () => {
+      button("ログインする")?.click();
+    });
+    expect(mocks.oauth).toEqual([
+      {
+        provider: "google",
+        accountId: "account-1",
+        options: { mail: true, returnTo: "/settings/common/accounts" },
+      },
+    ]);
   });
 
   it("古いサーバー (項目なし) では出さない", async () => {

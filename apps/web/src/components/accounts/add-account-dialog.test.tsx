@@ -458,6 +458,28 @@ describe("AddAccountDialog の Google / Microsoft への振り分け", () => {
     ]);
   });
 
+  it("メールをオフにすると、カレンダーだけの権限でログインする", async () => {
+    const switches = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="switch"]'),
+    ];
+    expect(switches).toHaveLength(2);
+    await act(async () => {
+      switches[0]?.click();
+    });
+    await act(async () => {
+      button("Google でログイン")?.click();
+    });
+    expect(mocks.oauth.at(-1)).toEqual({
+      provider: "google",
+      options: {
+        email: "me@corp.example",
+        displayName: "会社",
+        calendar: true,
+        mail: false,
+      },
+    });
+  });
+
   it("アプリ パスワードで追加することもできる", async () => {
     await act(async () => {
       button("アプリ パスワードで追加する")?.click();

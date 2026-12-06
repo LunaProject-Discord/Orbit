@@ -39,7 +39,9 @@ function messageOf(provider: OAuthProvider, error: unknown): string {
       case "no_refresh_token":
         return `${name} から継続的なアクセスの許可を得られませんでした。もう一度お試しください。`;
       case "scope_missing":
-        return "Gmail のメールへのアクセスが許可されませんでした。もう一度ログインし、確認画面でメールへのアクセスにチェックを入れてください。";
+        return provider === "google"
+          ? "Gmail のメールへのアクセスが許可されませんでした。もう一度ログインし、確認画面でメールへのアクセスにチェックを入れてください。カレンダーだけを使う場合は、追加の画面でメールをオフにしてください。"
+          : "Microsoft のメールへのアクセスが許可されませんでした。もう一度ログインし、確認画面でメールへのアクセスを許可してください。カレンダーだけを使う場合は、追加の画面でメールをオフにしてください。";
       case "imap_unavailable":
         return `Gmail に IMAP で接続できませんでした。Google Workspace のアカウントでは、管理者が IMAP を無効にしている場合があります。${detail}`;
       case "oauth_failed":

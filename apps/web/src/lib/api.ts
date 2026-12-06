@@ -262,6 +262,11 @@ export type Account = {
    */
   calendarConsent?: CalendarConsent;
   /**
+   * メールを使うための同意の状態 (calendarConsent と同じ形)。カレンダーだけで追加した
+   * Google / Microsoft のアカウントは required。古いサーバーでは無い。
+   */
+  mailConsent?: CalendarConsent;
+  /**
    * CalDAV のカレンダーの出どころ (起点の URL) があるか。古いサーバーでは項目なし。
    * CalDAV だけのアカウントを見分けるのに使う (calendarSourceOf)。
    */
@@ -1287,6 +1292,11 @@ export type OAuthLoginOptions = {
    * カレンダーを使っているかどうかで決める。
    */
   calendar?: boolean;
+  /**
+   * メールの権限を求める。false ならカレンダーだけ。省くと、新しく追加するときは求め、
+   * 再ログインではそのアカウントでメールを使っているかでサーバーが決める。
+   */
+  mail?: boolean;
   /** ログインが済んだあとに開くパス。省くと受信トレイ。 */
   returnTo?: string;
 };
@@ -1311,6 +1321,7 @@ export async function startOAuthLogin(
         ...(options.calendar !== undefined
           ? { calendar: options.calendar }
           : {}),
+        ...(options.mail !== undefined ? { mail: options.mail } : {}),
         // スマホアプリとデスクトップ版では、ログイン後に Web 版のページからアプリへ戻してもらう。
         ...(usesAppOAuth() ? { app: true } : {}),
       },
