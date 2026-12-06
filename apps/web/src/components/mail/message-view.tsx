@@ -14,6 +14,7 @@ import {
   ChevronRightIcon,
   FileCodeIcon,
   FolderInputIcon,
+  FoldHorizontalIcon,
   ForwardIcon,
   ImageIcon,
   ImageOffIcon,
@@ -84,12 +85,14 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
+  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -121,6 +124,15 @@ import {
   splitAttachments,
   withoutInvitePart,
 } from "@/lib/attachments";
+import {
+  bindPinch,
+  bodyZoom,
+  keepFocus,
+  scrollParentOf,
+  setBodyFitOverride,
+  useBodyFitOverride,
+  zoomStyle,
+} from "@/lib/body-fit";
 import { type ComposeMode, senderAccount } from "@/lib/compose";
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
@@ -923,6 +935,7 @@ export function MessageView({
               onCompose={compose}
               onFind={openFind}
               onSource={thread && first ? showSource : null}
+              fitMessageId={thread?.length === 1 && first ? first.id : null}
               signatureSet={
                 threadKey !== null &&
                 conversation !== null &&
@@ -1601,6 +1614,9 @@ function ThreadItem({
             <FileCodeIcon />
             ソースを表示
           </ContextMenuItem>
+          {expanded && (
+            <BodyFitMenuItem messageId={message.id} kind="context" />
+          )}
         </ContextMenuContent>
       </ContextMenu>
       {expanded && (
@@ -1636,7 +1652,13 @@ function MessageToolbar({
   onSource,
   signatureSet,
   onSignature,
+  fitMessageId,
 }: {
+  /**
+   * 「本文を画面の幅に合わせる」を切り替えるメール。1 通だけの表示のとき。
+   * 会話では各メールの見出しのメニュー (右クリック・長押し) で切り替える。
+   */
+  fitMessageId: string | null;
   /** このメールの中の検索を開く。 */
   onFind: () => void;
   /** メールのソースを開く。読み込み中は null。 */
@@ -1841,6 +1863,9 @@ function MessageToolbar({
                 <DropdownMenuShortcut>{sourceShortcut}</DropdownMenuShortcut>
               )}
             </DropdownMenuItem>
+            {fitMessageId && (
+              <BodyFitMenuItem messageId={fitMessageId} kind="dropdown" />
+            )}
             {destinations.length > 0 && (
               <>
                 <DropdownMenuSeparator className="sm:hidden" />
@@ -1965,22 +1990,54 @@ function useEmbeddedImages(
 const EMPTY_URLS: ReadonlyMap<string, string> = new Map();
 
 /**
+ * このメールで、横に長い本文を枠の幅に合わせて縮めるか。メールごとに選んだ値が無ければ設定に従う。
+ * 選んだ値は端末に覚える (lib/body-fit.ts)。
+ */
+function useBodyAutoFit(id: string): [boolean, (value: boolean) => void] {
+  const preferences = usePreferences();
+  const override = useBodyFitOverride(id);
+  return [
+    override ?? preferences.bodyAutoFit,
+    (value) => setBodyFitOverride(id, value, preferences.bodyAutoFit),
+  ];
+}
+
+/** メールの操作のメニューに出す「本文を画面の幅に合わせる」。 */
+function BodyFitMenuItem({
+  messageId,
+  kind,
+}: {
+  messageId: string;
+  kind: "dropdown" | "context";
+}) {
+  const [autoFit, setAutoFit] = useBodyAutoFit(messageId);
+  const Item =
+    kind === "context" ? ContextMenuCheckboxItem : DropdownMenuCheckboxItem;
+  return (
+    <Item checked={autoFit} onCheckedChange={(checked) => setAutoFit(checked)}>
+      <FoldHorizontalIcon />
+      本文を画面の幅に合わせる
+    </Item>
+  );
+}
+
+/**
  * 本文用の iframe。中身の高さに合わせて伸ばし、スクロールは外側 (メール表示や会話全体) で行う。
  * fill を付けると、本文が短くても残りの高さいっぱいまで広げる (1 通だけの表示用)。
  * 高さを測るために allow-same-origin を付けるが、allow-scripts は付けないので、
  * 本文の中のスクリプトは動かず、このアプリのデータにも触れない。
  */
-/** 横に長い本文を枠に収めるときの、いちばん小さい倍率。 */
-const MIN_BODY_ZOOM = 0.5;
-
 function BodyFrame({
   srcDoc,
   fill,
   embeddedUrls,
   linksDisabled = false,
+  autoFit = true,
 }: {
   srcDoc: string;
   fill: boolean;
+  /** 横に長い本文を、枠の幅に収まるよう縮める (設定とメールごとの切り替え)。 */
+  autoFit?: boolean;
   /** リンクを無効にした本文 (迷惑メール)。右クリックで、選んだ URL の文字も開かないようにする。 */
   linksDisabled?: boolean;
   /** 本文に埋め込む画像 (cid:) の URL。後から届いた分は、読み込み直さずに差し込む。 */
@@ -2001,13 +2058,26 @@ function BodyFrame({
   const refit = useRef<(() => void) | null>(null);
   const urls = useRef(embeddedUrls);
   urls.current = embeddedUrls;
+  const fitting = useRef(autoFit);
+  fitting.current = autoFit;
+  /** 指で拡大縮小した分 (幅に合わせた倍率に掛ける)。幅に合わせるかを切り替えたら元に戻す。 */
+  const scale = useRef(1);
+  /** 文書に付けた、指で拡大縮小する処理を外す。 */
+  const unbindPinch = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
       observer.current?.disconnect();
       unbindSwipe.current?.();
+      unbindPinch.current?.();
     },
     [],
   );
+  // 幅に合わせるかを切り替えたら、指で変えた倍率を戻して決め直す。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切り替えたときだけ行う
+  useEffect(() => {
+    scale.current = 1;
+    refit.current?.();
+  }, [autoFit]);
 
   const measure = (doc: Document) => {
     const element = frame.current;
@@ -2033,13 +2103,16 @@ function BodyFrame({
     let lastShort = 0;
     let width = view.innerWidth;
     /**
-     * 枠より横に長い本文 (幅を固定したメールなど) は、枠の幅に収まるよう全体を縮める。
-     * 縮めすぎると読めないので MIN_BODY_ZOOM までにとどめ、残りは横にスクロールする。
+     * 枠より横に長い本文 (幅を固定したメールなど) は、枠の幅に収まるよう全体を縮める
+     * (設定かメールごとにオフにできる)。縮めすぎると読めないので MIN_FIT_ZOOM までにとどめ、
+     * 残りは横にスクロールする。指で拡大縮小した分 (scale) は、その倍率に掛ける。
      * 縮める前の幅を測り直すのは、幅が変わったとき、中身の幅が変わったとき、
      * 画像を読み込んだときだけにする (測るたびに大きさが変わり、大きさの監視が回り続けるのを避ける)。
      */
     /** 最後に倍率を決めた直後の、中身の幅。変わっていたら倍率を決め直す。 */
     let fitted = 0;
+    /** 最後に決めた倍率と、指で変えられる範囲。 */
+    let zoomed = { zoom: 1, base: 1, min: 1, max: 1 };
     const fit = () => {
       const before = root.style.zoom;
       root.style.zoom = "";
@@ -2048,12 +2121,17 @@ function BodyFrame({
       // はみ出した幅には右側の余白 (body の margin) が含まれないので、縮めるときは足して測る。
       // 足さないと、縮めた本文の右端が枠の端に貼り付く。
       const gutter = Number.parseFloat(view.getComputedStyle(body).marginRight);
-      const wanted = natural + (Number.isFinite(gutter) ? gutter : 0);
-      const zoom =
-        natural > available + 1 && available > 0
-          ? Math.max(MIN_BODY_ZOOM, available / wanted)
-          : 1;
-      const next = zoom < 1 ? String(Math.floor(zoom * 1000) / 1000) : "";
+      const wanted =
+        natural > available + 1
+          ? natural + (Number.isFinite(gutter) ? gutter : 0)
+          : natural;
+      zoomed = bodyZoom({
+        natural: wanted,
+        available,
+        fit: fitting.current,
+        scale: scale.current,
+      });
+      const next = zoomStyle(zoomed.zoom);
       root.style.zoom = next;
       fitted = root.scrollWidth;
       if (next !== before) {
@@ -2122,6 +2200,35 @@ function BodyFrame({
       },
       true,
     );
+    /**
+     * 倍率を変える。focusX / focusY は指の間 (枠の左上から、枠の中の座標) で、
+     * そこにあった中身が同じ場所に残るよう、枠の中の横のスクロールと外側の縦のスクロールを合わせる。
+     */
+    const zoomTo = (wantedZoom: number, focusX: number, focusY: number) => {
+      const from = zoomed.zoom;
+      const target = Math.min(zoomed.max, Math.max(zoomed.min, wantedZoom));
+      if (Math.abs(target - from) < 0.001 || zoomed.base <= 0) return;
+      const scrollX = view.scrollX;
+      const scrollY = view.scrollY;
+      scale.current = target / zoomed.base;
+      fit();
+      update();
+      const ratio = zoomed.zoom / from;
+      view.scrollTo(
+        keepFocus(scrollX, focusX, ratio),
+        keepFocus(scrollY, focusY, ratio),
+      );
+      // 本文の枠は中身の高さまで伸びるので、縦は外側のスクロールで合わせる。
+      const outer = scrollParentOf(element);
+      if (outer && root.style.overflowY !== "auto") {
+        outer.scrollTop += (scrollY + focusY) * (ratio - 1);
+      }
+    };
+    unbindPinch.current?.();
+    unbindPinch.current = bindPinch(doc, {
+      zoom: () => zoomed.zoom,
+      zoomTo,
+    });
   };
   const measureLatest = useRef(measure);
   measureLatest.current = measure;
@@ -2244,6 +2351,7 @@ function MessageContent({
   /** 「今後も画像を表示しますか?」を聞いているメールの ID。 */
   const [askingFor, setAskingFor] = useState<string | null>(null);
   const preferences = usePreferences();
+  const [autoFit] = useBodyAutoFit(message.id);
   const dateStyle = useDateStyle();
   const ownAddresses = useContext(OwnAddressesContext);
   const imageSenders = useImageSenders();
@@ -2719,6 +2827,7 @@ function MessageContent({
             fill={!inThread}
             embeddedUrls={embeddedUrls}
             linksDisabled={linksDisabled}
+            autoFit={autoFit}
           />
         </>
       ) : message.bodyText ? (

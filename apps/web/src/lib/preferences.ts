@@ -80,6 +80,8 @@ export type Preferences = {
    * expanded は差出人や宛先のアドレスまで出す。見出しのボタンで切り替えた状態を覚える。
    */
   messageHeader: "collapsed" | "expanded";
+  /** 横に長い HTML の本文を、枠の幅に収まるよう縮めて表示する。メールごとにも切り替えられる (lib/body-fit.ts)。 */
+  bodyAutoFit: boolean;
   /** メールの下に簡易返信欄を出す。 */
   quickReply: boolean;
   /** 画面の切り替えなどの動き。system は端末の設定に従う。 */
@@ -129,6 +131,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   bodyLineHeight: 1.6,
   remoteImages: "auto",
   messageHeader: "collapsed",
+  bodyAutoFit: true,
   quickReply: true,
   motion: "system",
   shortcuts: true,
