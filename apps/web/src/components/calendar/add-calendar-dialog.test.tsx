@@ -14,7 +14,7 @@ function typeInto(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-describe("AddCalendarDialog (CalDAV)", () => {
+describe("AddCalendarDialog", () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -32,8 +32,7 @@ describe("AddCalendarDialog (CalDAV)", () => {
     container.remove();
   });
 
-  it("サーバーの URL は https:// を省いても送れる (type=url の検証で止めない)", () => {
-    const onCreate = vi.fn();
+  function render(onCreate = vi.fn(), onAddAccount = vi.fn()) {
     act(() =>
       root.render(
         <AddCalendarDialog
@@ -42,33 +41,41 @@ describe("AddCalendarDialog (CalDAV)", () => {
           error={null}
           onCreate={onCreate}
           onClose={() => {}}
+          onAddAccount={onAddAccount}
         />,
       ),
     );
-    const radio = (label: string) =>
-      [
-        ...document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-      ].find((button) => button.textContent === label);
-    act(() => radio("iCloud / CalDAV")?.click());
-    act(() => radio("その他の CalDAV")?.click());
-    const input = (label: string) =>
-      document.body.querySelector<HTMLInputElement>(
-        `input[aria-label="${label}"]`,
-      ) as HTMLInputElement;
-    const server = input("サーバーの URL");
-    expect(server.type).toBe("text");
-    expect(server.getAttribute("inputmode")).toBe("url");
-    act(() => typeInto(server, "dav.example.com"));
-    const form = server.form as HTMLFormElement;
-    for (const field of form.querySelectorAll("input")) {
-      if (field !== server && field.value === "") {
-        act(() => typeInto(field, field.type === "password" ? "secret" : "me"));
-      }
-    }
-    expect(form.checkValidity()).toBe(true);
-    act(() => form.requestSubmit());
-    expect(onCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "caldav", url: "dav.example.com" }),
+    return { onCreate, onAddAccount };
+  }
+
+  it("追加のしかたは「新しいカレンダー」と「URL で購読」の 2 つ", () => {
+    render();
+    const labels = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ].map((button) => button.textContent);
+    expect(labels).toEqual(["新しいカレンダー", "URL で購読"]);
+  });
+
+  it("名前を入れると、最初の色で新しいカレンダーを作る", () => {
+    const { onCreate } = render();
+    const name = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="例: 仕事"]',
+    ) as HTMLInputElement;
+    act(() => typeInto(name, "仕事"));
+    act(() => (name.form as HTMLFormElement).requestSubmit());
+    expect(onCreate).toHaveBeenCalledWith({
+      kind: "local",
+      name: "仕事",
+      color: "#8b5cf6",
+    });
+  });
+
+  it("アカウントのカレンダーは「アカウントを追加」へ案内する", () => {
+    const { onAddAccount } = render();
+    const link = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent === "アカウントを追加",
     );
+    act(() => link?.click());
+    expect(onAddAccount).toHaveBeenCalledTimes(1);
   });
 });

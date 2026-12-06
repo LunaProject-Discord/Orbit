@@ -61,6 +61,7 @@ describe("サイドバーのカレンダーごとの通知", () => {
           onShowOnlyGroup={() => {}}
           onSetVisible={() => {}}
           onAddCalendar={() => {}}
+          onAddAccount={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
           onOpenSettings={() => {}}
@@ -199,6 +200,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
             setVisible.push([calendars.length, visible]);
           }}
           onAddCalendar={() => {}}
+          onAddAccount={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
           onOpenSettings={() => {}}
@@ -276,6 +278,7 @@ describe("サイドバーのまとまりの見出し (メールと同じ作り)"
         onShowOnlyGroup={() => {}}
         onSetVisible={() => {}}
         onAddCalendar={() => {}}
+        onAddAccount={() => {}}
         onRefreshCalendar={() => {}}
         onRemoveCalendar={() => {}}
         onOpenSettings={() => {}}
@@ -350,6 +353,7 @@ describe("アカウントの中のカレンダーの並び替え", () => {
           onSetVisible={() => {}}
           onReorder={onReorder}
           onAddCalendar={() => {}}
+          onAddAccount={() => {}}
           onRefreshCalendar={() => {}}
           onRemoveCalendar={() => {}}
           onOpenSettings={() => {}}

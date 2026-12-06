@@ -39,7 +39,7 @@ vi.mock("@/components/auth-provider", () => ({
   useAuth: () => ({ status: mocks.status, completeSso: mocks.completeSso }),
 }));
 
-vi.mock("@/components/mail/add-account-dialog", () => ({
+vi.mock("@/components/accounts/add-account-dialog", () => ({
   AddAccountDialog: () => null,
 }));
 

@@ -21,10 +21,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { AddAccountDialog } from "@/components/accounts/add-account-dialog";
 import { useAuth } from "@/components/auth-provider";
 import { Hint } from "@/components/hint";
 import { AccountSidebar } from "@/components/mail/account-sidebar";
-import { AddAccountDialog } from "@/components/mail/add-account-dialog";
 import {
   CategoryDialog,
   type CategoryDialogTarget,
@@ -4002,7 +4002,16 @@ const MailView = memo(function MailView({
       <AddAccountDialog
         open={addOpen}
         onOpenChange={setAddOpen}
-        onCreated={(account) => {
+        origin={settings ? "settings" : "mail"}
+        onCreated={(added) => {
+          if (added.kind === "caldav") {
+            // カレンダーだけのアカウント。設定のアカウントの一覧に出すため読み直す。
+            void listAccounts()
+              .then(setAccounts)
+              .catch(() => {});
+            return;
+          }
+          const { account } = added;
           setAccounts((current) =>
             current?.some((item) => item.id === account.id)
               ? current

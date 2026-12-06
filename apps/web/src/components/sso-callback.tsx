@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AddAccountDialog } from "@/components/accounts/add-account-dialog";
 import { useAuth } from "@/components/auth-provider";
-import { AddAccountDialog } from "@/components/mail/add-account-dialog";
 import { showNotice } from "@/components/mail/toasts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {

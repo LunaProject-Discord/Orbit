@@ -176,7 +176,11 @@ export function OAuthCallback({ provider }: { provider: OAuthProvider }) {
           href={calendarDenied.returnTo}
           className={buttonVariants({ variant: "outline" })}
         >
-          {calendarDenied.returnTo === "/" ? "受信トレイに戻る" : "設定に戻る"}
+          {calendarDenied.returnTo === "/"
+            ? "受信トレイに戻る"
+            : calendarDenied.returnTo.startsWith("/calendar")
+              ? "カレンダーに戻る"
+              : "設定に戻る"}
         </Link>
       </main>
     );

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AddAccountDialog } from "@/components/mail/add-account-dialog";
+import { AddAccountDialog } from "@/components/accounts/add-account-dialog";
 import type {
   Account,
   CreateAccountInput,
@@ -19,6 +19,14 @@ const mocks = vi.hoisted(() => ({
   discovered: null as DiscoveredSettings | null,
   discoverCalls: [] as string[],
   oauth: [] as { provider: string; options: unknown }[],
+  caldav: [] as unknown[],
+}));
+
+vi.mock("@/lib/calendar/api", () => ({
+  createCaldavAccount: async (input: unknown) => {
+    mocks.caldav.push(input);
+    return { accountId: "caldav-1", merged: false };
+  },
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -346,7 +354,7 @@ describe("AddAccountDialog の設定の自動検出", () => {
     });
     await type('input[placeholder="imap.example.com"]', "imap2.shin.example");
     await act(async () => {
-      button("変更")?.click();
+      button("戻る")?.click();
     });
     await submit();
     expect(mocks.discoverCalls).toHaveLength(1);
@@ -657,5 +665,151 @@ describe("AddAccountDialog の POP3 での受信", () => {
         password: "secret",
       },
     ]);
+  });
+});
+
+describe("AddAccountDialog のサービスのボタン", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const created = vi.fn();
+
+  const button = (text: string) =>
+    [...document.body.querySelectorAll("button")].find(
+      (item) => item.textContent?.trim() === text,
+    );
+
+  async function type(selector: string, value: string) {
+    const input = document.body.querySelector<HTMLInputElement>(selector);
+    if (!input) throw new Error(`入力欄が見つかりません: ${selector}`);
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    await act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  async function render(origin: "mail" | "calendar" | "settings") {
+    await act(async () => {
+      root.render(
+        <AddAccountDialog
+          open
+          onOpenChange={() => {}}
+          onCreated={created}
+          origin={origin}
+        />,
+      );
+    });
+  }
+
+  beforeEach(() => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    mocks.calls.length = 0;
+    mocks.legacyServer = false;
+    mocks.smtpFailure = false;
+    mocks.oauth.length = 0;
+    mocks.caldav.length = 0;
+    created.mockClear();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it("Mail から開いたときは CalDAV サーバーを出さず、Calendar から開いたときは出す", async () => {
+    await render("mail");
+    expect(button("Google")).toBeDefined();
+    expect(button("Microsoft")).toBeDefined();
+    expect(button("iCloud")).toBeDefined();
+    expect(button("CalDAV サーバー")).toBeUndefined();
+    await render("calendar");
+    expect(button("CalDAV サーバー")).toBeDefined();
+  });
+
+  it("Calendar から Google を選ぶと、アドレスなしでログインへ進み、カレンダーへ戻る", async () => {
+    await render("calendar");
+    await act(async () => {
+      button("Google")?.click();
+    });
+    expect(mocks.oauth).toEqual([
+      {
+        provider: "google",
+        options: { calendar: true, returnTo: "/calendar" },
+      },
+    ]);
+  });
+
+  it("iCloud を選ぶと、アドレスを入れてアプリ用パスワードで追加できる", async () => {
+    await render("mail");
+    await act(async () => {
+      button("iCloud")?.click();
+    });
+    await type('input[type="email"]', "me@icloud.com");
+    await type('input[type="password"]', "abcd-efgh-ijkl-mnop");
+    await act(async () => {
+      document.body
+        .querySelector<HTMLFormElement>("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(mocks.calls).toEqual([
+      {
+        email: "me@icloud.com",
+        provider: "icloud",
+        password: "abcd-efgh-ijkl-mnop",
+      },
+    ]);
+    expect(created).toHaveBeenCalledWith({
+      kind: "account",
+      account: expect.objectContaining({ id: "account-1" }),
+    });
+  });
+
+  it("CalDAV サーバーは https:// を省いた URL でも追加できる", async () => {
+    await render("calendar");
+    await act(async () => {
+      button("CalDAV サーバー")?.click();
+    });
+    const url = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="https://dav.example.com/"]',
+    ) as HTMLInputElement;
+    // type=url の検証で止めない。
+    expect(url.type).toBe("text");
+    expect(url.getAttribute("inputmode")).toBe("url");
+    await type(
+      'input[placeholder="https://dav.example.com/"]',
+      "dav.example.com",
+    );
+    await type('input[autocomplete="username"]', "me");
+    await type('input[type="password"]', "secret");
+    const form = url.form as HTMLFormElement;
+    expect(form.checkValidity()).toBe(true);
+    await act(async () => {
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(mocks.caldav).toEqual([
+      {
+        provider: "generic",
+        url: "dav.example.com",
+        username: "me",
+        password: "secret",
+      },
+    ]);
+    expect(created).toHaveBeenCalledWith({
+      kind: "caldav",
+      accountId: "caldav-1",
+      merged: false,
+    });
   });
 });

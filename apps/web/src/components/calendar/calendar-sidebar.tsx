@@ -39,6 +39,7 @@ import {
   SendIcon,
   SettingsIcon,
   Trash2Icon,
+  UserPlusIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Temporal } from "temporal-polyfill";
@@ -139,6 +140,7 @@ export function CalendarSidebar({
   onReorder = null,
   onResetOrder = null,
   onAddCalendar,
+  onAddAccount,
   onRefreshCalendar,
   onRemoveCalendar,
   onChooseSender = null,
@@ -188,6 +190,8 @@ export function CalendarSidebar({
   /** まとまりのカレンダーの並び順を、既定の順に戻す。null なら項目を出さない。 */
   onResetOrder?: ((calendars: readonly Calendar[]) => void) | null;
   onAddCalendar: () => void;
+  /** アカウントを追加する (Mail と同じ追加の画面)。 */
+  onAddAccount: () => void;
   /** 購読を今すぐ取得し直す。 */
   onRefreshCalendar: (calendar: Calendar) => void;
   /** カレンダーを消す (購読ならやめる)。確認は呼んだ側で出す。 */
@@ -700,6 +704,14 @@ export function CalendarSidebar({
               title={online ? undefined : NEEDS_CONNECTION}
             >
               カレンダーを追加
+            </SidebarAddButton>
+            <SidebarAddButton
+              icon={<UserPlusIcon />}
+              onClick={onAddAccount}
+              disabled={!online}
+              title={online ? undefined : NEEDS_CONNECTION}
+            >
+              アカウントを追加
             </SidebarAddButton>
           </div>
         </nav>
