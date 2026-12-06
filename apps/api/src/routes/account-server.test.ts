@@ -183,6 +183,20 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
             resolveMx: async () => [],
             resolveSrv: async () => [],
           },
+          caldavDiscovery: {
+            resolveSrv: async (name) =>
+              name === "_caldavs._tcp.shin.example"
+                ? [
+                    {
+                      name: "dav.shin.example.",
+                      port: 443,
+                      priority: 0,
+                      weight: 0,
+                    },
+                  ]
+                : [],
+            probe: async () => null,
+          },
         },
       ),
     );
@@ -222,6 +236,63 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
         smtp: { host: "smtp.shin.example", port: 587, security: "starttls" },
       },
     });
+  });
+
+  it("同じドメインの CalDAV も探す。Gmail などの決まったドメインでは探さない", async () => {
+    const found = await request("POST", "/accounts/discover", {
+      email: "comugi@shin.example",
+    });
+    expect(await found.json()).toMatchObject({
+      caldav: { url: "https://dav.shin.example/", host: "dav.shin.example" },
+    });
+    const gmail = await request("POST", "/accounts/discover", {
+      email: "comugi@gmail.com",
+    });
+    expect(await gmail.json()).toMatchObject({ caldav: null });
+  });
+
+  it("一般のメールサーバーで、見つかった CalDAV に同じパスワードで入れればカレンダーもオンにする", async () => {
+    const response = await request("POST", "/accounts", {
+      email: "jiro@shin.example",
+      imap: { host: "imap.shin.example", port: 993, secure: true },
+      smtp: { host: "smtp.shin.example", port: 587, secure: false },
+      password: "secret",
+      caldavUrl: "https://dav.shin.example/",
+    });
+    expect(response.status).toBe(201);
+    expect(caldavSeen).toEqual([
+      {
+        startUrl: "https://dav.shin.example/",
+        username: "jiro@shin.example",
+        password: "secret",
+      },
+    ]);
+    const json = (await response.json()) as {
+      account: Record<string, unknown>;
+      calendarGranted: boolean;
+    };
+    expect(json.calendarGranted).toBe(true);
+    expect(json.account).toMatchObject({
+      mailEnabled: true,
+      calendarEnabled: true,
+      hasCalendarSource: true,
+    });
+
+    // 入れなければメールだけで追加し、calendarGranted: false を返す。
+    caldavOk = false;
+    const failed = await request("POST", "/accounts", {
+      email: "saki@shin.example",
+      imap: { host: "imap.shin.example", port: 993, secure: true },
+      smtp: { host: "smtp.shin.example", port: 587, secure: false },
+      password: "secret",
+      caldavUrl: "https://dav.shin.example/",
+    });
+    const failedJson = (await failed.json()) as {
+      account: Record<string, unknown>;
+      calendarGranted: boolean;
+    };
+    expect(failedJson.calendarGranted).toBe(false);
+    expect(failedJson.account).toMatchObject({ calendarEnabled: false });
   });
 
   it("テストは保存しない。パスワードを省くと保存済みのものを使う", async () => {

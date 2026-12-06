@@ -342,6 +342,8 @@ export async function createCaldavAccount(
         url: string;
         username: string;
         password: string;
+        /** アカウントのメールアドレス。省くとユーザー名かサーバー名から決まる。 */
+        email?: string;
         displayName?: string;
       },
 ): Promise<{ accountId: string; merged: boolean }> {

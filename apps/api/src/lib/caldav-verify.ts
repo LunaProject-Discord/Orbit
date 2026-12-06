@@ -61,3 +61,27 @@ export async function verifyCaldav(
     return { ok: false, reason: "connection_failed" };
   }
 }
+
+/** 入力された URL を http(s) の URL にする。使えなければ null。 */
+export function normalizeCaldavUrl(
+  input: string,
+  allowHttp: boolean,
+): string | null {
+  const trimmed = input.trim();
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  // パスワードを平文で送らないよう、http は開発用 (内部への接続を許すとき) だけにする。
+  if (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) {
+    return null;
+  }
+  if (url.username || url.password) return null;
+  url.hash = "";
+  return url.toString();
+}

@@ -133,6 +133,11 @@ const HOSTNAME =
   /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i;
 
 /** メールアドレスのドメイン部分。ホスト名として使えなければ null。 */
+/** 決まった設定を使うドメイン (Gmail、iCloud、Outlook.com など) か。 */
+export function isPresetDomain(domain: string): boolean {
+  return domain in PRESET_DOMAINS;
+}
+
 export function domainOfEmail(email: string): string | null {
   const at = email.lastIndexOf("@");
   if (at < 1) return null;
