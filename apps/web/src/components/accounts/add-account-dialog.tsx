@@ -248,11 +248,12 @@ export function AddAccountDialog({
     setRedirecting(provider);
     try {
       // ログイン画面へ移動する。ログイン後は /oauth/google などに戻ってくる。
-      // 新しく追加するアカウントは、カレンダーの権限も最初から求める (同意画面で外されたらメールだけで追加)。
+      // オンにしたものの権限だけを求める (カレンダーの権限を同意画面で外されたらメールだけで追加)。
       window.location.assign(
         await startOAuthLogin(provider, undefined, {
           ...(withEmail ? { email, displayName } : {}),
           calendar: features.calendar,
+          ...(features.mail ? {} : { mail: false }),
           ...(returnPathOf(origin) ? { returnTo: returnPathOf(origin) } : {}),
         }),
       );
@@ -517,8 +518,6 @@ export function AddAccountDialog({
             key: "mail",
             label: "メール",
             sub: oauth === "google" ? "Gmail" : "Outlook",
-            // メールの権限を外して追加するのは、段取り 3 (権限を機能ごとに求める) で対応する。
-            locked: true,
           },
           {
             key: "calendar",

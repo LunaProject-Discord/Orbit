@@ -25,6 +25,12 @@ export const MICROSOFT_SCOPES = [
   "https://graph.microsoft.com/Mail.Send",
 ];
 
+/** メールを使わない (カレンダーだけの) ときに求める、ログインとリフレッシュトークンの権限。 */
+export const MICROSOFT_IDENTITY_SCOPES = [
+  "offline_access",
+  "https://graph.microsoft.com/User.Read",
+];
+
 /**
  * カレンダーの同期に要る権限。メールの権限 (MICROSOFT_SCOPES) とは別に、
  * カレンダーを使うときだけ足して求める。MICROSOFT_SCOPES には入れない
@@ -62,6 +68,8 @@ type StatePayload = {
   expiresAt: number;
   /** カレンダーの権限も求めた。 */
   calendar?: boolean;
+  /** メールの権限を求めなかった (カレンダーだけで追加する)。古い state には無い。 */
+  noMail?: boolean;
 };
 
 /**
@@ -77,6 +85,8 @@ export function createMicrosoftAuthorizeUrl(options: {
   loginHint?: string | undefined;
   /** true なら、メールの権限に加えてカレンダーの権限 (MICROSOFT_CALENDAR_SCOPES) も求める。 */
   calendar?: boolean;
+  /** false なら、メールの権限を求めない (カレンダーだけ)。省くと求める。 */
+  mail?: boolean;
   now?: number;
 }): string {
   const verifier = randomBytes(32).toString("base64url");
@@ -86,10 +96,12 @@ export function createMicrosoftAuthorizeUrl(options: {
     expiresAt: (options.now ?? Date.now()) + STATE_TTL_MS,
     // 指定しないときは、state の中身を今までと同じにしておく。
     ...(options.calendar ? { calendar: true } : {}),
+    ...(options.mail === false ? { noMail: true } : {}),
   };
-  const scopes = options.calendar
-    ? [...MICROSOFT_SCOPES, ...MICROSOFT_CALENDAR_SCOPES]
-    : MICROSOFT_SCOPES;
+  const scopes = [
+    ...(options.mail === false ? MICROSOFT_IDENTITY_SCOPES : MICROSOFT_SCOPES),
+    ...(options.calendar ? MICROSOFT_CALENDAR_SCOPES : []),
+  ];
   const url = new URL(endpoint(options.config, "authorize"));
   url.search = new URLSearchParams({
     client_id: options.config.clientId,
@@ -112,7 +124,7 @@ export function createMicrosoftAuthorizeUrl(options: {
 }
 
 /**
- * 戻ってきた state を検証し、PKCE の検証値と、カレンダーの権限も求めたかを取り出す。
+ * 戻ってきた state を検証し、PKCE の検証値と、メール・カレンダーの権限を求めたかを取り出す。
  * 改ざん、期限切れ、別の利用者が始めたものは null。
  */
 export function openMicrosoftState(options: {
@@ -120,14 +132,18 @@ export function openMicrosoftState(options: {
   userId: string;
   encryptionKey: Buffer;
   now?: number;
-}): { verifier: string; calendar: boolean } | null {
+}): { verifier: string; calendar: boolean; mail: boolean } | null {
   try {
     const payload = JSON.parse(
       decryptText(options.state, options.encryptionKey, STATE_CONTEXT),
     ) as StatePayload;
     if (payload.userId !== options.userId) return null;
     if (payload.expiresAt < (options.now ?? Date.now())) return null;
-    return { verifier: payload.verifier, calendar: payload.calendar === true };
+    return {
+      verifier: payload.verifier,
+      calendar: payload.calendar === true,
+      mail: payload.noMail !== true,
+    };
   } catch {
     return null;
   }
@@ -172,6 +188,12 @@ export function hasMicrosoftCalendarScope(scope: string): boolean {
   return MICROSOFT_CALENDAR_SCOPES.every((value) =>
     granted.has(scopeName(value)),
   );
+}
+
+/** 利用者がメールへのアクセス (Mail.ReadWrite) を許可したか。 */
+export function hasMicrosoftMailScope(scope: string): boolean {
+  const granted = new Set(scope.split(/\s+/).map(scopeName));
+  return granted.has(scopeName("https://graph.microsoft.com/Mail.ReadWrite"));
 }
 
 /** 権限の名前だけを取り出す (先頭の Graph の URL を外し、大文字小文字をそろえる)。 */

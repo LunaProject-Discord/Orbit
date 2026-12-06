@@ -64,8 +64,10 @@ export function AccountFeaturesSetting({
   const id = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** カレンダーの権限を足すためにログインし直すかの確認を出している。 */
-  const [confirming, setConfirming] = useState(false);
+  /** 権限 (メールかカレンダー) を足すためにログインし直すかの確認を出している。 */
+  const [confirming, setConfirming] = useState<"mail" | "calendar" | null>(
+    null,
+  );
   const [redirecting, setRedirecting] = useState(false);
 
   const consent = account.calendarConsent;
@@ -96,6 +98,14 @@ export function AccountFeaturesSetting({
       .then(onUpdated)
       .catch((cause) => {
         onUpdated(account);
+        if (
+          cause instanceof ApiError &&
+          cause.code === "mail_consent_required" &&
+          provider
+        ) {
+          setConfirming("mail");
+          return;
+        }
         setError(
           cause instanceof ApiError && cause.code === "feature_required"
             ? "メールとカレンダーを両方オフにはできません。使わないアカウントは削除してください。"
@@ -124,7 +134,7 @@ export function AccountFeaturesSetting({
           cause.code === "consent_required" &&
           provider
         ) {
-          setConfirming(true);
+          setConfirming("calendar");
           return;
         }
         if (icloud && cause instanceof ApiError && cause.status === 422) {
@@ -147,23 +157,23 @@ export function AccountFeaturesSetting({
   };
 
   const login = async () => {
-    if (!provider) return;
+    if (!provider || !confirming) return;
     setRedirecting(true);
     try {
       window.location.assign(
         await startOAuthLogin(provider, account.id, {
-          calendar: true,
+          ...(confirming === "mail" ? { mail: true } : { calendar: true }),
           returnTo: RETURN_TO,
         }),
       );
       // スマホアプリとデスクトップ版では、ログイン画面はアプリの外のブラウザーで開き、この画面は残る。
       if (usesAppOAuth()) {
         setRedirecting(false);
-        setConfirming(false);
+        setConfirming(null);
       }
     } catch {
       setRedirecting(false);
-      setConfirming(false);
+      setConfirming(null);
       setError(
         "ログイン画面を開けませんでした。時間をおいてもう一度お試しください。",
       );
@@ -188,9 +198,12 @@ export function AccountFeaturesSetting({
     description += `オンにすると、カレンダーの権限を追加するため、${name} にもう一度ログインします。`;
   }
 
-  const mailDescription = mailAvailable
+  let mailDescription = mailAvailable
     ? `${mailServiceOf(account)} のメールを、Orbit のメールに表示します。オフにすると、メールのサイドバーに出なくなります (取り込んだメールは消えません)。`
     : "このアカウントにはメールの接続先がありません (カレンダーだけで追加したアカウントです)。";
+  if (!mailEnabled && account.mailConsent === "required") {
+    mailDescription += `オンにすると、メールの権限を追加するため、${name} にもう一度ログインします。`;
+  }
   // 最後の 1 つはオフにできない。
   const mailLocked = mailEnabled && !enabled;
   const calendarLocked = enabled && !mailEnabled;
@@ -289,9 +302,9 @@ export function AccountFeaturesSetting({
         </p>
       )}
       <AlertDialog
-        open={confirming}
+        open={confirming !== null}
         onOpenChange={(open) => {
-          if (!open && !redirecting) setConfirming(false);
+          if (!open && !redirecting) setConfirming(null);
         }}
       >
         <AlertDialogContent>
@@ -300,8 +313,11 @@ export function AccountFeaturesSetting({
               {name} にもう一度ログインしますか？
             </AlertDialogTitle>
             <AlertDialogDescription>
-              カレンダーの権限を追加するため、もう一度ログインします。
-              {name} の確認画面で、カレンダーへのアクセスを許可してください。
+              {confirming === "mail" ? "メール" : "カレンダー"}
+              の権限を追加するため、もう一度ログインします。
+              {name} の確認画面で、
+              {confirming === "mail" ? "メール" : "カレンダー"}
+              へのアクセスを許可してください。
               {passwordGmail &&
                 " このアカウントは、アプリ パスワードから Google でのログインに切り替わります。"}
             </AlertDialogDescription>

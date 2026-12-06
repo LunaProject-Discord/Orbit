@@ -418,6 +418,100 @@ describe.skipIf(!adminUrl)("アカウントのカレンダーの設定", () => {
     expect(row?.oauthScopes).toBe(tokenScope);
   });
 
+  it("Google: メールを求めずにカレンダーだけで追加し、あとでメールの権限を足す", async () => {
+    const { state, scope } = await authorize("google", {
+      calendar: true,
+      mail: false,
+    });
+    expect(scope.split(" ")).not.toContain(GMAIL_SCOPE);
+    expect(scope.split(" ")).toEqual(
+      expect.arrayContaining(GOOGLE_CALENDAR_SCOPES),
+    );
+    profileEmail = "calendar-only@gmail.example";
+    tokenScope = `openid email ${GOOGLE_CALENDAR_SCOPES.join(" ")}`;
+    const result = await request("POST", "/accounts/google/complete", {
+      code: "code",
+      state,
+    });
+    expect(result.status).toBe(201);
+    expect(result.body).toMatchObject({
+      calendarGranted: true,
+      mailGranted: false,
+    });
+    expect(result.body.account).toMatchObject({
+      mailEnabled: false,
+      calendarEnabled: true,
+      mailConsent: "required",
+      calendarConsent: "granted",
+    });
+    const id = (result.body.account as Json).id as string;
+
+    // メールの権限が無いので、そのままではメールをオンにできない。
+    expect(
+      await request("PATCH", `/accounts/${id}`, { mailEnabled: true }),
+    ).toEqual({ status: 409, body: { error: "mail_consent_required" } });
+
+    // メールの権限を求めてログインし直すと、メールもオンにする (カレンダーは今の設定から求め直す)。
+    const retry = await authorize("google", { accountId: id, mail: true });
+    expect(retry.scope.split(" ")).toEqual(
+      expect.arrayContaining([GMAIL_SCOPE, ...GOOGLE_CALENDAR_SCOPES]),
+    );
+    tokenScope = `openid email ${GMAIL_SCOPE} ${GOOGLE_CALENDAR_SCOPES.join(" ")}`;
+    const relogin = await request("POST", "/accounts/google/complete", {
+      code: "code",
+      state: retry.state,
+    });
+    expect(relogin.status).toBe(200);
+    expect(relogin.body.account).toMatchObject({
+      id,
+      mailEnabled: true,
+      calendarEnabled: true,
+      mailConsent: "granted",
+    });
+  });
+
+  it("メールを求めたのに許可されなかったら、追加しない", async () => {
+    const { state } = await authorize("microsoft", { calendar: true });
+    profileEmail = "denied@outlook.example";
+    tokenScope = "offline_access User.Read Calendars.ReadWrite";
+    const result = await request("POST", "/accounts/microsoft/complete", {
+      code: "code",
+      state,
+    });
+    expect(result).toEqual({ status: 422, body: { error: "scope_missing" } });
+  });
+
+  it("Microsoft: カレンダーだけで追加すると、メールの権限を求めない", async () => {
+    const { state, scope } = await authorize("microsoft", {
+      calendar: true,
+      mail: false,
+    });
+    expect(scope).not.toContain("Mail.ReadWrite");
+    expect(scope).toContain("Calendars.ReadWrite");
+    profileEmail = "calendar-only@outlook.example";
+    tokenScope = "offline_access User.Read Calendars.ReadWrite";
+    const result = await request("POST", "/accounts/microsoft/complete", {
+      code: "code",
+      state,
+    });
+    expect(result.status).toBe(201);
+    expect(result.body.account).toMatchObject({
+      mailEnabled: false,
+      calendarEnabled: true,
+      mailConsent: "required",
+    });
+  });
+
+  it("メールもカレンダーも求めないログインは始めない", async () => {
+    const result = await request("POST", "/accounts/google/authorize", {
+      mail: false,
+    });
+    expect(result).toEqual({
+      status: 400,
+      body: { error: "feature_required" },
+    });
+  });
+
   it("カレンダーを求めずにログインしたときは、calendarEnabled を変えない", async () => {
     const { state, scope } = await authorize("google", {});
     expect(scope.split(" ")).not.toEqual(

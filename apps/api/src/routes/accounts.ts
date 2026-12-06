@@ -17,6 +17,7 @@ import {
   hasGmailScope,
   hasGoogleCalendarScope,
   hasMicrosoftCalendarScope,
+  hasMicrosoftMailScope,
   ICLOUD_CALDAV_URL,
   IMIP_OUTBOX_KIND,
   MAIL_PROVIDER_PRESETS,
@@ -119,6 +120,11 @@ const microsoftAuthorizeBody = z.object({
    * (使っている権限を失わないように)、新しく追加するときは求めない。
    */
   calendar: z.boolean().optional(),
+  /**
+   * メールの権限を求める。省くと、再ログインではアカウントの mailEnabled に従い、新しく追加する
+   * ときは求める。false で追加すると、カレンダーだけのアカウントになる (calendar: true が要る)。
+   */
+  mail: z.boolean().optional(),
 });
 
 /**
@@ -317,7 +323,34 @@ export function publicAccount({
     ...row,
     hasCalendarSource: caldavUrl !== null,
     calendarConsent: calendarConsentOf({ ...row, oauthScopes }),
+    mailConsent: mailConsentOf({ ...row, oauthScopes }),
   };
+}
+
+/**
+ * メールを使うための同意の状態 (calendarConsentOf と同じ形)。
+ * - granted: Google / Microsoft でログインし、メールの権限を許可済み。
+ * - required: Google / Microsoft でログインしたが、メールの権限が無い (カレンダーだけで追加した)。
+ * - not_applicable: パスワードでつなぐアカウントなど、同意の仕組みが無いもの。
+ */
+export function mailConsentOf(
+  row: Pick<
+    typeof accounts.$inferSelect,
+    "provider" | "authType" | "protocol" | "oauthScopes"
+  >,
+): CalendarConsent {
+  if (row.protocol === "graph") {
+    // 古いアカウントは scope を保存していない。メールの権限で追加していたので許可済みとみなす。
+    return !row.oauthScopes || hasMicrosoftMailScope(row.oauthScopes)
+      ? "granted"
+      : "required";
+  }
+  if (row.provider === "gmail" && row.authType === "oauth2") {
+    return !row.oauthScopes || hasGmailScope(row.oauthScopes)
+      ? "granted"
+      : "required";
+  }
+  return "not_applicable";
 }
 
 /**
@@ -332,6 +365,15 @@ function calendarSettingsAfterLogin(
 ): { calendarEnabled?: boolean } {
   if (!granted) return { calendarEnabled: false };
   return requested ? { calendarEnabled: true } : {};
+}
+
+/** OAuth のログインの後のメールの設定。決め方は calendarSettingsAfterLogin と同じ。 */
+function mailSettingsAfterLogin(
+  requested: boolean,
+  granted: boolean,
+): { mailEnabled?: boolean } {
+  if (!granted) return { mailEnabled: false };
+  return requested ? { mailEnabled: true } : {};
 }
 
 type Tx = Parameters<Parameters<RouteDeps["db"]["transaction"]>[0]>[0];
@@ -789,15 +831,23 @@ export function accountRoutes(
       if (!microsoft) {
         return c.json({ error: "microsoft_not_configured" }, 503);
       }
-      const { accountId, app: fromApp, email, calendar } = c.req.valid("json");
+      const {
+        accountId,
+        app: fromApp,
+        email,
+        calendar,
+        mail,
+      } = c.req.valid("json");
       const user = c.var.user;
       let loginHint: string | undefined = email;
       let withCalendar = calendar === true;
+      let withMail = mail !== false;
       if (accountId) {
         const [row] = await db
           .select({
             email: accounts.email,
             calendarEnabled: accounts.calendarEnabled,
+            mailEnabled: accounts.mailEnabled,
           })
           .from(accounts)
           .where(
@@ -812,6 +862,11 @@ export function accountRoutes(
         }
         loginHint = row.email;
         withCalendar = calendar ?? row.calendarEnabled;
+        withMail = mail ?? row.mailEnabled;
+      }
+      // メールもカレンダーも求めないログインでは、何も使えない。
+      if (!withMail && !withCalendar) {
+        return c.json({ error: "feature_required" }, 400);
       }
       const url = createMicrosoftAuthorizeUrl({
         config: microsoft.config,
@@ -820,6 +875,7 @@ export function accountRoutes(
         encryptionKey,
         loginHint,
         calendar: withCalendar,
+        mail: withMail,
       });
       return c.json({ url: markAppState(url, fromApp) });
     },
@@ -886,10 +942,16 @@ export function accountRoutes(
       // 同意画面でカレンダーの権限を外されたら、メールだけで追加する (calendarGranted: false)。
       // 再ログインで外された場合も、使えない権限でカレンダーをオンのまま残さない。
       const calendarGranted = hasMicrosoftCalendarScope(scope);
+      const mailGranted = hasMicrosoftMailScope(scope);
+      // メールを求めたのに許可されなかった、または何も使える権限が無いときは追加しない。
+      if ((opened.mail && !mailGranted) || (!mailGranted && !calendarGranted)) {
+        return c.json({ error: "scope_missing" }, 422);
+      }
       const oauth = {
         credentialsEncrypted,
         oauthScopes: scope || null,
         ...calendarSettingsAfterLogin(opened.calendar, calendarGranted),
+        ...mailSettingsAfterLogin(opened.mail, mailGranted),
       };
       const result = await db.transaction(async (tx) => {
         const sameAddress = await tx
@@ -962,6 +1024,7 @@ export function accountRoutes(
           calendarGranted,
           calendarRequested: opened.calendar,
           calendarDisabled: result.calendarDisabled,
+          mailGranted,
         },
         result.created ? 201 : 200,
       );
@@ -977,15 +1040,23 @@ export function accountRoutes(
       if (!google) {
         return c.json({ error: "google_not_configured" }, 503);
       }
-      const { accountId, app: fromApp, email, calendar } = c.req.valid("json");
+      const {
+        accountId,
+        app: fromApp,
+        email,
+        calendar,
+        mail,
+      } = c.req.valid("json");
       const user = c.var.user;
       let loginHint: string | undefined = email;
       let withCalendar = calendar === true;
+      let withMail = mail !== false;
       if (accountId) {
         const [row] = await db
           .select({
             email: accounts.email,
             calendarEnabled: accounts.calendarEnabled,
+            mailEnabled: accounts.mailEnabled,
           })
           .from(accounts)
           .where(
@@ -1001,6 +1072,10 @@ export function accountRoutes(
         loginHint = row.email;
         // Google は求めた権限だけのトークンを返すので、使っている権限も求め直す。
         withCalendar = calendar ?? row.calendarEnabled;
+        withMail = mail ?? row.mailEnabled;
+      }
+      if (!withMail && !withCalendar) {
+        return c.json({ error: "feature_required" }, 400);
       }
       const url = createGoogleAuthorizeUrl({
         config: google.config,
@@ -1009,6 +1084,7 @@ export function accountRoutes(
         encryptionKey,
         loginHint,
         calendar: withCalendar,
+        mail: withMail,
       });
       return c.json({ url: markAppState(url, fromApp) });
     },
@@ -1046,8 +1122,13 @@ export function accountRoutes(
           },
           fetchImpl,
         );
-        // 同意画面では権限を個別に外せる。メールの権限が無ければ同期できない。
-        if (!hasGmailScope(tokens.scope)) {
+        // 同意画面では権限を個別に外せる。求めたメールの権限が無ければ同期できない。
+        // カレンダーだけで追加するときも、カレンダーの権限が無ければ使えるものが無い。
+        if (
+          (opened.mail && !hasGmailScope(tokens.scope)) ||
+          (!hasGmailScope(tokens.scope) &&
+            !hasGoogleCalendarScope(tokens.scope))
+        ) {
           return c.json({ error: "scope_missing" }, 422);
         }
         if (!tokens.refreshToken) {
@@ -1056,12 +1137,15 @@ export function accountRoutes(
         refreshToken = tokens.refreshToken;
         scope = tokens.scope;
         email = await fetchGoogleEmail(tokens.accessToken, fetchImpl);
-        // Google Workspace では管理者が IMAP を止めていることがある。保存する前に確かめる。
-        const verified = await verifyImap({
-          ...preset.imap,
-          username: email,
-          accessToken: tokens.accessToken,
-        });
+        // Google Workspace では管理者が IMAP を止めていることがある。保存する前に確かめる
+        // (メールを使うときだけ)。
+        const verified = hasGmailScope(tokens.scope)
+          ? await verifyImap({
+              ...preset.imap,
+              username: email,
+              accessToken: tokens.accessToken,
+            })
+          : ({ ok: true } as const);
         if (!verified.ok) {
           return c.json(
             {
@@ -1108,10 +1192,11 @@ export function accountRoutes(
       // 同意画面でカレンダーの権限だけ外された場合は、メールだけで追加する (calendarGranted: false)。
       // 再ログインで外された場合も、使えない権限でカレンダーをオンのまま残さない。
       const calendarGranted = hasGoogleCalendarScope(scope);
-      const calendarSettings = calendarSettingsAfterLogin(
-        opened.calendar,
-        calendarGranted,
-      );
+      const mailGranted = hasGmailScope(scope);
+      const calendarSettings = {
+        ...calendarSettingsAfterLogin(opened.calendar, calendarGranted),
+        ...mailSettingsAfterLogin(opened.mail, mailGranted),
+      };
       const result = await db.transaction(async (tx) => {
         const sameAddress = await tx
           .select({
@@ -1182,6 +1267,7 @@ export function accountRoutes(
           calendarGranted,
           calendarRequested: opened.calendar,
           calendarDisabled: result.calendarDisabled,
+          mailGranted,
         },
         result.created ? 201 : 200,
       );
@@ -1226,6 +1312,13 @@ export function accountRoutes(
             calendarConsentOf(current) === "required"
           ) {
             return "consent_required" as const;
+          }
+          // カレンダーだけで追加した Google / Microsoft のアカウントは、メールの権限を足すログインが要る。
+          if (
+            body.mailEnabled === true &&
+            mailConsentOf(current) === "required"
+          ) {
+            return "mail_consent_required" as const;
           }
           // メールの接続先が無いアカウント (CalDAV だけで追加したもの) は、メールを使えない。
           if (
@@ -1345,6 +1438,7 @@ export function accountRoutes(
       if (
         account === "consent_required" ||
         account === "mail_unavailable" ||
+        account === "mail_consent_required" ||
         account === "feature_required"
       ) {
         return c.json({ error: account }, 409);

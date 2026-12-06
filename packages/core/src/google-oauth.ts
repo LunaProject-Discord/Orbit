@@ -54,6 +54,8 @@ type StatePayload = {
   expiresAt: number;
   /** カレンダーの権限も求めた。 */
   calendar?: boolean;
+  /** メールの権限を求めなかった (カレンダーだけで追加する)。古い state には無い。 */
+  noMail?: boolean;
 };
 
 /**
@@ -69,6 +71,8 @@ export function createGoogleAuthorizeUrl(options: {
   loginHint?: string | undefined;
   /** true なら、メールの権限に加えてカレンダーの権限 (GOOGLE_CALENDAR_SCOPES) も求める。 */
   calendar?: boolean;
+  /** false なら、メールの権限を求めない (カレンダーだけ)。省くと求める。 */
+  mail?: boolean;
   now?: number;
 }): string {
   const verifier = randomBytes(32).toString("base64url");
@@ -78,10 +82,12 @@ export function createGoogleAuthorizeUrl(options: {
     expiresAt: (options.now ?? Date.now()) + STATE_TTL_MS,
     // 指定しないときは、state の中身を今までと同じにしておく。
     ...(options.calendar ? { calendar: true } : {}),
+    ...(options.mail === false ? { noMail: true } : {}),
   };
-  const scopes = options.calendar
-    ? [...GOOGLE_SCOPES, ...GOOGLE_CALENDAR_SCOPES]
-    : GOOGLE_SCOPES;
+  const scopes = [
+    ...(options.mail === false ? ["openid", "email"] : GOOGLE_SCOPES),
+    ...(options.calendar ? GOOGLE_CALENDAR_SCOPES : []),
+  ];
   const url = new URL(AUTHORIZE_URL);
   url.search = new URLSearchParams({
     client_id: options.config.clientId,
@@ -106,7 +112,7 @@ export function createGoogleAuthorizeUrl(options: {
 }
 
 /**
- * 戻ってきた state を検証し、PKCE の検証値と、カレンダーの権限も求めたかを取り出す。
+ * 戻ってきた state を検証し、PKCE の検証値と、メール・カレンダーの権限を求めたかを取り出す。
  * 改ざん、期限切れ、別の利用者が始めたものは null。
  */
 export function openGoogleState(options: {
@@ -114,14 +120,18 @@ export function openGoogleState(options: {
   userId: string;
   encryptionKey: Buffer;
   now?: number;
-}): { verifier: string; calendar: boolean } | null {
+}): { verifier: string; calendar: boolean; mail: boolean } | null {
   try {
     const payload = JSON.parse(
       decryptText(options.state, options.encryptionKey, STATE_CONTEXT),
     ) as StatePayload;
     if (payload.userId !== options.userId) return null;
     if (payload.expiresAt < (options.now ?? Date.now())) return null;
-    return { verifier: payload.verifier, calendar: payload.calendar === true };
+    return {
+      verifier: payload.verifier,
+      calendar: payload.calendar === true,
+      mail: payload.noMail !== true,
+    };
   } catch {
     return null;
   }
