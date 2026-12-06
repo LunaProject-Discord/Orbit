@@ -37,19 +37,29 @@ export function MicrosoftLogo({ className }: { className?: string }) {
   );
 }
 
+/**
+ * iCloud のロゴ (Wikimedia Commons の ICloud_logo.svg、作者 EEIM)。
+ * 横長 (80:52) なので、枠の中に収めて中央に置く。
+ */
 export function IcloudLogo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+    <svg viewBox="0 0 80 52" aria-hidden="true" className={className}>
       <defs>
-        <linearGradient id="icloud-logo-gradient" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3DB4F5" />
-          <stop offset="1" stopColor="#2A6FEA" />
+        <linearGradient
+          id="icloud-logo-gradient"
+          gradientUnits="userSpaceOnUse"
+          x1="79.94"
+          y1="36.4"
+          x2="0.35"
+          y2="35.3"
+        >
+          <stop offset="0" stopColor="#3e82f4" />
+          <stop offset="1" stopColor="#93dcf7" />
         </linearGradient>
       </defs>
-      {/* 雲の形は Simple Icons (CC0) の iCloud。色は iCloud の青。 */}
       <path
         fill="url(#icloud-logo-gradient)"
-        d="M13.762 4.29a6.51 6.51 0 0 0-5.669 3.332 3.571 3.571 0 0 0-1.558-.36 3.571 3.571 0 0 0-3.516 3A4.918 4.918 0 0 0 0 14.796a4.918 4.918 0 0 0 4.92 4.914 4.93 4.93 0 0 0 .617-.045h14.42c2.305-.272 4.041-2.258 4.043-4.589v-.009a4.594 4.594 0 0 0-3.727-4.508 6.51 6.51 0 0 0-6.511-6.27z"
+        d="M 45.864371,0.751258 A 21.518704,21.518704 0 0 0 27.127725,11.764594 11.804325,11.804325 0 0 0 21.976186,10.573131 11.804325,11.804325 0 0 0 10.35494,20.48888 16.255137,16.255137 0 0 0 0.37795502,35.481798 16.255137,16.255137 0 0 0 16.640956,51.721206 16.255137,16.255137 0 0 0 18.679799,51.57426 h 45.187983 a 15.130063,15.202083 0 0 0 0.712824,0.03447 15.130063,15.202083 0 0 0 0.679264,-0.03447 h 1.082164 V 51.49383 A 15.130063,15.202083 0 0 0 79.703385,36.406573 V 36.3774 A 15.130063,15.202083 0 0 0 67.386251,21.477308 21.518704,21.518704 0 0 0 45.864371,0.751258 Z"
       />
     </svg>
   );
