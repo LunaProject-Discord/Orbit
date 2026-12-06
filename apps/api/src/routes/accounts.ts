@@ -100,6 +100,11 @@ const createAccountBody = z.object({
    * 接続先を手で設定したときだけ効く (Gmail と iCloud では使わない)。
    */
   allowLegacyTls: z.boolean().optional(),
+  /**
+   * カレンダーも使う。iCloud でだけ効き、省くと使う (同じアプリ用パスワードで iCloud カレンダーに
+   * 入れればオンにする)。false ならメールだけで追加する。
+   */
+  calendar: z.boolean().optional(),
 });
 
 const microsoftAuthorizeBody = z.object({
@@ -707,15 +712,16 @@ export function accountRoutes(
       const merged = await mergeIntoIcloudCalendarAccount(user.id, body, smtp);
       if (merged) return c.json({ account: publicAccount(merged) });
     }
-    const calendarVerified = icloudImap
-      ? (
-          await verifyCaldav(
-            ICLOUD_CALDAV_URL,
-            body.username,
-            body.password,
-          ).catch(() => ({ ok: false }))
-        ).ok
-      : false;
+    const calendarVerified =
+      icloudImap && input.calendar !== false
+        ? (
+            await verifyCaldav(
+              ICLOUD_CALDAV_URL,
+              body.username,
+              body.password,
+            ).catch(() => ({ ok: false }))
+          ).ok
+        : false;
 
     const account = await db.transaction(async (tx) => {
       const [row] = await tx
@@ -1229,6 +1235,13 @@ export function accountRoutes(
           ) {
             return "mail_unavailable" as const;
           }
+          // メールとカレンダーを両方オフにはできない (使わないなら、アカウントを削除してもらう)。
+          if (
+            !(body.mailEnabled ?? current.mailEnabled) &&
+            !(body.calendarEnabled ?? current.calendarEnabled)
+          ) {
+            return "feature_required" as const;
+          }
           flagsChanged =
             (body.mailEnabled !== undefined &&
               body.mailEnabled !== current.mailEnabled) ||
@@ -1329,7 +1342,11 @@ export function accountRoutes(
       if (!account) {
         return c.json({ error: "not_found" }, 404);
       }
-      if (account === "consent_required" || account === "mail_unavailable") {
+      if (
+        account === "consent_required" ||
+        account === "mail_unavailable" ||
+        account === "feature_required"
+      ) {
         return c.json({ error: account }, 409);
       }
       return c.json({ account: publicAccount(account) });

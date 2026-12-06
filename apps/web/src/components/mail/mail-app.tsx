@@ -577,8 +577,17 @@ const MailView = memo(function MailView({
   /** デスクトップ版では、作成画面をいつも新しいウィンドウで開く (あおいさんの指定)。 */
   const composeInNewWindow = isDesktopApp() && !standaloneCompose;
   // 前に取得したアカウント (名前・アイコン・色) があれば、サーバーを待たずに出す。
-  const [accounts, setAccounts] = useState<Account[] | null>(
+  const [allAccounts, setAccounts] = useState<Account[] | null>(
     () => peekSidebar()?.accounts ?? null,
+  );
+  /**
+   * メールの画面に出すアカウント。メールをオフにしたもの (カレンダーだけのアカウントなど) は出さない。
+   * 設定のアカウントの一覧には、すべてのアカウントを出す。
+   */
+  const accounts = useMemo(
+    () =>
+      allAccounts?.filter((account) => account.mailEnabled !== false) ?? null,
+    [allAccounts],
   );
   /**
    * アカウントとフォルダの一覧を、この画面を開いてから取得し直したか。端末に保存して
@@ -3903,7 +3912,7 @@ const MailView = memo(function MailView({
   const settingsDialog = settings && (
     <SettingsView
       user={user}
-      accounts={accounts}
+      accounts={allAccounts}
       page={settings.page}
       onPageChange={changeSettingsPage}
       onClose={closeSettings}

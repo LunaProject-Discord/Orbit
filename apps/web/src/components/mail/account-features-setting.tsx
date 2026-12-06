@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlertIcon } from "lucide-react";
+import { CalendarDaysIcon, CircleAlertIcon, MailIcon } from "lucide-react";
 import { useId, useState } from "react";
 import {
   AlertDialog,
@@ -34,8 +34,18 @@ const PROVIDER_NAMES: Record<OAuthProvider, string> = {
 /** カレンダーの権限を足したあとに戻る画面 (設定のアカウント)。 */
 const RETURN_TO = "/settings/common/accounts";
 
+/** メールのサービスの呼び方 (説明の文に使う)。 */
+function mailServiceOf(account: Account): string {
+  if (account.protocol === "graph") return "Outlook";
+  if (account.provider === "gmail") return "Gmail";
+  if (account.provider === "icloud") return "iCloud メール";
+  return "このアカウント";
+}
+
 /**
- * 設定のアカウントの「カレンダーを使う」の行。
+ * 設定のアカウントの「このアカウントで使うもの」(メール、カレンダー)。
+ * 両方をオフにはできない (最後の 1 つのスイッチは押せない。使わないならアカウントを削除してもらう)。
+ * メールをオフにしたアカウントは、メールの画面に出さない。取り込んだメールは消さない。
  *
  * カレンダーの権限が無い Google / Microsoft のアカウントでオンにすると、サーバーが
  * 409 consent_required を返す。そのときは確かめてから、カレンダーの権限を足したログイン画面へ移る。
@@ -44,7 +54,7 @@ const RETURN_TO = "/settings/common/accounts";
  * 入れるかをサーバーが確かめてからオンにする。
  * カレンダーの仕組みが無いアカウント (一般の IMAP や POP3) では、使えない理由を添えて切り替えを止める。
  */
-export function AccountCalendarSetting({
+export function AccountFeaturesSetting({
   account,
   onUpdated,
 }: {
@@ -62,6 +72,10 @@ export function AccountCalendarSetting({
   // 古いサーバー (カレンダーの項目が無い) では出さない。
   if (consent === undefined) return null;
   const enabled = account.calendarEnabled === true;
+  const mailEnabled = account.mailEnabled !== false;
+  // メールの接続先が無いアカウント (CalDAV だけで追加したもの) は、メールを使えない。
+  const mailAvailable =
+    account.protocol === "graph" || account.imapHost != null;
   const provider = calendarOAuthProviderOf(account);
   // CalDAV で追加したアカウントなど、同意の仕組みが無くてもカレンダーの出どころがあるものは切り替えられる。
   // オンのままのものも、止められるよう切り替えは出す。
@@ -73,6 +87,23 @@ export function AccountCalendarSetting({
     !hasCaldavSource(account);
   const passwordGmail =
     account.provider === "gmail" && account.authType === "password";
+
+  const changeMail = (checked: boolean) => {
+    setError(null);
+    setSaving(true);
+    onUpdated({ ...account, mailEnabled: checked });
+    updateAccountFeatures(account.id, { mailEnabled: checked })
+      .then(onUpdated)
+      .catch((cause) => {
+        onUpdated(account);
+        setError(
+          cause instanceof ApiError && cause.code === "feature_required"
+            ? "メールとカレンダーを両方オフにはできません。使わないアカウントは削除してください。"
+            : "変更を保存できませんでした。もう一度お試しください。",
+        );
+      })
+      .finally(() => setSaving(false));
+  };
 
   const change = (checked: boolean) => {
     setError(null);
@@ -99,8 +130,14 @@ export function AccountCalendarSetting({
         if (icloud && cause instanceof ApiError && cause.status === 422) {
           setError(
             cause.code === "auth_failed"
-              ? "iCloud カレンダーにログインできませんでした。Apple ID がこのメールアドレスと違う場合は、カレンダーの「カレンダーを追加」から Apple ID とアプリ用パスワードで追加してください。"
+              ? "iCloud カレンダーにログインできませんでした。Apple ID がこのメールアドレスと違う場合は、「アカウントを追加」の iCloud で「Apple ID がこのアドレスと違う」を開いて追加してください。"
               : "iCloud カレンダーに接続できませんでした。時間をおいてもう一度お試しください。",
+          );
+          return;
+        }
+        if (cause instanceof ApiError && cause.code === "feature_required") {
+          setError(
+            "メールとカレンダーを両方オフにはできません。使わないアカウントは削除してください。",
           );
           return;
         }
@@ -151,35 +188,90 @@ export function AccountCalendarSetting({
     description += `オンにすると、カレンダーの権限を追加するため、${name} にもう一度ログインします。`;
   }
 
+  const mailDescription = mailAvailable
+    ? `${mailServiceOf(account)} のメールを、Orbit のメールに表示します。オフにすると、メールのサイドバーに出なくなります (取り込んだメールは消えません)。`
+    : "このアカウントにはメールの接続先がありません (カレンダーだけで追加したアカウントです)。";
+  // 最後の 1 つはオフにできない。
+  const mailLocked = mailEnabled && !enabled;
+  const calendarLocked = enabled && !mailEnabled;
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <p
-            id={`${id}-calendar`}
-            className={
-              unavailable
-                ? "font-medium text-muted-foreground text-sm"
-                : "font-medium text-sm"
-            }
-          >
-            カレンダーを使う
-          </p>
-          <p
-            id={`${id}-calendar-description`}
-            className="text-muted-foreground text-xs leading-relaxed"
-          >
-            {description}
-          </p>
+    <div className="flex flex-col gap-2">
+      <p id={`${id}-heading`} className="font-medium text-sm">
+        このアカウントで使うもの
+      </p>
+      <fieldset
+        aria-labelledby={`${id}-heading`}
+        className="flex min-w-0 flex-col divide-y rounded-lg border"
+      >
+        <div className="flex items-start gap-3 px-3 py-3">
+          <MailIcon
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1">
+            <p
+              id={`${id}-mail`}
+              className={
+                mailAvailable
+                  ? "font-medium text-sm"
+                  : "font-medium text-muted-foreground text-sm"
+              }
+            >
+              メール
+            </p>
+            <p
+              id={`${id}-mail-description`}
+              className="text-muted-foreground text-xs leading-relaxed"
+            >
+              {mailDescription}
+            </p>
+          </div>
+          <Switch
+            aria-labelledby={`${id}-mail`}
+            aria-describedby={`${id}-mail-description`}
+            checked={mailEnabled && mailAvailable}
+            disabled={!mailAvailable || mailLocked || saving || redirecting}
+            onCheckedChange={changeMail}
+          />
         </div>
-        <Switch
-          aria-labelledby={`${id}-calendar`}
-          aria-describedby={`${id}-calendar-description`}
-          checked={enabled}
-          disabled={unavailable || saving || redirecting}
-          onCheckedChange={change}
-        />
-      </div>
+        <div className="flex items-start gap-3 px-3 py-3">
+          <CalendarDaysIcon
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1">
+            <p
+              id={`${id}-calendar`}
+              className={
+                unavailable
+                  ? "font-medium text-muted-foreground text-sm"
+                  : "font-medium text-sm"
+              }
+            >
+              カレンダー
+            </p>
+            <p
+              id={`${id}-calendar-description`}
+              className="text-muted-foreground text-xs leading-relaxed"
+            >
+              {description}
+            </p>
+          </div>
+          <Switch
+            aria-labelledby={`${id}-calendar`}
+            aria-describedby={`${id}-calendar-description`}
+            checked={enabled}
+            disabled={unavailable || calendarLocked || saving || redirecting}
+            onCheckedChange={change}
+          />
+        </div>
+      </fieldset>
+      {(mailLocked || calendarLocked) && !unavailable && (
+        <p className="text-muted-foreground text-xs">
+          両方をオフにはできません。使わないアカウントは削除してください。
+        </p>
+      )}
       {enabled && account.calendarError && (
         <p className="flex items-start gap-1 text-destructive text-xs">
           <CircleAlertIcon

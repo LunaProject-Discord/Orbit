@@ -774,6 +774,116 @@ describe("AddAccountDialog のサービスのボタン", () => {
     });
   });
 
+  it("iCloud でメールをオフにすると、カレンダーだけのアカウントとして追加する", async () => {
+    await render("calendar");
+    await act(async () => {
+      button("iCloud")?.click();
+    });
+    await type('input[type="email"]', "me@icloud.com");
+    await type('input[type="password"]', "abcd-efgh-ijkl-mnop");
+    const mailSwitch = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="switch"]'),
+    ].find((element) =>
+      document
+        .getElementById(element.getAttribute("aria-labelledby") ?? "")
+        ?.textContent?.includes("メール"),
+    );
+    await act(async () => {
+      mailSwitch?.click();
+    });
+    // 残ったカレンダーはオフにできない。
+    const switches = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="switch"]'),
+    ];
+    expect(
+      switches.map((element) => element.hasAttribute("data-disabled")),
+    ).toEqual([false, true]);
+    await act(async () => {
+      document.body
+        .querySelector<HTMLFormElement>("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(mocks.calls).toEqual([]);
+    expect(mocks.caldav).toEqual([
+      {
+        provider: "icloud",
+        appleId: "me@icloud.com",
+        password: "abcd-efgh-ijkl-mnop",
+      },
+    ]);
+    expect(created).toHaveBeenCalledWith({
+      kind: "caldav",
+      accountId: "caldav-1",
+      merged: false,
+    });
+  });
+
+  it("iCloud でカレンダーをオフにすると、calendar: false で追加する", async () => {
+    await render("mail");
+    await act(async () => {
+      button("iCloud")?.click();
+    });
+    await type('input[type="email"]', "me@icloud.com");
+    await type('input[type="password"]', "pw");
+    const calendarSwitch = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="switch"]'),
+    ][1];
+    await act(async () => {
+      calendarSwitch?.click();
+    });
+    await act(async () => {
+      document.body
+        .querySelector<HTMLFormElement>("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(mocks.calls).toEqual([
+      {
+        email: "me@icloud.com",
+        provider: "icloud",
+        password: "pw",
+        calendar: false,
+      },
+    ]);
+  });
+
+  it("Apple ID がアドレスと違えば、メールはアドレスで、カレンダーは Apple ID で別に追加する", async () => {
+    await render("mail");
+    await act(async () => {
+      button("iCloud")?.click();
+    });
+    await type('input[type="email"]', "me@icloud.com");
+    await type('input[type="password"]', "pw");
+    await act(async () => {
+      button("Apple ID がこのアドレスと違う")?.click();
+    });
+    await type(
+      'input[placeholder="Apple ID (メールアドレス)"]',
+      "me@gmail.com",
+    );
+    await act(async () => {
+      document.body
+        .querySelector<HTMLFormElement>("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(mocks.calls).toEqual([
+      {
+        email: "me@icloud.com",
+        provider: "icloud",
+        password: "pw",
+        calendar: false,
+      },
+    ]);
+    expect(mocks.caldav).toEqual([
+      { provider: "icloud", appleId: "me@gmail.com", password: "pw" },
+    ]);
+  });
+
   it("CalDAV サーバーは https:// を省いた URL でも追加できる", async () => {
     await render("calendar");
     await act(async () => {

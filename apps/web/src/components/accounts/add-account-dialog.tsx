@@ -2,9 +2,12 @@
 
 import {
   CalendarDaysIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   CircleCheckIcon,
   InfoIcon,
+  MailIcon,
   PencilIcon,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
@@ -28,6 +31,7 @@ import {
   switchIncomingServerForm,
   toServerSettings,
 } from "@/components/mail/server-settings";
+import { showNotice } from "@/components/mail/toasts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -96,6 +100,12 @@ function passwordKindOf(settings: DiscoveredSettings | null): PasswordKind {
   if (settings?.provider === "gmail") return "gmail";
   return "generic";
 }
+
+/** このアカウントで使うもの。 */
+type Features = { mail: boolean; calendar: boolean };
+
+/** そのサービスで使えるものは、最初からすべてオンにする。 */
+const ALL_FEATURES: Features = { mail: true, calendar: true };
 
 /** 送信サーバーにつながらないときに添える、受信専用で追加できることの案内。 */
 const RECEIVE_ONLY_HINT =
@@ -207,6 +217,11 @@ export function AddAccountDialog({
   const [passwordInstead, setPasswordInstead] = useState(false);
   /** 1 画面目の「iCloud」から進んだ。アドレスから見分けずに iCloud として追加する。 */
   const [icloudChosen, setIcloudChosen] = useState(false);
+  /** このアカウントで使うもの (追加の途中で選ぶ)。 */
+  const [features, setFeatures] = useState<Features>(ALL_FEATURES);
+  /** iCloud: Apple ID がメールアドレスと違うときの欄を開いている。 */
+  const [appleIdOpen, setAppleIdOpen] = useState(false);
+  const [appleId, setAppleId] = useState("");
   const [error, setError] = useState<string | null>(null);
   /** 古い TLS のサーバーだと分かったときだけ、許可のスイッチを出す。 */
   const [legacyTlsOffered, setLegacyTlsOffered] = useState(false);
@@ -223,6 +238,10 @@ export function AddAccountDialog({
     ? "icloud"
     : passwordKindOf(discovered);
   const showCaldav = origin !== "mail";
+  /** iCloud カレンダーにログインする Apple ID (欄を開いて入れたときだけ、アドレスと別にする)。 */
+  const icloudAppleId =
+    appleIdOpen && appleId.trim() !== "" ? appleId.trim() : email;
+  const appleIdDiffers = icloudAppleId.toLowerCase() !== email.toLowerCase();
 
   async function handleOAuth(provider: OAuthProvider, withEmail = true) {
     setError(null);
@@ -233,7 +252,7 @@ export function AddAccountDialog({
       window.location.assign(
         await startOAuthLogin(provider, undefined, {
           ...(withEmail ? { email, displayName } : {}),
-          calendar: true,
+          calendar: features.calendar,
           ...(returnPathOf(origin) ? { returnTo: returnPathOf(origin) } : {}),
         }),
       );
@@ -259,6 +278,9 @@ export function AddAccountDialog({
     setDiscoveredFor(null);
     setPasswordInstead(false);
     setIcloudChosen(false);
+    setFeatures(ALL_FEATURES);
+    setAppleIdOpen(false);
+    setAppleId("");
     setLegacyTlsOffered(false);
     setSmtpFailed(false);
     setError(null);
@@ -283,6 +305,7 @@ export function AddAccountDialog({
     if (busy) return;
     setError(null);
     setIcloudChosen(true);
+    setFeatures(ALL_FEATURES);
     setForm((current) => ({ ...current, password: "" }));
     setStep("password");
   }
@@ -337,6 +360,7 @@ export function AddAccountDialog({
     setDiscovered(found);
     setDiscoveredFor(email);
     setPasswordInstead(false);
+    setFeatures(ALL_FEATURES);
     setLegacyTlsOffered(false);
     setSmtpFailed(false);
     setForm((current) => ({
@@ -386,39 +410,31 @@ export function AddAccountDialog({
       return;
     }
     if (step !== "password") return;
+    if (kind === "icloud") {
+      await submitIcloud();
+      return;
+    }
     setSubmitting(true);
     try {
       const common = { email, ...(displayName ? { displayName } : {}) };
-      const account = await createAccount(
-        kind === "icloud"
-          ? {
-              ...common,
-              provider: "icloud",
-              // アプリ用パスワードは 4 文字ごとにハイフンで区切って表示される。
-              // 空白を入れて書き写しても通るよう、空白だけ取り除く。
-              password: form.password.replace(/\s+/g, ""),
-            }
-          : {
-              ...common,
-              provider: "generic",
-              imap: toServerSettings(form.imap),
-              // 受信専用なら null を送る。送信サーバーは確かめずに追加される。
-              smtp: form.receiveOnly ? null : toServerSettings(form.smtp),
-              username: form.username.trim() || email,
-              // Google のアプリ パスワードも 4 文字ごとの空白入りで表示される。
-              password:
-                kind === "gmail"
-                  ? form.password.replace(/\s+/g, "")
-                  : form.password,
-              // IMAP は省略したときの値なので、POP3 のときだけ送る。
-              ...(form.incomingProtocol === "pop3"
-                ? { incomingProtocol: "pop3" as const, pop: form.pop }
-                : {}),
-              ...(legacyTlsOffered && form.allowLegacyTls
-                ? { allowLegacyTls: true }
-                : {}),
-            },
-      );
+      const account = await createAccount({
+        ...common,
+        provider: "generic",
+        imap: toServerSettings(form.imap),
+        // 受信専用なら null を送る。送信サーバーは確かめずに追加される。
+        smtp: form.receiveOnly ? null : toServerSettings(form.smtp),
+        username: form.username.trim() || email,
+        // Google のアプリ パスワードも 4 文字ごとの空白入りで表示される。
+        password:
+          kind === "gmail" ? form.password.replace(/\s+/g, "") : form.password,
+        // IMAP は省略したときの値なので、POP3 のときだけ送る。
+        ...(form.incomingProtocol === "pop3"
+          ? { incomingProtocol: "pop3" as const, pop: form.pop }
+          : {}),
+        ...(legacyTlsOffered && form.allowLegacyTls
+          ? { allowLegacyTls: true }
+          : {}),
+      });
       setSubmitting(false);
       reset();
       onCreated({ kind: "account", account });
@@ -432,6 +448,99 @@ export function AddAccountDialog({
       setSubmitting(false);
     }
   }
+
+  /**
+   * iCloud を追加する。メールがオフならカレンダーだけのアカウント (CalDAV) にする。
+   * Apple ID がアドレスと違うときは、メールはアドレスで、カレンダーは Apple ID で入る
+   * (アカウントのユーザー名は 1 つなので、カレンダーは別のアカウントになる)。
+   */
+  async function submitIcloud() {
+    // アプリ用パスワードは 4 文字ごとにハイフンで区切って表示される。
+    // 空白を入れて書き写しても通るよう、空白だけ取り除く。
+    const password = form.password.replace(/\s+/g, "");
+    setSubmitting(true);
+    try {
+      if (!features.mail) {
+        const { accountId, merged } = await createCaldavAccount({
+          provider: "icloud",
+          appleId: icloudAppleId,
+          password,
+          ...(displayName ? { displayName } : {}),
+        });
+        setSubmitting(false);
+        reset();
+        onCreated({ kind: "caldav", accountId, merged });
+        onOpenChange(false);
+        return;
+      }
+      const account = await createAccount({
+        email,
+        ...(displayName ? { displayName } : {}),
+        provider: "icloud",
+        password,
+        ...(!features.calendar || appleIdDiffers ? { calendar: false } : {}),
+      });
+      const separateCalendar = features.calendar && appleIdDiffers;
+      const calendarAppleId = icloudAppleId;
+      setSubmitting(false);
+      reset();
+      onCreated({ kind: "account", account });
+      onOpenChange(false);
+      if (separateCalendar) {
+        createCaldavAccount({
+          provider: "icloud",
+          appleId: calendarAppleId,
+          password,
+        })
+          .then(({ accountId, merged }) =>
+            onCreated({ kind: "caldav", accountId, merged }),
+          )
+          .catch(() =>
+            showNotice(
+              "メールは追加しましたが、iCloud カレンダーにはログインできませんでした。Apple ID とアプリ用パスワードを確かめて、カレンダーの「アカウントを追加」からもう一度お試しください。",
+            ),
+          );
+      }
+    } catch (cause) {
+      setError(
+        features.mail ? messageOf(cause, "icloud") : caldavMessageOf(cause),
+      );
+      setSubmitting(false);
+    }
+  }
+
+  /** そのサービスで使えるもの。2 つ以上あるときだけ、スイッチで選んでもらう。 */
+  const featureRows: FeatureRow[] =
+    step === "oauth" && oauth
+      ? [
+          {
+            key: "mail",
+            label: "メール",
+            sub: oauth === "google" ? "Gmail" : "Outlook",
+            // メールの権限を外して追加するのは、段取り 3 (権限を機能ごとに求める) で対応する。
+            locked: true,
+          },
+          {
+            key: "calendar",
+            label: "カレンダー",
+            sub: oauth === "google" ? "Google カレンダー" : "Outlook の予定表",
+          },
+        ]
+      : step === "password" && kind === "icloud"
+        ? [
+            { key: "mail", label: "メール", sub: "iCloud メール" },
+            { key: "calendar", label: "カレンダー", sub: "iCloud カレンダー" },
+          ]
+        : [];
+
+  const featureSwitches = featureRows.length > 1 && (
+    <FeatureSwitches
+      rows={featureRows}
+      value={features}
+      disabled={busy}
+      onChange={setFeatures}
+    />
+  );
 
   const alert = error && (
     <p role="alert" className="text-destructive text-sm">
@@ -584,10 +693,10 @@ export function AddAccountDialog({
           {step === "oauth" && oauth && (
             <>
               {addressBar}
+              {featureSwitches}
               <p className="text-muted-foreground text-sm leading-relaxed">
-                {oauth === "google"
-                  ? "Gmail (Google アカウント) のアドレスです。Google のログイン画面でログインし、メールとカレンダーへのアクセスを許可してください。"
-                  : "Microsoft 365 / Outlook.com のアドレスです。Microsoft のログイン画面でログインし、メールと予定表へのアクセスを許可してください。"}
+                {OAUTH_NAMES[oauth]} のログイン画面でログインし、オンにしたもの
+                (メール、カレンダー) へのアクセスを許可してください。
               </p>
               {alert}
               {/* ログインのボタンは、ほかの画面の「追加」と同じ右下に置く。 */}
@@ -674,10 +783,48 @@ export function AddAccountDialog({
                       account.apple.com
                     </a>{" "}
                     にサインインし、「サインインとセキュリティ」の「アプリ用パスワード」で作成してください
-                    (2 ファクタ認証が必要です)。同じパスワードで iCloud
-                    カレンダーにも入れれば、カレンダーも表示します
-                    (設定のアカウントでオフにできます)。
+                    (2 ファクタ認証が必要です)。
                   </p>
+                )}
+                {kind === "icloud" && (
+                  <div className="flex flex-col gap-2">
+                    <div>
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="px-0"
+                        aria-expanded={appleIdOpen}
+                        onClick={() => setAppleIdOpen((current) => !current)}
+                      >
+                        {appleIdOpen ? (
+                          <ChevronDownIcon data-icon="inline-start" />
+                        ) : (
+                          <ChevronRightIcon data-icon="inline-start" />
+                        )}
+                        Apple ID がこのアドレスと違う
+                      </Button>
+                    </div>
+                    {appleIdOpen && (
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor={`${id}-apple-id`}>Apple ID</Label>
+                        <Input
+                          id={`${id}-apple-id`}
+                          type="email"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          placeholder="Apple ID (メールアドレス)"
+                          value={appleId}
+                          onChange={(event) => setAppleId(event.target.value)}
+                        />
+                        <p className="text-muted-foreground text-xs leading-relaxed">
+                          iCloud
+                          カレンダーへのログインに使います。メールとは別のアカウントとして追加します。
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {kind === "gmail" && (
                   <p className="text-muted-foreground text-xs leading-relaxed">
@@ -736,6 +883,8 @@ export function AddAccountDialog({
                   )}
                 </div>
               )}
+
+              {featureSwitches}
 
               {kind !== "icloud" && phase === "edit" && (
                 <>
@@ -913,6 +1062,78 @@ export function AddAccountDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type FeatureRow = {
+  key: keyof Features;
+  label: string;
+  sub: string;
+  /** オンのまま変えられない。 */
+  locked?: boolean;
+};
+
+/**
+ * 「このアカウントで使うもの」のスイッチ。最後の 1 つはオフにできない
+ * (どちらも使わないなら、追加しないでもらう)。
+ */
+function FeatureSwitches({
+  rows,
+  value,
+  disabled,
+  onChange,
+}: {
+  rows: FeatureRow[];
+  value: Features;
+  disabled: boolean;
+  onChange: (next: Features) => void;
+}) {
+  const id = useId();
+  const onCount = rows.filter((row) => value[row.key]).length;
+  return (
+    <div className="flex flex-col gap-2">
+      <p id={`${id}-heading`} className="font-medium text-sm">
+        このアカウントで使うもの
+      </p>
+      <fieldset
+        aria-labelledby={`${id}-heading`}
+        className="flex min-w-0 flex-col divide-y rounded-lg border"
+      >
+        {rows.map((row) => {
+          const Icon = row.key === "mail" ? MailIcon : CalendarDaysIcon;
+          const checked = value[row.key];
+          return (
+            <div key={row.key} className="flex items-center gap-3 px-3 py-2.5">
+              <Icon
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1 leading-tight">
+                <p id={`${id}-${row.key}`} className="font-medium text-sm">
+                  {row.label}
+                </p>
+                <p className="mt-0.5 text-muted-foreground text-xs">
+                  {row.sub}
+                </p>
+              </div>
+              <Switch
+                aria-labelledby={`${id}-${row.key}`}
+                checked={checked}
+                disabled={
+                  disabled || row.locked === true || (checked && onCount <= 1)
+                }
+                onCheckedChange={(next) =>
+                  onChange({ ...value, [row.key]: next })
+                }
+              />
+            </div>
+          );
+        })}
+      </fieldset>
+      <p className="text-muted-foreground text-xs">
+        あとから設定のアカウントで変えられます。
+      </p>
+    </div>
   );
 }
 
