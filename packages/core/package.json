@@ -11,6 +11,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./desktop-presence": {
+      "mail-source": "./src/desktop-presence.ts",
+      "types": "./dist/desktop-presence.d.ts",
+      "default": "./dist/desktop-presence.js"
+    },
     "./search-fold": {
       "mail-source": "./src/search-fold.ts",
       "types": "./dist/search-fold.d.ts",

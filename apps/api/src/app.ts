@@ -77,6 +77,7 @@ import { messageInviteRoutes } from "./routes/message-invite.js";
 import { messageRoutes } from "./routes/messages.js";
 import { notificationActionRoutes } from "./routes/notification-actions.js";
 import { placeRoutes } from "./routes/places.js";
+import { presenceRoutes } from "./routes/presence.js";
 import { pushRoutes } from "./routes/push.js";
 import { remoteImageRoutes } from "./routes/remote-images.js";
 import { searchRoutes } from "./routes/search.js";
@@ -387,6 +388,7 @@ export function createApp({
   }
   authed.route("/attachments", attachmentRoutes({ db, hub }));
   authed.route("/push", pushRoutes(deps));
+  authed.route("/presence", presenceRoutes(deps));
   authed.route("/drafts", draftRoutes(deps));
   authed.route(
     "/sender-icons",

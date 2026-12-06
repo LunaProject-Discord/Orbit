@@ -5,6 +5,7 @@
 mod badge;
 mod browser;
 mod fonts;
+mod idle;
 mod launch;
 mod reminder_xml;
 mod reminders;
@@ -453,7 +454,8 @@ pub fn run() {
             updater::native_update_status,
             updater::native_update_check,
             updater::native_update_install_now,
-            session::restart_prepared
+            session::restart_prepared,
+            idle::system_idle_seconds
         ])
         .setup(|app| {
             let handle = app.handle().clone();

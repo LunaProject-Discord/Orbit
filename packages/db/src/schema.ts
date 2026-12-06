@@ -1307,7 +1307,23 @@ export const userSettings = pgTable("user_settings", {
   calendarHolidays: jsonb().$type<StoredHolidaySettings>(),
   /** カレンダーを開いたときの表示 (広い画面とスマホで別々)。null は標準の値。 */
   calendarStartView: jsonb().$type<CalendarStartView>(),
+  /**
+   * デスクトップ版で最後に操作してから、この分数のあいだはスマホへ通知を送らない。
+   * 0 はオフ、null は標準の値 (@orbit/core の readDesktopQuietMinutes で読む)。
+   */
+  desktopQuietMinutes: integer(),
   updatedAt: updatedAt(),
+});
+
+/**
+ * デスクトップ版で最後に操作があった時刻 (POST /v1/presence/desktop)。
+ * 1 分ほどごとに書き換わるので、user_settings (更新の知らせを伴う) とは分ける。
+ */
+export const userPresence = pgTable("user_presence", {
+  userId: uuid()
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  desktopActiveAt: timestamp({ withTimezone: true }).notNull(),
 });
 
 /** user_settings.calendar_start_view。"last" は前回の表示 (前回の表示そのものは端末ごと)。 */

@@ -52,8 +52,9 @@ windows = { version = "0.62", features = [
   "Win32_System_Variant",
   "Win32_UI_Shell",
   "Win32_UI_Shell_PropertiesSystem",
-  # OS のダブルクリックの間隔 (src/pointer.rs)。
+  # OS のダブルクリックの間隔 (src/pointer.rs)、最後に操作してからの時間 (src/idle.rs)。
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_SystemInformation",
 ] }
 
 # キャッシュを使わない再読み込み (src/browser.rs)。版は Tauri (wry) が使っているものと合わせる。

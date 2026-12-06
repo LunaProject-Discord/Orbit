@@ -5,9 +5,11 @@ import {
   CHANNEL_CALENDAR_NOTIFICATION_SETTINGS,
   CHANNEL_CHANGES,
   type ChangeNotification,
+  DESKTOP_QUIET_MINUTES_OPTIONS,
   enabledDefaultMinutes,
   type HolidaySettings,
   readCalendarNotificationSettings,
+  readDesktopQuietMinutes,
   readHolidaySettings,
   readNotificationActions,
   storedCalendarNotificationSettings,
@@ -21,6 +23,7 @@ import {
 } from "@orbit/db";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
 import { recordChanges, recordHolidayChanges } from "../lib/changes.js";
 import {
@@ -75,6 +78,7 @@ export function settingsRoutes({
         timeZone: userSettings.timeZone,
         calendarHolidays: userSettings.calendarHolidays,
         calendarStartView: userSettings.calendarStartView,
+        desktopQuietMinutes: userSettings.desktopQuietMinutes,
       })
       .from(userSettings)
       .where(eq(userSettings.userId, c.var.user.id));
@@ -95,8 +99,37 @@ export function settingsRoutes({
       calendarHolidays: readHolidaySettings(row?.calendarHolidays),
       // カレンダーを開いたときの表示。保存していなければ null (画面側が標準の値を使う)。
       calendarStartView: row?.calendarStartView ?? null,
+      // デスクトップ版を使っている間、スマホへの通知を止める時間 (分、0 はオフ)。
+      desktopQuietMinutes: readDesktopQuietMinutes(row?.desktopQuietMinutes),
     });
   });
+
+  /** デスクトップ版を使っている間、スマホへの通知を止める時間 (分、0 はオフ) を保存する。 */
+  app.put(
+    "/desktop-quiet",
+    zValidator(
+      "json",
+      z.object({
+        minutes: z
+          .number()
+          .int()
+          .refine((value) => DESKTOP_QUIET_MINUTES_OPTIONS.includes(value)),
+      }),
+    ),
+    async (c) => {
+      const { minutes: desktopQuietMinutes } = c.req.valid("json");
+      const userId = c.var.user.id;
+      await db
+        .insert(userSettings)
+        .values({ userId, desktopQuietMinutes })
+        .onConflictDoUpdate({
+          target: userSettings.userId,
+          set: { desktopQuietMinutes },
+        });
+      await announce(db, userId);
+      return c.json({ desktopQuietMinutes });
+    },
+  );
 
   /**
    * 祝日のカレンダーの国や地域と祝日名の言語を保存し、カレンダーをそろえる (足りなければ作り、

@@ -1,6 +1,7 @@
 "use client";
 
 import type { DefaultReminder } from "@orbit/core/calendar-notifications";
+import { DESKTOP_QUIET_MINUTES_OPTIONS } from "@orbit/core/desktop-presence";
 import {
   type HolidayLanguage,
   type HolidayRegion,
@@ -95,10 +96,12 @@ import {
   type Account,
   type ComposeFormat,
   getSenderBrandListStatus,
+  getSettings,
   isReceiveOnly,
   type NotificationAction,
   oauthProviderOf,
   type SwipeSettings,
+  saveDesktopQuietMinutes,
   type User,
   updateAccount,
 } from "@/lib/api";
@@ -1432,7 +1435,68 @@ function DeviceNotificationsPage({
           notificationStatus={notificationStatus}
         />
       )}
+      <DesktopQuietSetting />
     </Section>
+  );
+}
+
+/** 「止める時間」の選択肢の呼び名。 */
+function desktopQuietLabel(minutes: number): string {
+  return minutes === 0 ? "止めない" : `${minutes} 分`;
+}
+
+/**
+ * デスクトップ版を使っている間、スマホへの通知を止める時間 (すべての端末に共通、サーバーに保存)。
+ * 古いサーバー (設定が返らない) では出さない。
+ */
+function DesktopQuietSetting() {
+  const [minutes, setMinutes] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    getSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        if (typeof settings.desktopQuietMinutes === "number") {
+          setMinutes(settings.desktopQuietMinutes);
+        }
+      })
+      .catch(() => {
+        // 取得できない間 (オフラインなど) は出さない。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (minutes === null) return null;
+  const change = (next: number) => {
+    const previous = minutes;
+    setMinutes(next);
+    setFailed(false);
+    saveDesktopQuietMinutes(next).catch(() => {
+      setMinutes(previous);
+      setFailed(true);
+    });
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <SettingGroup>
+        <SelectRow
+          label="デスクトップ版を使っている間はスマホに通知しない"
+          description="パソコンのデスクトップ版で最後に操作してから、この時間がたつまでは、スマホ (アプリとブラウザー) にメールと予定の通知を送りません。席を外して時間がたてば、スマホにも届きます。すべての端末に共通の設定です。"
+          value={minutes}
+          onChange={change}
+          options={DESKTOP_QUIET_MINUTES_OPTIONS.map(
+            (value) => [value, desktopQuietLabel(value)] as const,
+          )}
+        />
+      </SettingGroup>
+      {failed && (
+        <p className="text-destructive text-xs">
+          設定を保存できませんでした。時間をおいてもう一度お試しください。
+        </p>
+      )}
+    </div>
   );
 }
 

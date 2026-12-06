@@ -1992,6 +1992,8 @@ export type SharedSettings = {
   timeZone?: string | null;
   /** カレンダーを開いたときの表示。保存していなければ null。古いサーバーには無い。 */
   calendarStartView?: CalendarStartView | null;
+  /** デスクトップ版を使っている間、スマホへの通知を止める時間 (分、0 はオフ)。古いサーバーには無い。 */
+  desktopQuietMinutes?: number;
 };
 
 /** どの端末でも同じにする設定を取得する。 */
@@ -2024,6 +2026,28 @@ export async function saveNotificationActions(
   await apiFetch("/v1/settings/notification-actions", {
     method: "PUT",
     body: { actions },
+  });
+}
+
+/** デスクトップ版を使っている間、スマホへの通知を止める時間 (分、0 はオフ) を保存する。 */
+export async function saveDesktopQuietMinutes(minutes: number): Promise<void> {
+  await apiFetch("/v1/settings/desktop-quiet", {
+    method: "PUT",
+    body: { minutes },
+  });
+}
+
+/**
+ * デスクトップ版で操作があったことを知らせる (lib/desktop/presence.ts)。
+ * idleSeconds は最後の操作からの秒数。ログアウト中にログイン画面へ移さない。
+ */
+export async function reportDesktopPresence(
+  idleSeconds: number,
+): Promise<void> {
+  await apiFetch("/v1/presence/desktop", {
+    method: "POST",
+    body: { idleSeconds: Math.round(idleSeconds * 10) / 10 },
+    handle401: false,
   });
 }
 
