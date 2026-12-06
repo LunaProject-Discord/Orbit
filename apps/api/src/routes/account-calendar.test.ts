@@ -303,10 +303,21 @@ describe.skipIf(!adminUrl)("アカウントのカレンダーの設定", () => {
     // 変わらない切り替えでは知らせない (先に届く別の通知が無いことを、少し待って確かめる)。
     expect(await waitNotified(id)).toBe(false);
 
-    const off = await request("PATCH", `/accounts/${id}`, {
+    // メールもオフなので、カレンダーだけをオフにはできない。
+    const both = await request("PATCH", `/accounts/${id}`, {
       calendarEnabled: false,
     });
+    expect(both).toEqual({
+      status: 409,
+      body: { error: "feature_required" },
+    });
+
+    const off = await request("PATCH", `/accounts/${id}`, {
+      calendarEnabled: false,
+      mailEnabled: true,
+    });
     expect(off.body.account).toMatchObject({
+      mailEnabled: true,
       calendarEnabled: false,
       calendarError: null,
     });

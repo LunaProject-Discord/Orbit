@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
+import { AccountFeaturesSetting } from "@/components/mail/account-features-setting";
 import type { Account } from "@/lib/api";
 
 const mocks = vi.hoisted(() => ({
@@ -69,7 +69,7 @@ const base = {
   calendarConsent: "required",
 } as unknown as Account;
 
-describe("AccountCalendarSetting", () => {
+describe("AccountFeaturesSetting", () => {
   let container: HTMLDivElement;
   let root: Root;
   const updated = vi.fn();
@@ -86,7 +86,7 @@ describe("AccountCalendarSetting", () => {
   async function render(account: Account) {
     await act(async () => {
       root.render(
-        <AccountCalendarSetting account={account} onUpdated={updated} />,
+        <AccountFeaturesSetting account={account} onUpdated={updated} />,
       );
     });
   }
@@ -253,6 +253,50 @@ describe("AccountCalendarSetting", () => {
     expect(document.body.textContent).toContain(
       "カレンダーを同期できません: トークンが無効です",
     );
+  });
+
+  const mailSwitch = () =>
+    document.body.querySelector<HTMLElement>(
+      '[role="switch"][aria-labelledby$="-mail"]',
+    );
+
+  it("メールをオフにできる。カレンダーがオフなら、メールはオフにできない", async () => {
+    mocks.consentRequired = false;
+    const gmail = {
+      ...base,
+      imapHost: "imap.gmail.com",
+      mailEnabled: true,
+      calendarEnabled: true,
+      calendarConsent: "granted",
+    } as unknown as Account;
+    await render(gmail);
+    expect(mailSwitch()?.hasAttribute("data-disabled")).toBe(false);
+    await act(async () => {
+      mailSwitch()?.click();
+    });
+    expect(mocks.patches).toEqual([
+      { id: "account-1", patch: { mailEnabled: false } },
+    ]);
+    await render({ ...gmail, calendarEnabled: false });
+    expect(mailSwitch()?.hasAttribute("data-disabled")).toBe(true);
+    expect(document.body.textContent).toContain("両方をオフにはできません");
+  });
+
+  it("メールの接続先が無いアカウントでは、メールを押せない", async () => {
+    await render({
+      ...base,
+      provider: "generic",
+      authType: "password",
+      imapHost: null,
+      mailEnabled: false,
+      calendarEnabled: true,
+      calendarConsent: "not_applicable",
+      hasCalendarSource: true,
+    } as unknown as Account);
+    expect(mailSwitch()?.hasAttribute("data-disabled")).toBe(true);
+    expect(document.body.textContent).toContain("メールの接続先がありません");
+    // メールが使えないので、カレンダーもオフにできない。
+    expect(calendarSwitch()?.hasAttribute("data-disabled")).toBe(true);
   });
 
   it("古いサーバー (項目なし) では出さない", async () => {

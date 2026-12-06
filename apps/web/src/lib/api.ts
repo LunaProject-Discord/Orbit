@@ -333,6 +333,8 @@ export type CreateAccountInput = {
   password: string;
   /** 古い TLS のサーバーへの接続を許す (接続先を手で設定したときだけ効く)。 */
   allowLegacyTls?: boolean;
+  /** iCloud: カレンダーも使う。省くと使う。false ならメールだけで追加する。 */
+  calendar?: boolean;
 };
 
 /** ログイン画面へ移動して追加するサービス (OAuth2)。 */

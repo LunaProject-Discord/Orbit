@@ -49,7 +49,7 @@ import { CalendarGroupMark } from "@/components/calendar/group-mark";
 import { DefaultReminderRows } from "@/components/calendar/reminder-rows";
 import { Hint } from "@/components/hint";
 import { AboutSettings } from "@/components/mail/about-settings";
-import { AccountCalendarSetting } from "@/components/mail/account-calendar-setting";
+import { AccountFeaturesSetting } from "@/components/mail/account-features-setting";
 import {
   AccountServerDialog,
   canEditServer,
@@ -2512,7 +2512,7 @@ function AccountCard({
         </div>
       </div>
 
-      <AccountCalendarSetting account={account} onUpdated={onUpdated} />
+      <AccountFeaturesSetting account={account} onUpdated={onUpdated} />
 
       {/* 接続先を手で設定したアカウントだけ。Gmail や iCloud は新しい TLS に対応している。 */}
       {(account.protocol === "imap" || account.protocol === "pop3") &&
