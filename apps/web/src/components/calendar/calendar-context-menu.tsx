@@ -2,11 +2,11 @@
 
 import {
   CalendarDaysIcon,
-  CalendarPlusIcon,
   CheckIcon,
   CircleHelpIcon,
   PanelRightOpenIcon,
   PencilIcon,
+  PlusIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -175,7 +175,7 @@ export function CalendarContextMenu({
           {time}
         </ContextMenuLabel>
         <ContextMenuItem onClick={() => onCreate(day, minutes)}>
-          <CalendarPlusIcon />
+          <PlusIcon />
           ここに予定を作成
         </ContextMenuItem>
         {onShowDay && (
