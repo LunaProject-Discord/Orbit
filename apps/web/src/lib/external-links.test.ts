@@ -4,8 +4,10 @@ import {
   externalLinkOf,
   externalUrl,
   interceptExternalLinks,
+  linkAccountOf,
   openExternally,
 } from "./external-links";
+import { resetLinkProfilesForTest } from "./link-profiles";
 
 const APP = "https://localhost";
 
@@ -43,7 +45,7 @@ describe("interceptExternalLinks", () => {
     );
     const event = new MouseEvent("click", { bubbles: true, cancelable: true });
     document.getElementById("inner")?.dispatchEvent(event);
-    expect(open).toHaveBeenCalledWith("https://example.com/x");
+    expect(open).toHaveBeenCalledWith("https://example.com/x", null);
     expect(event.defaultPrevented).toBe(true);
     stop();
   });
@@ -83,6 +85,25 @@ describe("externalLinkOf", () => {
   });
 });
 
+describe("linkAccountOf", () => {
+  it("リンクを含む範囲のアカウントを返す (本文の枠の中なら枠の外をたどる)", () => {
+    document.body.innerHTML =
+      '<article data-link-account="acc-1"><a id="top" href="https://example.com/">a</a><div id="frame"></div></article><a id="none" href="https://example.com/">b</a>';
+    expect(linkAccountOf(document.getElementById("top"))).toBe("acc-1");
+    expect(linkAccountOf(document.getElementById("none"))).toBeNull();
+    // 本文の枠の中の文書と要素 (happy-dom は iframe を読み込めないので、形だけ作る)。
+    const frame = document.getElementById("frame");
+    const innerDoc = { defaultView: { frameElement: frame } };
+    const innerLink = {
+      closest: () => null,
+      ownerDocument: innerDoc,
+    };
+    expect(linkAccountOf(innerLink)).toBe("acc-1");
+    expect(linkAccountOf(innerDoc)).toBe("acc-1");
+    document.body.innerHTML = "";
+  });
+});
+
 describe("openExternally", () => {
   const asDesktop = () => {
     (
@@ -98,7 +119,7 @@ describe("openExternally", () => {
     const restore = asDesktop();
     const invoke = vi.fn().mockResolvedValue(true);
     const navigate = vi.fn();
-    openExternally("http://example.com/a", invoke, navigate);
+    openExternally("http://example.com/a", null, invoke, navigate);
     await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
     await Promise.resolve();
     expect(invoke).toHaveBeenCalledWith("open_external_url", {
@@ -108,11 +129,33 @@ describe("openExternally", () => {
     restore();
   });
 
+  it("アカウントの指定があれば、選んだプロファイルをアプリ側へ渡す", async () => {
+    const restore = asDesktop();
+    window.localStorage.setItem(
+      "orbit.link-profiles.v1",
+      JSON.stringify({
+        "acc-1": { mode: "profile", browser: "edge", profile: "Profile 1" },
+      }),
+    );
+    resetLinkProfilesForTest();
+    const invoke = vi.fn().mockResolvedValue(true);
+    openExternally("https://example.com/", "acc-1", invoke, vi.fn());
+    await vi.waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("open_external_url", {
+        url: "https://example.com/",
+        target: { browser: "edge", profile: "Profile 1" },
+      }),
+    );
+    window.localStorage.clear();
+    resetLinkProfilesForTest();
+    restore();
+  });
+
   it("コマンドが無い古いデスクトップ版では、画面を移動させて開く", async () => {
     const restore = asDesktop();
     const invoke = vi.fn().mockResolvedValue(null);
     const navigate = vi.fn();
-    openExternally("https://example.com/", invoke, navigate);
+    openExternally("https://example.com/", null, invoke, navigate);
     await vi.waitFor(() =>
       expect(navigate).toHaveBeenCalledWith("https://example.com/"),
     );
@@ -122,7 +165,7 @@ describe("openExternally", () => {
   it("スマホアプリなどでは、画面を移動させて開く", () => {
     const invoke = vi.fn();
     const navigate = vi.fn();
-    openExternally("http://example.com/", invoke, navigate);
+    openExternally("http://example.com/", null, invoke, navigate);
     expect(invoke).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith("http://example.com/");
   });

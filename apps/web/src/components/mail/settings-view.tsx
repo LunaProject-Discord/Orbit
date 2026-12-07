@@ -23,6 +23,7 @@ import {
   FlagIcon,
   GlobeIcon,
   InfoIcon,
+  Link2Icon,
   ListIcon,
   LogOutIcon,
   type LucideIcon,
@@ -57,6 +58,7 @@ import {
 import { ColorPicker } from "@/components/mail/color-picker";
 import { FontPicker } from "@/components/mail/font-picker";
 import { IconPicker } from "@/components/mail/icon-picker";
+import { LinkProfilesSettings } from "@/components/mail/link-profiles-settings";
 import { SecuritySettings } from "@/components/mail/security-settings";
 import { PopNotice, popDeleteOptions } from "@/components/mail/server-settings";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
@@ -314,6 +316,13 @@ const PAGES: {
       description:
         "通知を受け取るかどうかは、端末 (ブラウザー) ごとに切り替えます。通知する内容は、メールとカレンダーの「通知」で選べます。",
       icon: BellIcon,
+    },
+    links: {
+      label: "リンク",
+      summary: "リンクを開くブラウザーとプロファイル",
+      description:
+        "メール本文や予定のリンクを、アカウントごとに選んだブラウザーのプロファイルで開きます。この端末にだけ保存されます。",
+      icon: Link2Icon,
     },
     security: {
       label: "ログインとセキュリティ",
@@ -637,6 +646,8 @@ function SettingsPage({ shown, ...props }: Props & { shown: SettingsPageRef }) {
           return <DateTimePage />;
         case "notifications":
           return <DeviceNotificationsPage {...props} />;
+        case "links":
+          return <LinkProfilesSettings accounts={props.accounts} />;
         case "security":
           return <SecuritySettings user={props.user} />;
         case "system":

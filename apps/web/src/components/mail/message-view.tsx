@@ -2584,6 +2584,8 @@ function MessageContent({
     <article
       // 印刷 (Ctrl+P) で、表示している本文 (読み込んだ画像を含む) を見つけるための印。
       data-message-print={message.id}
+      // 本文のリンクを、このアカウントに選んだブラウザーのプロファイルで開く (デスクトップ版)。
+      data-link-account={message.accountId}
       className={cn(
         "flex flex-col",
         // 見出しと本文をまとめてスクロールさせる (見出しは固定しない)。

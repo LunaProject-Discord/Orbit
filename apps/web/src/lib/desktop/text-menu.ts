@@ -16,6 +16,7 @@
  * 選んだ文字からはリンクを開かない。
  */
 
+import { linkAccountOf } from "@/lib/external-links";
 import { findLinks } from "@/lib/linkify";
 
 /** 選んだ文字をリンクとして開かない範囲に付ける属性 (迷惑メールの本文など)。 */
@@ -31,6 +32,8 @@ export type TextMenuTarget = {
   linkUrl: string | null;
   /** 右クリックした文書。本文の枠 (iframe) の中のこともある。 */
   doc: Document;
+  /** リンクがどのアカウントのものか (メール本文、予定)。分からなければ null。 */
+  linkAccount?: string | null;
 };
 
 export type EditableTarget = {
@@ -151,7 +154,13 @@ export function describeTextMenuTarget(
       linkUrl = href ? urlOf(href) : null;
     }
   }
-  return { selectedText, editable, linkUrl, doc };
+  return {
+    selectedText,
+    editable,
+    linkUrl,
+    doc,
+    linkAccount: linkUrl ? linkAccountOf(element ?? doc) : null,
+  };
 }
 
 /** 検索に使う文字。空白をまとめ、長すぎるものは切る (URL が長くなりすぎないように)。 */

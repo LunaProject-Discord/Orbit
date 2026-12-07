@@ -7,6 +7,7 @@ mod browser;
 mod fonts;
 mod idle;
 mod launch;
+mod link_browsers;
 mod reminder_xml;
 mod reminders;
 mod session;
@@ -198,11 +199,26 @@ fn open_external(app: &AppHandle, url: &Url) {
 /// 「このサイトでは、安全な接続がサポートされていません」の警告を出してしまう。
 /// ここでは WebView を通さずに直接渡すので、http:// でも警告は出ない。
 /// 画面側は、呼べなかったとき (null、古いアプリ) と見分けるために true を受け取る。
+///
+/// target (アカウントに選んだブラウザーとプロファイル) か email (アカウントのアドレス。同じアドレスで
+/// サインインしているプロファイルを探す) があれば、http(s) の URL はそのプロファイルで開く
+/// (src/link_browsers.rs)。見つからない・開けないときは既定のブラウザーで開く。
+/// ブラウザーを探して起動するのに時間がかかることがあるので、async (メインスレッドの外) で動かす。
 #[tauri::command]
-fn open_external_url(app: AppHandle, url: String) -> Result<bool, String> {
+async fn open_external_url(
+    app: AppHandle,
+    url: String,
+    target: Option<link_browsers::LinkTarget>,
+    email: Option<String>,
+) -> Result<bool, String> {
     let url = Url::parse(&url).map_err(|_| "開けない URL です。".to_string())?;
     if !matches!(url.scheme(), "http" | "https" | "mailto") || is_app_url(&url) {
         return Err("開けない URL です。".into());
+    }
+    if (target.is_some() || email.is_some())
+        && link_browsers::open(url.as_str(), target.as_ref(), email.as_deref())
+    {
+        return Ok(true);
     }
     open_external(&app, &url);
     Ok(true)
@@ -441,6 +457,7 @@ pub fn run() {
             set_unread_count,
             open_window,
             open_external_url,
+            link_browsers::list_browser_profiles,
             browser::force_reload,
             browser::save_file,
             fonts::list_fonts,
