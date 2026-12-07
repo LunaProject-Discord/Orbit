@@ -19,9 +19,12 @@ export function SenderSelectButton({
   onToggle,
   className,
   icon,
+  own = false,
 }: {
   address: Address | undefined;
   check: SenderCheck | null | undefined;
+  /** 自分が送ったメールの相手や差出人 (SenderAvatar の own)。 */
+  own?: boolean;
   /**
    * 差出人のアイコンの代わりに出す絵 (送信待ちの一覧の、送信の状態を表す絵など)。
    * 渡すと address と check は使わない。
@@ -66,6 +69,7 @@ export function SenderSelectButton({
         <SenderAvatar
           address={address}
           check={check}
+          own={own}
           badge
           className="size-full text-sm"
         />

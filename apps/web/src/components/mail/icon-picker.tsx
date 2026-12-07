@@ -55,6 +55,16 @@ export type IconPickerPhoto = {
   onSelect: () => void;
   /** 写真が無いときに出す説明と操作 (ログインし直すボタンなど)。 */
   missing?: ReactNode;
+  /** 写真は利用者が載せた画像。 */
+  uploaded?: boolean;
+  /** 画像を選んで載せる。渡さなければ「画像を選ぶ」を出さない。 */
+  onUpload?: (file: File) => void;
+  /** 載せた画像を外す。 */
+  onRemoveUpload?: () => void;
+  /** 載せている・外している途中。 */
+  busy?: boolean;
+  /** 載せられなかったときなどの知らせ。 */
+  error?: string | null;
 };
 
 /**
@@ -279,6 +289,7 @@ function PhotoPanel({
   actions: ReactNode;
   onChoose: () => void;
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
@@ -303,9 +314,13 @@ function PhotoPanel({
               />
             </button>
             <p className="text-muted-foreground text-xs max-sm:text-sm">
-              {selected
-                ? "プロフィール写真を使っています。"
-                : "アカウントのプロフィール写真をアイコンにします。"}
+              {photo.uploaded
+                ? selected
+                  ? "選んだ画像を使っています。"
+                  : "選んだ画像をアイコンにします。"
+                : selected
+                  ? "プロフィール写真を使っています。"
+                  : "アカウントのプロフィール写真をアイコンにします。"}
             </p>
             {!selected && (
               <Button size="sm" className="max-sm:h-10" onClick={onChoose}>
@@ -323,6 +338,48 @@ function PhotoPanel({
               このアカウントにはプロフィール写真がありません。
             </p>
           ))
+        )}
+        {photo.error && (
+          <p role="alert" className="text-destructive text-xs max-sm:text-sm">
+            {photo.error}
+          </p>
+        )}
+        {(photo.onUpload || (photo.uploaded && photo.onRemoveUpload)) && (
+          <div className="flex flex-wrap justify-center gap-2">
+            {photo.onUpload && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="max-sm:h-10"
+                disabled={photo.busy}
+                onClick={() => fileRef.current?.click()}
+              >
+                {photo.uploaded ? "別の画像を選ぶ" : "画像を選ぶ"}
+              </Button>
+            )}
+            {photo.uploaded && photo.onRemoveUpload && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="max-sm:h-10"
+                disabled={photo.busy}
+                onClick={photo.onRemoveUpload}
+              >
+                選んだ画像を外す
+              </Button>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              hidden
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) photo.onUpload?.(file);
+              }}
+            />
+          </div>
         )}
       </div>
       <div className="flex h-11 shrink-0 items-center justify-end border-t px-2">

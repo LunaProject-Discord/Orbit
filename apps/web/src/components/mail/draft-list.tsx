@@ -177,6 +177,7 @@ export function DraftList({
                     <SenderSelectButton
                       address={firstRecipient}
                       check={null}
+                      own
                       checked={checked}
                       label={selectLabel}
                       onToggle={(range) => onToggleCheck(draft.id, range)}

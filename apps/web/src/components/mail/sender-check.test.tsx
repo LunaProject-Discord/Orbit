@@ -4,13 +4,18 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
 let iconSource: "bimi" | "bimi-logo" | "favicon" = "favicon";
+const photoRequests: string[] = [];
+const iconRequests: string[] = [];
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
-  fetchSenderIcon: vi.fn(async () => ({
-    blob: new Blob(["x"]),
-    source: iconSource,
-    hash: null,
-  })),
+  fetchAccountPhoto: vi.fn(async (id: string) => {
+    photoRequests.push(id);
+    return new Blob(["photo"], { type: "image/jpeg" });
+  }),
+  fetchSenderIcon: vi.fn(async (address: string) => {
+    iconRequests.push(address);
+    return { blob: new Blob(["x"]), source: iconSource, hash: null };
+  }),
   // サーバーが覚えていないことにして、1 件ずつ取りに行かせる。
   fetchSenderIconsBatch: vi.fn(async (items: unknown[]) =>
     items.map(() => ({ status: "unknown" })),
@@ -24,6 +29,7 @@ const {
   VerifiedSenderMark,
 } = await import("./sender-check");
 const { SenderAvatar } = await import("./sender-avatar");
+const { setKnownAccounts } = await import("@/lib/account-photo");
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -290,5 +296,88 @@ describe("送信元の印", () => {
       "名前に「example.com」とありますが、実際のアドレスは別のドメイン (other.example) です。",
     );
     act(() => root.unmount());
+  });
+
+  describe("自分のアカウントの写真", () => {
+    const failed = {
+      verified: false,
+      warnings: ["dmarc_fail" as const],
+      claimed: null,
+      version: 2,
+    };
+    const shown = async (
+      address: string,
+      props: Partial<Parameters<typeof SenderAvatar>[0]>,
+    ) => {
+      photoRequests.length = 0;
+      iconRequests.length = 0;
+      const { container, root } = await render(
+        <SenderAvatar address={{ address }} check={null} badge {...props} />,
+      );
+      const result = {
+        // 写真の blob ("photo") から作った URL を出しているか。
+        photo:
+          container.querySelector("img")?.getAttribute("src") ===
+          "blob:photo-5",
+        icon: iconRequests.includes(address),
+        badge:
+          container
+            .querySelector("[data-slot=sender-avatar-badge]")
+            ?.getAttribute("data-badge") ?? null,
+      };
+      act(() => root.unmount());
+      return result;
+    };
+
+    URL.createObjectURL = (blob: Blob) => `blob:photo-${blob.size}`;
+    URL.revokeObjectURL = () => {};
+
+    it("自分が送ったメールと宛先には写真を出し、ほかの画像は探さない", async () => {
+      setKnownAccounts([
+        { id: "acc-1", email: "Me@Example.com", photoHash: "h1" },
+      ]);
+      iconSource = "favicon";
+      expect(await shown("me@example.com", { own: true })).toMatchObject({
+        photo: true,
+        icon: false,
+      });
+      expect(await shown("me@example.com", { contact: true })).toMatchObject({
+        photo: true,
+        icon: false,
+      });
+      // 自分でないアドレスには出さない。
+      expect(await shown("other@example.com", { own: true })).toMatchObject({
+        photo: false,
+        icon: true,
+      });
+    });
+
+    it("届いたメールでは、送信元を確かめられたときだけ出す (なりすましには出さない)", async () => {
+      setKnownAccounts([
+        { id: "acc-2", email: "me2@example.com", photoHash: "h2" },
+      ]);
+      iconSource = "favicon";
+      expect(await shown("me2@example.com", { check: failed })).toMatchObject({
+        photo: false,
+        badge: "warning",
+      });
+      expect(
+        await shown("me2@example.com", { check: undefined }),
+      ).toMatchObject({ photo: false });
+      expect(await shown("me2@example.com", { check: passed })).toMatchObject({
+        photo: true,
+      });
+    });
+
+    it("写真を出していても、BIMI で確かめられたら緑の盾を出す", async () => {
+      setKnownAccounts([
+        { id: "acc-3", email: "me3@brand.example.com", photoHash: "h3" },
+      ]);
+      iconSource = "bimi";
+      expect(
+        await shown("me3@brand.example.com", { check: passed }),
+      ).toMatchObject({ photo: true, badge: "bimi" });
+      setKnownAccounts([]);
+    });
   });
 });

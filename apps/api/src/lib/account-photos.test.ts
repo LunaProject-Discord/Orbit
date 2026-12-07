@@ -12,6 +12,8 @@ import {
   createDb,
   type Database,
   refreshAccountPhoto,
+  removeUploadedAccountPhoto,
+  saveAccountPhoto,
   users,
 } from "@orbit/db";
 import { eq, sql } from "drizzle-orm";
@@ -204,5 +206,44 @@ describe.skipIf(!adminUrl)("アカウントのプロフィール写真", () => {
       .from(accountPhotos)
       .where(eq(accountPhotos.accountId, account.id));
     expect(rows).toEqual([]);
+  });
+
+  it("載せた画像は、Google / Microsoft の写真で上書きしない。外すと取得元の写真に戻せる", async () => {
+    const account = await addAccount();
+    await saveAccountPhoto(db, account, {
+      source: "upload",
+      image: { contentType: "image/jpeg", data: OTHER },
+      remoteTag: null,
+    });
+    const uploaded = await state(account.id);
+    const [row] = await db
+      .select({ photoSource: accounts.photoSource })
+      .from(accounts)
+      .where(eq(accounts.id, account.id));
+    expect(row?.photoSource).toBe("upload");
+    // 確かめ直す頃にならず、取りに行っても上書きしない。
+    expect(
+      await accountPhotoDue(db, account.id, Date.now() + 48 * 60 * 60 * 1000),
+    ).toBe(false);
+    const fetchFn = vi.fn(async () => image(JPEG));
+    const source = { kind: "microsoft", accessToken: "t" } as const;
+    expect(await refreshAccountPhoto(db, account, source, fetchFn)).toBe(false);
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect((await state(account.id)).hash).toBe(uploaded.hash);
+
+    expect(await removeUploadedAccountPhoto(db, account)).toBe(true);
+    const removed = await state(account.id);
+    expect(removed.hash).toBeNull();
+    expect(removed.photo).toBeUndefined();
+    expect(removed.changes).toBe(uploaded.changes + 1);
+    expect(await accountPhotoDue(db, account.id)).toBe(true);
+    expect(await refreshAccountPhoto(db, account, source, fetchFn)).toBe(true);
+    const [after] = await db
+      .select({ photoSource: accounts.photoSource })
+      .from(accounts)
+      .where(eq(accounts.id, account.id));
+    expect(after?.photoSource).toBe("microsoft");
+    // 載せた画像が無ければ、外すものは無い。
+    expect(await removeUploadedAccountPhoto(db, account)).toBe(false);
   });
 });

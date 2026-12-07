@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AccountPhotoError,
+  accountPhotoFromUpload,
   accountPhotoHash,
   downloadGooglePicture,
   fetchGooglePictureUrl,
@@ -155,5 +156,28 @@ describe("accountPhotoHash", () => {
     expect(accountPhotoHash(JPEG)).toBe(accountPhotoHash(Buffer.from(JPEG)));
     expect(accountPhotoHash(JPEG)).toHaveLength(16);
     expect(accountPhotoHash(JPEG)).not.toBe(accountPhotoHash(Buffer.from([1])));
+  });
+});
+
+describe("accountPhotoFromUpload", () => {
+  it("中身が JPEG / PNG / GIF / WebP の画像だけ受け取る", () => {
+    expect(accountPhotoFromUpload(JPEG)?.contentType).toBe("image/jpeg");
+    const png = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0,
+    ]);
+    expect(accountPhotoFromUpload(png)?.contentType).toBe("image/png");
+    expect(accountPhotoFromUpload(Buffer.from("GIF89a...."))?.contentType).toBe(
+      "image/gif",
+    );
+    expect(
+      accountPhotoFromUpload(Buffer.from("RIFF\0\0\0\0WEBPVP8 "))?.contentType,
+    ).toBe("image/webp");
+    expect(accountPhotoFromUpload(Buffer.from("<svg></svg>"))).toBeNull();
+    expect(accountPhotoFromUpload(Buffer.alloc(0))).toBeNull();
+    expect(
+      accountPhotoFromUpload(
+        Buffer.concat([JPEG, Buffer.alloc(MAX_ACCOUNT_PHOTO_BYTES)]),
+      ),
+    ).toBeNull();
   });
 });

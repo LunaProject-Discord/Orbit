@@ -113,6 +113,8 @@ type RequestOptions = {
   cache?: RequestCache;
   /** ほかに付ける見出し。 */
   headers?: Record<string, string>;
+  /** JSON にせずにそのまま送る本文 (画像など)。Content-Type は headers で渡す。 */
+  rawBody?: Blob;
 };
 
 export async function apiFetch(
@@ -124,6 +126,7 @@ export async function apiFetch(
     handle401 = true,
     cache,
     headers: extraHeaders,
+    rawBody,
   }: RequestOptions = {},
 ): Promise<Response> {
   const headers: Record<string, string> = { ...extraHeaders };
@@ -142,7 +145,7 @@ export async function apiFetch(
     response = await fetch(`${apiUrl()}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
       credentials: "omit",
       signal,
       ...(cache ? { cache } : {}),
@@ -253,6 +256,11 @@ export type Account = {
   photoIcon?: boolean;
   /** プロフィール写真の中身を表す値。写真が無ければ null。古いサーバーでは項目なし。 */
   photoHash?: string | null;
+  /**
+   * 写真の取得元。upload は利用者が載せた画像 (Google / Microsoft の写真で上書きしない)。
+   * 写真が無いときと古いサーバーでは null か項目なし。
+   */
+  photoSource?: "microsoft" | "google" | "upload" | null;
   /**
    * プロフィール写真を取るための同意の状態 (calendarConsent と同じ形)。Google で写真の権限
    * (profile) が無いアカウントは required (ログインし直すと取れる)。古いサーバーでは項目なし。
@@ -2779,6 +2787,31 @@ export async function fetchAccountPhoto(
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
+}
+
+/** 選んだ画像 (端末で正方形に縮めたもの) をアカウントの写真にする。 */
+export async function uploadAccountPhoto(
+  accountId: string,
+  image: Blob,
+): Promise<Account> {
+  const response = await apiFetch(
+    `/v1/accounts/${encodeURIComponent(accountId)}/photo`,
+    {
+      method: "PUT",
+      rawBody: image,
+      headers: { "Content-Type": image.type || "application/octet-stream" },
+    },
+  );
+  return ((await response.json()) as { account: Account }).account;
+}
+
+/** 載せた画像を外す。Google / Microsoft のアカウントは、しばらくすると取得元の写真に戻る。 */
+export async function removeAccountPhoto(accountId: string): Promise<Account> {
+  const { account } = await apiJson<{ account: Account }>(
+    `/v1/accounts/${encodeURIComponent(accountId)}/photo`,
+    { method: "DELETE" },
+  );
+  return account;
 }
 
 export async function fetchSenderIcon(

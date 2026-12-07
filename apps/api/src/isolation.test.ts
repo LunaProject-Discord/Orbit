@@ -709,6 +709,7 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       ["DELETE", `/accounts/${a.account}`, undefined, 404],
       ["POST", `/accounts/${a.account}/sync`, undefined, 404],
       ["GET", `/accounts/${a.account}/photo`, undefined, 404],
+      ["DELETE", `/accounts/${a.account}/photo`, undefined, 404],
       ["PUT", "/accounts/order", { accountIds: [a.account] }, 404],
       ["PUT", "/accounts/order", { accountIds: [b.account, a.account] }, 404],
       // フォルダ

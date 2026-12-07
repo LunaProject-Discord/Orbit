@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { setKnownAccounts } from "@/lib/account-photo";
 import * as api from "@/lib/api";
 import {
   type Account,
@@ -213,6 +214,7 @@ function restoreSidebar(): void {
     // ほかの利用者の控えは出さない。
     if (userId !== sessionUserId || !Array.isArray(accounts)) return;
     accountsMemo ??= accounts as Account[];
+    setKnownAccounts(accountsMemo);
     if (Array.isArray(mailboxes)) {
       mailboxesMemo ??= mailboxes as MailboxSummary[];
     }
@@ -235,6 +237,7 @@ export async function listAccounts(signal?: AbortSignal): Promise<Account[]> {
   );
   restoreSidebar();
   accountsMemo = accounts;
+  setKnownAccounts(accounts);
   persistSidebar();
   return accounts;
 }

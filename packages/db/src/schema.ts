@@ -661,6 +661,11 @@ export const accounts = pgTable(
      */
     photoHash: text(),
     /**
+     * プロフィール写真の取得元 (account_photos.source)。upload は利用者が載せた画像で、
+     * Google / Microsoft の写真で上書きしない。写真が無ければ null。
+     */
+    photoSource: text().$type<"microsoft" | "google" | "upload">(),
+    /**
      * このアカウントから書くメールの形式。html は書式付き、text はテキストだけ。
      * null なら利用者の既定 (user_settings.compose_format) に従う。
      */

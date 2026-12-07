@@ -1,5 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import {
+  accountPhotoFromUpload,
   CHANNEL_ACCOUNTS,
   CHANNEL_CHANGES,
   CHANNEL_OUTBOX,
@@ -22,6 +23,7 @@ import {
   ICLOUD_CALDAV_URL,
   IMIP_OUTBOX_KIND,
   MAIL_PROVIDER_PRESETS,
+  MAX_ACCOUNT_PHOTO_BYTES,
   MicrosoftOAuthError,
   openGoogleState,
   openMicrosoftState,
@@ -38,6 +40,8 @@ import {
   outbox,
   popMessages,
   refreshAccountPhoto,
+  removeUploadedAccountPhoto,
+  saveAccountPhoto,
 } from "@orbit/db";
 import {
   and,
@@ -210,6 +214,28 @@ type ServerCheck =
       detail?: string;
     };
 
+/** 要求の本文を、上限を超えたら打ち切って読む。 */
+async function readLimitedBody(
+  request: Request,
+  limit: number,
+): Promise<Buffer | "too_large"> {
+  if (!request.body) return Buffer.alloc(0);
+  const reader = request.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return "too_large";
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
 /** アカウントに付けられる色。"#rrggbb" (小文字) の色そのもの。 */
 const ACCOUNT_COLOR = /^#[0-9a-f]{6}$/;
 
@@ -283,6 +309,7 @@ const publicColumns = {
   icon: accounts.icon,
   photoIcon: accounts.photoIcon,
   photoHash: accounts.photoHash,
+  photoSource: accounts.photoSource,
   composeFormat: accounts.composeFormat,
   mailEnabled: accounts.mailEnabled,
   calendarEnabled: accounts.calendarEnabled,
@@ -1820,6 +1847,75 @@ export function accountRoutes(
       ...headers,
       "Content-Type": row.contentType,
     });
+  });
+
+  /**
+   * 利用者が選んだ画像を、アカウントの写真にする。本文が画像そのもの (端末で正方形に縮めたもの)。
+   * Google / Microsoft の写真より優先し、取得元の写真で上書きしない。
+   */
+  app.put("/:id/photo", zValidator("param", idParam), async (c) => {
+    const { id } = c.req.valid("param");
+    const userId = c.var.user.id;
+    const declared = Number(c.req.header("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_ACCOUNT_PHOTO_BYTES) {
+      return c.json(
+        { error: "photo_too_large", limit: MAX_ACCOUNT_PHOTO_BYTES },
+        413,
+      );
+    }
+    const [account] = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
+    if (!account) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const data = await readLimitedBody(c.req.raw, MAX_ACCOUNT_PHOTO_BYTES);
+    if (data === "too_large") {
+      return c.json(
+        { error: "photo_too_large", limit: MAX_ACCOUNT_PHOTO_BYTES },
+        413,
+      );
+    }
+    const image = accountPhotoFromUpload(data);
+    if (!image) {
+      return c.json({ error: "unsupported_image" }, 415);
+    }
+    await saveAccountPhoto(
+      db,
+      { id, userId },
+      { source: "upload", image, remoteTag: null },
+    );
+    const [row] = await db
+      .select(accountColumns)
+      .from(accounts)
+      .where(eq(accounts.id, id));
+    if (!row) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json({ account: publicAccount(row) });
+  });
+
+  /** 載せた画像を外す。Google / Microsoft のアカウントは、次に確かめるときに取得元の写真に戻る。 */
+  app.delete("/:id/photo", zValidator("param", idParam), async (c) => {
+    const { id } = c.req.valid("param");
+    const userId = c.var.user.id;
+    const [account] = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
+    if (!account) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    await removeUploadedAccountPhoto(db, { id, userId });
+    const [row] = await db
+      .select(accountColumns)
+      .from(accounts)
+      .where(eq(accounts.id, id));
+    if (!row) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json({ account: publicAccount(row) });
   });
 
   app.get("/:id/mailboxes", zValidator("param", idParam), async (c) => {

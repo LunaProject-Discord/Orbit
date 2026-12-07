@@ -79,6 +79,50 @@ async function imageOf(response: Response): Promise<AccountPhotoImage | null> {
   return { contentType, data };
 }
 
+/** 画像の先頭のバイトから、種類を確かめる (申告された Content-Type だけを信じない)。 */
+function sniffImageType(data: Buffer): string | null {
+  if (
+    data.length >= 3 &&
+    data[0] === 0xff &&
+    data[1] === 0xd8 &&
+    data[2] === 0xff
+  ) {
+    return "image/jpeg";
+  }
+  if (
+    data.length >= 8 &&
+    data
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  ) {
+    return "image/png";
+  }
+  if (
+    data.length >= 6 &&
+    /^GIF8[79]a$/.test(data.subarray(0, 6).toString("latin1"))
+  ) {
+    return "image/gif";
+  }
+  if (
+    data.length >= 12 &&
+    data.subarray(0, 4).toString("latin1") === "RIFF" &&
+    data.subarray(8, 12).toString("latin1") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+/**
+ * 利用者が載せた画像を確かめる。JPEG / PNG / GIF / WebP で、中身がその種類で、
+ * 大きさが上限以内のものだけ。それ以外は null。
+ */
+export function accountPhotoFromUpload(data: Buffer): AccountPhotoImage | null {
+  if (data.length === 0 || data.length > MAX_ACCOUNT_PHOTO_BYTES) return null;
+  const contentType = sniffImageType(data);
+  return contentType ? { contentType, data } : null;
+}
+
 export class AccountPhotoError extends Error {
   constructor(
     message: string,

@@ -514,6 +514,7 @@ const MessageRow = memo(function MessageRow({
               address={showRecipients ? message.to[0] : message.from[0]}
               // 宛先を出す一覧 (送信済みなど) では、自分が送ったメールなので確認結果は使わない。
               check={showRecipients ? null : message.senderCheck}
+              own={showRecipients}
               checked={checked}
               label={selectLabel}
               onToggle={(range) => handlers.toggleCheck(message.id, range)}
