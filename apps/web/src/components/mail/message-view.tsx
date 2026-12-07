@@ -395,6 +395,18 @@ type State =
 /** 利用者のアカウントのアドレス (小文字)。自分が送ったメールかを見分けるのに使う。 */
 const OwnAddressesContext = createContext<ReadonlySet<string>>(new Set());
 
+/** 送信済みと下書きのフォルダの ID。自分が送ったメール (差出人に自分の写真を出してよい) を見分ける。 */
+const OwnMailboxesContext = createContext<ReadonlySet<string>>(new Set());
+
+/** 自分が送ったメール (下書き、送信済みか下書きのフォルダにあるもの) か。 */
+function useSentByMe(message: {
+  draft: boolean;
+  mailboxIds: readonly string[];
+}): boolean {
+  const ownMailboxes = useContext(OwnMailboxesContext);
+  return message.draft || message.mailboxIds.some((id) => ownMailboxes.has(id));
+}
+
 export function MessageView({
   messageId,
   single = false,
@@ -775,6 +787,13 @@ export function MessageView({
       <ThreadBanner size={state.size} onShowThread={onShowThread} />
     );
   const own = new Set(accounts.map((item) => item.email.toLowerCase()));
+  const ownMailboxes = new Set(
+    mailboxes
+      .filter(
+        (item) => item.specialUse === "sent" || item.specialUse === "drafts",
+      )
+      .map((item) => item.id),
+  );
   const quickReplyBox =
     preferences.quickReply &&
     last &&
@@ -890,167 +909,169 @@ export function MessageView({
 
   return (
     <OwnAddressesContext.Provider value={own}>
-      <div className="flex min-h-0 flex-1 flex-col">
-        {/* 一覧の見出しと高さを揃えた、操作用のツールバー。 */}
-        <div
-          data-titlebar=""
-          className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-4"
-        >
-          {/* デスクトップ版のメールだけのウィンドウでは、この行がタイトルバーになるので、左端にアプリのアイコンを出す。 */}
-          {standalone && (
-            <OrbitMark
-              product="mail"
-              className="mr-2 ml-1 hidden size-4 in-[[data-desktop]]:block"
-            />
-          )}
-          {!standalone && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="一覧に戻る"
-              onClick={onBack}
-              className="lg:hidden"
-            >
-              <ArrowLeftIcon />
-            </Button>
-          )}
-          {/* 読み込み中も一覧の行の値で出しておく (別のメールへ移るたびに作り直さない)。 */}
-          {((thread && first) || row) && (
-            <MessageToolbar
-              accountId={first?.accountId ?? row?.accountId ?? ""}
-              // 会話のうち、表示中のフォルダにある分をまとめて操作する。
-              targetIds={targetIds}
-              starId={row?.id ?? messageId}
-              mailboxId={toolbarMailboxId}
-              seen={
-                row?.seen ?? thread?.every((message) => message.seen) ?? true
-              }
-              flagged={
-                row?.flagged ??
-                thread?.some((message) => message.flagged) ??
-                false
-              }
-              moveRequest={moveRequest + swipeMove}
-              onAction={act}
-              onCompose={compose}
-              onFind={openFind}
-              onSource={thread && first ? showSource : null}
-              fitMessageId={thread?.length === 1 && first ? first.id : null}
-              signatureSet={
-                threadKey !== null &&
-                conversation !== null &&
-                findThreadRule(
-                  signatureRules,
-                  conversation.accountId,
-                  threadKey,
-                ) !== null
-              }
-              onSignature={
-                threadKey === null || conversation === null
-                  ? null
-                  : () =>
-                      onThreadSignature({
-                        accountId: conversation.accountId,
-                        threadKey,
-                        subject: conversation.subject,
-                      })
-              }
-            />
-          )}
-          {toolbarEnd}
-          {/* メールだけのウィンドウでは、右上に (メイン画面の検索欄と同じ見た目で) このメールの中を探す欄を置く。 */}
-          {standalone && (
-            <MessageFindField
-              rootRef={contentRef}
-              initialText={find?.text ?? ""}
-              request={find?.request ?? 0}
-              className="ml-auto"
-            />
-          )}
-        </div>
-        {find && !standalone && (
-          <MessageFindBar
-            rootRef={contentRef}
-            initialText={find.text}
-            request={find.request}
-            onClose={() => setFind(null)}
-          />
-        )}
-        {/* デスクトップ版で文字を選べる範囲 (それ以外の画面の文字は選べない。globals.css)。 */}
-        <div
-          ref={contentRef}
-          className="flex min-h-0 flex-1 flex-col"
-          data-selectable
-        >
-          <MessageSwipe
-            left={swipeSides.left}
-            right={swipeSides.right}
-            wheel={preferences.trackpadSwipe}
-            resetKey={viewKey}
-            peeks={swipePeeks}
+      <OwnMailboxesContext.Provider value={ownMailboxes}>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* 一覧の見出しと高さを揃えた、操作用のツールバー。 */}
+          <div
+            data-titlebar=""
+            className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-4"
           >
-            {state.status === "loading" ? (
-              <MessageSkeleton />
-            ) : state.status === "error" || !first ? (
-              <p
-                role="alert"
-                className="p-4 text-muted-foreground text-sm sm:p-6"
-              >
-                メールを読み込めませんでした。
-              </p>
-            ) : state.thread.length === 1 ? (
-              <>
-                {threadLink}
-                <LoadedMessage
-                  // 別のメールを開いたら、スクロール位置を先頭に戻す。
-                  key={first.id}
-                  id={first.id}
-                  refreshKey={refreshKey}
-                  meta={meta}
-                  mailbox={mailbox}
-                  junk={inJunk(first)}
-                  profile={profile}
-                  onDetail={handleDetail}
-                />
-                {quickReplyBox}
-              </>
-            ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <header
-                  data-find-scope=""
-                  className="flex flex-col gap-2 border-b p-4 sm:p-6"
-                >
-                  <h2 className="font-semibold text-xl leading-snug">
-                    {first.subject || "(件名なし)"}
-                  </h2>
-                  {meta}
-                </header>
-                <ol>
-                  {state.thread.map((message) => (
-                    <ThreadItem
-                      key={message.id}
-                      message={message}
-                      expanded={expanded.has(message.id)}
-                      refreshKey={refreshKey}
-                      junk={inJunk(message)}
-                      profile={profile}
-                      onToggle={() =>
-                        setExpanded((ids) => {
-                          const next = new Set(ids);
-                          if (!next.delete(message.id)) next.add(message.id);
-                          return next;
-                        })
-                      }
-                      onDetail={handleDetail}
-                    />
-                  ))}
-                </ol>
-                {quickReplyBox}
-              </div>
+            {/* デスクトップ版のメールだけのウィンドウでは、この行がタイトルバーになるので、左端にアプリのアイコンを出す。 */}
+            {standalone && (
+              <OrbitMark
+                product="mail"
+                className="mr-2 ml-1 hidden size-4 in-[[data-desktop]]:block"
+              />
             )}
-          </MessageSwipe>
+            {!standalone && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="一覧に戻る"
+                onClick={onBack}
+                className="lg:hidden"
+              >
+                <ArrowLeftIcon />
+              </Button>
+            )}
+            {/* 読み込み中も一覧の行の値で出しておく (別のメールへ移るたびに作り直さない)。 */}
+            {((thread && first) || row) && (
+              <MessageToolbar
+                accountId={first?.accountId ?? row?.accountId ?? ""}
+                // 会話のうち、表示中のフォルダにある分をまとめて操作する。
+                targetIds={targetIds}
+                starId={row?.id ?? messageId}
+                mailboxId={toolbarMailboxId}
+                seen={
+                  row?.seen ?? thread?.every((message) => message.seen) ?? true
+                }
+                flagged={
+                  row?.flagged ??
+                  thread?.some((message) => message.flagged) ??
+                  false
+                }
+                moveRequest={moveRequest + swipeMove}
+                onAction={act}
+                onCompose={compose}
+                onFind={openFind}
+                onSource={thread && first ? showSource : null}
+                fitMessageId={thread?.length === 1 && first ? first.id : null}
+                signatureSet={
+                  threadKey !== null &&
+                  conversation !== null &&
+                  findThreadRule(
+                    signatureRules,
+                    conversation.accountId,
+                    threadKey,
+                  ) !== null
+                }
+                onSignature={
+                  threadKey === null || conversation === null
+                    ? null
+                    : () =>
+                        onThreadSignature({
+                          accountId: conversation.accountId,
+                          threadKey,
+                          subject: conversation.subject,
+                        })
+                }
+              />
+            )}
+            {toolbarEnd}
+            {/* メールだけのウィンドウでは、右上に (メイン画面の検索欄と同じ見た目で) このメールの中を探す欄を置く。 */}
+            {standalone && (
+              <MessageFindField
+                rootRef={contentRef}
+                initialText={find?.text ?? ""}
+                request={find?.request ?? 0}
+                className="ml-auto"
+              />
+            )}
+          </div>
+          {find && !standalone && (
+            <MessageFindBar
+              rootRef={contentRef}
+              initialText={find.text}
+              request={find.request}
+              onClose={() => setFind(null)}
+            />
+          )}
+          {/* デスクトップ版で文字を選べる範囲 (それ以外の画面の文字は選べない。globals.css)。 */}
+          <div
+            ref={contentRef}
+            className="flex min-h-0 flex-1 flex-col"
+            data-selectable
+          >
+            <MessageSwipe
+              left={swipeSides.left}
+              right={swipeSides.right}
+              wheel={preferences.trackpadSwipe}
+              resetKey={viewKey}
+              peeks={swipePeeks}
+            >
+              {state.status === "loading" ? (
+                <MessageSkeleton />
+              ) : state.status === "error" || !first ? (
+                <p
+                  role="alert"
+                  className="p-4 text-muted-foreground text-sm sm:p-6"
+                >
+                  メールを読み込めませんでした。
+                </p>
+              ) : state.thread.length === 1 ? (
+                <>
+                  {threadLink}
+                  <LoadedMessage
+                    // 別のメールを開いたら、スクロール位置を先頭に戻す。
+                    key={first.id}
+                    id={first.id}
+                    refreshKey={refreshKey}
+                    meta={meta}
+                    mailbox={mailbox}
+                    junk={inJunk(first)}
+                    profile={profile}
+                    onDetail={handleDetail}
+                  />
+                  {quickReplyBox}
+                </>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <header
+                    data-find-scope=""
+                    className="flex flex-col gap-2 border-b p-4 sm:p-6"
+                  >
+                    <h2 className="font-semibold text-xl leading-snug">
+                      {first.subject || "(件名なし)"}
+                    </h2>
+                    {meta}
+                  </header>
+                  <ol>
+                    {state.thread.map((message) => (
+                      <ThreadItem
+                        key={message.id}
+                        message={message}
+                        expanded={expanded.has(message.id)}
+                        refreshKey={refreshKey}
+                        junk={inJunk(message)}
+                        profile={profile}
+                        onToggle={() =>
+                          setExpanded((ids) => {
+                            const next = new Set(ids);
+                            if (!next.delete(message.id)) next.add(message.id);
+                            return next;
+                          })
+                        }
+                        onDetail={handleDetail}
+                      />
+                    ))}
+                  </ol>
+                  {quickReplyBox}
+                </div>
+              )}
+            </MessageSwipe>
+          </div>
         </div>
-      </div>
+      </OwnMailboxesContext.Provider>
     </OwnAddressesContext.Provider>
   );
 }
@@ -1497,6 +1518,7 @@ function ThreadItem({
   const sender = message.from[0];
   const name = addressLabel(sender);
   const recipients = [...message.to, ...message.cc];
+  const sentByMe = useSentByMe(message);
   return (
     <li className="border-b last:border-b-0">
       {/* 行を押すと本文を開閉する。詳細のボタンは、行のボタンの外に並べる。
@@ -1517,6 +1539,7 @@ function ThreadItem({
               address={sender}
               check={message.senderCheck}
               enabled={preferences.senderIconInMessage}
+              own={sentByMe}
               badge
               className="size-9 text-sm"
             />
@@ -2392,6 +2415,9 @@ function MessageContent({
   const [autoFit] = useBodyAutoFit(message.id);
   const dateStyle = useDateStyle();
   const ownAddresses = useContext(OwnAddressesContext);
+  const ownMailboxes = useContext(OwnMailboxesContext);
+  // 自分が送ったメール (送信済みか下書きのフォルダで開いたもの)。
+  const sentByMe = mailbox !== undefined && ownMailboxes.has(mailbox.id);
   const imageSenders = useImageSenders();
   const senderAddress = message.from[0]?.address ?? null;
   const imageInput = {
@@ -2685,6 +2711,7 @@ function MessageContent({
                   <SenderAvatar
                     address={message.from[0]}
                     check={message.senderCheck}
+                    own={sentByMe}
                     // 小さいので印は重ねず、名前の横の印 (VerifiedSenderMark など) で示す。
                     className="size-5 text-[10px]"
                   />
@@ -2766,6 +2793,7 @@ function MessageContent({
                   <SenderAvatar
                     address={message.from[0]}
                     check={message.senderCheck}
+                    own={sentByMe}
                     badge
                     className="size-10 text-base"
                   />

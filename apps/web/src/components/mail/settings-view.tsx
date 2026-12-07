@@ -93,7 +93,11 @@ import {
   accountColorStyle,
 } from "@/lib/account-colors";
 import { type AccountIconName, AccountMark } from "@/lib/account-icons";
-import { showsAccountPhoto, useAccountPhoto } from "@/lib/account-photo";
+import {
+  showsAccountPhoto,
+  squarePhoto,
+  useAccountPhoto,
+} from "@/lib/account-photo";
 import type { CalendarStartView } from "@/lib/api";
 import {
   type Account,
@@ -103,10 +107,12 @@ import {
   isReceiveOnly,
   type NotificationAction,
   oauthProviderOf,
+  removeAccountPhoto,
   type SwipeSettings,
   saveDesktopQuietMinutes,
   type User,
   updateAccount,
+  uploadAccountPhoto,
 } from "@/lib/api";
 import {
   type Calendar,
@@ -2389,8 +2395,8 @@ function AccountPhotoMissing({
     return (
       <>
         <p className="text-muted-foreground text-xs max-sm:text-sm">
-          写真を使うには、Google にログインし直してください。
-          メールやカレンダーは、ログインし直さなくてもこのまま使えます。
+          Google の写真を使うには、Google にログインし直してください。
+          メールやカレンダーは、ログインし直さなくてもこのまま使えます。画像を選んで載せることもできます。
         </p>
         <Button
           variant="outline"
@@ -2406,8 +2412,8 @@ function AccountPhotoMissing({
   return (
     <p className="text-muted-foreground text-xs max-sm:text-sm">
       {account.photoConsent === "granted"
-        ? "このアカウントにはプロフィール写真がありません。"
-        : "このアカウントからはプロフィール写真を取得できません。"}
+        ? "このアカウントにはプロフィール写真がありません。画像を選んで載せることもできます。"
+        : "画像を選ぶと、このアカウントのアイコンにできます。"}
     </p>
   );
 }
@@ -2475,6 +2481,40 @@ function AccountCard({
     saveNow({ icon: next });
   };
   const choosePhoto = () => saveNow({ icon: null, photoIcon: true });
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const uploadPhoto = (file: File) => {
+    setPhotoBusy(true);
+    setPhotoError(null);
+    squarePhoto(file)
+      .then((image) => uploadAccountPhoto(account.id, image))
+      .then((updated) => {
+        onUpdated(updated);
+        // 載せた画像は、選んでいたアイコンより優先して使う。
+        if (updated.icon !== null || updated.photoIcon === false) {
+          return updateAccount(account.id, {
+            icon: null,
+            photoIcon: true,
+          }).then(onUpdated);
+        }
+      })
+      .catch(() =>
+        setPhotoError(
+          "画像を載せられませんでした。JPEG・PNG・GIF・WebP の画像をお試しください。",
+        ),
+      )
+      .finally(() => setPhotoBusy(false));
+  };
+  const removePhoto = () => {
+    setPhotoBusy(true);
+    setPhotoError(null);
+    removeAccountPhoto(account.id)
+      .then(onUpdated)
+      .catch(() =>
+        setPhotoError("画像を外せませんでした。もう一度お試しください。"),
+      )
+      .finally(() => setPhotoBusy(false));
+  };
   const saveNow = (
     patch:
       | { color: string | null }
@@ -2550,6 +2590,11 @@ function AccountCard({
                     selected:
                       account.icon === null && account.photoIcon !== false,
                     onSelect: choosePhoto,
+                    uploaded: account.photoSource === "upload",
+                    onUpload: uploadPhoto,
+                    onRemoveUpload: removePhoto,
+                    busy: photoBusy,
+                    error: photoError,
                     missing: (
                       <AccountPhotoMissing
                         account={account}

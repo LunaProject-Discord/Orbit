@@ -469,6 +469,37 @@ describe.skipIf(!adminUrl)("アカウントのカレンダーの設定", () => {
       photoIcon: false,
       photoHash: hash,
     });
+
+    // 画像を載せると、取得元の写真より優先する。画像でないものは断る。
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 7, 7]);
+    const put = await app.request(`/accounts/${id}/photo`, {
+      method: "PUT",
+      headers: { "content-type": "image/jpeg" },
+      body: jpeg,
+    });
+    expect(put.status).toBe(200);
+    const uploaded = ((await put.json()) as Json).account as Json;
+    expect(uploaded).toMatchObject({ photoSource: "upload" });
+    expect(uploaded.photoHash).not.toBe(hash);
+    const svg = await app.request(`/accounts/${id}/photo`, {
+      method: "PUT",
+      headers: { "content-type": "image/svg+xml" },
+      body: "<svg/>",
+    });
+    expect(svg.status).toBe(415);
+    const big = await app.request(`/accounts/${id}/photo`, {
+      method: "PUT",
+      headers: { "content-type": "image/jpeg" },
+      body: new Uint8Array(300 * 1024),
+    });
+    expect(big.status).toBe(413);
+
+    const removed = await request("DELETE", `/accounts/${id}/photo`);
+    expect(removed.status).toBe(200);
+    expect(removed.body.account).toMatchObject({
+      photoSource: null,
+      photoHash: null,
+    });
   });
 
   it("Google: profile の権限が無い (写真を使う前に追加した) アカウントは photoConsent が required", async () => {

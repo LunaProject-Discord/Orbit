@@ -11,11 +11,14 @@ import {
   senderWarningLabel,
   severeWarning,
 } from "@/components/mail/sender-check";
-import type { Address, SenderCheck } from "@/lib/api";
+import { useOwnAccountPhoto } from "@/lib/account-photo";
+import { type Address, isVerifiedSender, type SenderCheck } from "@/lib/api";
 import { useSenderIcon } from "@/lib/sender-icon";
 
 /**
- * 差出人のアイコン。BIMI のロゴ、Gravatar、ドメインのファビコンの順に探し
+ * 差出人のアイコン。自分のアカウントのアドレスで写真があればその写真
+ * (なりすましに付けないよう、own・contact か、送信元を確かめられたときだけ)、
+ * 無ければ BIMI のロゴ、Gravatar、ドメインのファビコンの順に探し
  * (どれを使うかは lib/sender-icon.ts)、無ければ人のアイコン (UserRound) を出す。
  * 画像が届くまでは人のアイコンを出しておき、届いたら上に重ねる。
  */
@@ -24,6 +27,7 @@ export function SenderAvatar({
   check,
   enabled = true,
   contact = false,
+  own = false,
   badge = false,
   className,
 }: {
@@ -34,6 +38,11 @@ export function SenderAvatar({
   /** 差出人でない相手 (宛先、宛先の候補)。証明書で確かめた BIMI のロゴと Gravatar だけを使う。 */
   contact?: boolean;
   /**
+   * 自分が送ったメール (送信済み・下書き) の差出人や宛先。確認結果が無くても、
+   * 自分のアドレスならアカウントの写真を出してよい。
+   */
+  own?: boolean;
+  /**
    * 右下に送信元の印を重ねる。注意 (認証の不合格・認証なし・名前の食い違い) があれば赤か黄色の
    * 印、BIMI のロゴの証明書で確かめられた送信元なら緑の盾。合格しただけでは何も重ねない
    * (似せたドメインでも合格するため)。印は読み上げないので、名前の横の印 (sender-check.tsx) と併せて使う。
@@ -42,11 +51,38 @@ export function SenderAvatar({
   /** 大きさと文字の大きさ (size-9 text-sm など)。 */
   className?: string;
 }) {
-  const icon = useSenderIcon(address?.address, check, enabled, contact);
+  const ownPhoto = useOwnAccountPhoto(
+    address?.address,
+    enabled && (own || contact || isVerifiedSender(check)),
+  );
   const [failed, setFailed] = useState<string | null>(null);
-  const shown = icon && icon.url !== failed ? icon : null;
+  const photoShown = typeof ownPhoto === "string" && ownPhoto !== failed;
+  // 自分の写真を出すとき (取っている間も) は、ほかの画像を探さない。
+  const icon = useSenderIcon(
+    address?.address,
+    check,
+    enabled && ownPhoto === null,
+    contact,
+  );
   const warning = badge && senderWarningLabel(check) !== null;
-  const bimi = badge && !warning && icon?.source === "bimi";
+  // 緑の盾は、出している画像にかかわらず BIMI の証明書で確かめられたときに出す。
+  // 写真を出しているときは上の icon を探さないので、盾のためだけに BIMI を確かめる。
+  const bimiMark = useSenderIcon(
+    address?.address,
+    check,
+    badge && !warning && ownPhoto !== null,
+    false,
+    true,
+  );
+  const bimi =
+    badge &&
+    !warning &&
+    (icon?.source === "bimi" || bimiMark?.source === "bimi");
+  const shown = photoShown
+    ? { url: ownPhoto, source: "account" as const }
+    : icon && icon.url !== failed
+      ? icon
+      : null;
   return (
     <span
       aria-hidden="true"

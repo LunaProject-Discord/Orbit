@@ -7,7 +7,7 @@ import {
   fetchGooglePictureUrl,
   fetchMicrosoftPhoto,
 } from "@orbit/core";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "./index.js";
 import { accountPhotos, accounts, changes } from "./schema.js";
 
@@ -21,16 +21,23 @@ export type AccountPhotoSource =
   | { kind: "microsoft"; accessToken: string }
   | { kind: "google"; accessToken: string };
 
-/** 写真を確かめ直す頃か (まだ一度も取っていないか、前に確かめてから ACCOUNT_PHOTO_TTL_MS たった)。 */
+/**
+ * 写真を確かめ直す頃か (まだ一度も取っていないか、前に確かめてから ACCOUNT_PHOTO_TTL_MS たった)。
+ * 利用者が画像を載せたアカウントは、取得元に確かめない。
+ */
 export async function accountPhotoDue(
   db: Db,
   accountId: string,
   now = Date.now(),
 ): Promise<boolean> {
   const [row] = await db
-    .select({ fetchedAt: accountPhotos.fetchedAt })
+    .select({
+      source: accountPhotos.source,
+      fetchedAt: accountPhotos.fetchedAt,
+    })
     .from(accountPhotos)
     .where(eq(accountPhotos.accountId, accountId));
+  if (row?.source === "upload") return false;
   return !row || now - row.fetchedAt.getTime() >= ACCOUNT_PHOTO_TTL_MS;
 }
 
@@ -48,11 +55,14 @@ export async function refreshAccountPhoto(
 ): Promise<boolean> {
   const [current] = await db
     .select({
+      source: accountPhotos.source,
       remoteTag: accountPhotos.remoteTag,
       hash: accountPhotos.hash,
     })
     .from(accountPhotos)
     .where(eq(accountPhotos.accountId, account.id));
+  // 利用者が載せた画像は、Google / Microsoft の写真で上書きしない。
+  if (current?.source === "upload") return false;
 
   let image: AccountPhotoImage | null;
   let remoteTag: string | null = null;
@@ -100,41 +110,91 @@ export async function saveAccountPhoto(
     remoteTag: photo.remoteTag,
     fetchedAt: new Date(),
   };
+  const photoSource = hash ? photo.source : null;
   return await db.transaction(async (tx) => {
     const [row] = await tx
-      .select({ photoHash: accounts.photoHash })
+      .select({
+        photoHash: accounts.photoHash,
+        photoSource: accounts.photoSource,
+      })
       .from(accounts)
       .where(eq(accounts.id, account.id))
       .for("update");
     // 取得している間にアカウントが消された。
     if (!row) return false;
+    if (photo.source !== "upload") {
+      // 取得している間に利用者が画像を載せたら、そちらを残す。
+      const [kept] = await tx
+        .select({ source: accountPhotos.source })
+        .from(accountPhotos)
+        .where(eq(accountPhotos.accountId, account.id));
+      if (kept?.source === "upload") return false;
+    }
     await tx
       .insert(accountPhotos)
       .values({ accountId: account.id, ...values })
       .onConflictDoUpdate({ target: accountPhotos.accountId, set: values });
-    if (row.photoHash === hash) return false;
+    if (row.photoHash === hash && row.photoSource === photoSource) return false;
     await tx
       .update(accounts)
-      .set({ photoHash: hash })
+      .set({ photoHash: hash, photoSource })
       .where(eq(accounts.id, account.id));
-    const [change] = await tx
-      .insert(changes)
-      .values({
-        userId: account.userId,
-        entity: "account",
-        entityId: account.id,
-        op: "upsert",
-      })
-      .returning({ seq: changes.seq });
-    if (change) {
-      const payload: ChangeNotification = {
-        userId: account.userId,
-        seq: change.seq.toString(),
-      };
-      await tx.execute(
-        sql`select pg_notify(${CHANNEL_CHANGES}, ${JSON.stringify(payload)})`,
-      );
-    }
+    await recordAccountChange(tx, account);
     return true;
   });
+}
+
+/**
+ * 利用者が載せた画像を外す。Google / Microsoft のアカウントは、次に確かめるときに
+ * 取得元の写真に戻る。外すものが無ければ false。
+ */
+export async function removeUploadedAccountPhoto(
+  db: Db,
+  account: { id: string; userId: string },
+): Promise<boolean> {
+  return await db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(accountPhotos)
+      .where(
+        and(
+          eq(accountPhotos.accountId, account.id),
+          eq(accountPhotos.source, "upload"),
+        ),
+      )
+      .returning({ accountId: accountPhotos.accountId });
+    if (removed.length === 0) return false;
+    await tx
+      .update(accounts)
+      .set({ photoHash: null, photoSource: null })
+      .where(eq(accounts.id, account.id));
+    await recordAccountChange(tx, account);
+    return true;
+  });
+}
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** アカウントが変わったことを変更履歴に残し、端末に知らせる。 */
+async function recordAccountChange(
+  tx: Tx,
+  account: { id: string; userId: string },
+) {
+  const [change] = await tx
+    .insert(changes)
+    .values({
+      userId: account.userId,
+      entity: "account",
+      entityId: account.id,
+      op: "upsert",
+    })
+    .returning({ seq: changes.seq });
+  if (change) {
+    const payload: ChangeNotification = {
+      userId: account.userId,
+      seq: change.seq.toString(),
+    };
+    await tx.execute(
+      sql`select pg_notify(${CHANNEL_CHANGES}, ${JSON.stringify(payload)})`,
+    );
+  }
 }
