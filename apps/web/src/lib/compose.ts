@@ -14,6 +14,7 @@ import {
 import { splitAttachments } from "@/lib/attachments";
 import { currentDateStyle } from "@/lib/date-format-settings";
 import { addressFull, formatFullDate } from "@/lib/format";
+import { safeHref } from "@/lib/link-href";
 import { type ResolvedSignature, resolveSignature } from "@/lib/signatures";
 import { randomUuid } from "@/lib/uuid";
 
@@ -494,7 +495,7 @@ function linesOf(parent: Node): string[] {
     }
     if (!BLOCKS.has(tag)) {
       const inner = linesOf(element);
-      const href = tag === "a" ? element.getAttribute("href") : null;
+      const href = tag === "a" ? safeHref(element.getAttribute("href")) : null;
       const first = inner.shift() ?? "";
       current += first;
       for (const line of inner) {
@@ -502,10 +503,15 @@ function linesOf(parent: Node): string[] {
         current = line;
       }
       // リンクは、表示と違う行き先のときだけ行き先を添える。
-      if (href && /^(https?:|mailto:)/i.test(href)) {
+      if (href) {
         const label = [first, ...inner].join(" ").trim();
-        const target = href.replace(/^mailto:/i, "");
-        if (label !== href && label !== target) current += ` (${href})`;
+        const target = href.replace(/^(?:mailto|tel):/i, "");
+        // 電話番号は、表示に - や空白があっても数字が同じなら同じ行き先とみなす。
+        const samePhone =
+          /^tel:/i.test(href) &&
+          label.replace(/[^\d+]/g, "") === target.replace(/[^\d+]/g, "");
+        if (label !== href && label !== target && !samePhone)
+          current += ` (${href})`;
       }
       if (tag === "td" || tag === "th") current += " ";
       continue;
@@ -709,10 +715,8 @@ function sanitizeNode(parent: Node, options: SanitizeOptions): string {
     } else if (VOID.has(tag)) {
       html += `<${tag}>`;
     } else if (tag === "a") {
-      const href = element.getAttribute("href") ?? "";
-      html += /^(https?:|mailto:)/i.test(href)
-        ? `<a href="${escapeHtml(href)}">${inner}</a>`
-        : inner;
+      const href = safeHref(element.getAttribute("href"));
+      html += href ? `<a href="${escapeHtml(href)}">${inner}</a>` : inner;
     } else if (tag === "blockquote") {
       html += `<blockquote style="${QUOTE_STYLE}">${inner}</blockquote>`;
     } else if (tag === "td" || tag === "th") {
