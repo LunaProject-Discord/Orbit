@@ -15,7 +15,62 @@
  */
 
 import { invokeDesktop, isDesktopApp } from "@/lib/desktop/app";
+import { linkOpenArgs, linkProfileChoice } from "@/lib/link-profiles";
 import { isNativeApp } from "@/lib/native/app";
+import { peekSidebar } from "@/lib/offline";
+
+/**
+ * リンクがどのアカウントのものかを示す属性。メールの本文 (article) や予定の詳細に付け、
+ * デスクトップ版ではそのアカウントに選んだブラウザーのプロファイルで開く (lib/link-profiles.ts)。
+ */
+export const LINK_ACCOUNT_ATTRIBUTE = "data-link-account";
+
+type NodeLike = {
+  closest?: (
+    selector: string,
+  ) => { getAttribute?: (name: string) => string | null } | null;
+  parentElement?: NodeLike | null;
+  ownerDocument?: { defaultView?: { frameElement?: unknown } | null } | null;
+  defaultView?: { frameElement?: unknown } | null;
+};
+
+/**
+ * 要素 (または文書) を含む範囲の、リンクのアカウント ID。本文の枠 (iframe) の中なら枠の外をたどる。
+ * 見つからなければ null。
+ */
+export function linkAccountOf(node: unknown): string | null {
+  let current = node as NodeLike | null;
+  for (let depth = 0; current && depth < 4; depth++) {
+    // 文書なら、その文書を表示している枠 (iframe) から探す。
+    if (typeof current.closest !== "function") {
+      const view = current.defaultView ?? current.ownerDocument?.defaultView;
+      current = (view?.frameElement as NodeLike | null | undefined) ?? null;
+      continue;
+    }
+    const value = current
+      .closest(`[${LINK_ACCOUNT_ATTRIBUTE}]`)
+      ?.getAttribute?.(LINK_ACCOUNT_ATTRIBUTE);
+    if (value) return value;
+    current =
+      (current.ownerDocument?.defaultView?.frameElement as
+        | NodeLike
+        | null
+        | undefined) ?? null;
+  }
+  return null;
+}
+
+/** アカウントのアドレス (端末に控えてあるアカウントの一覧から)。 */
+function accountAddress(accountId: string): string | null {
+  try {
+    return (
+      peekSidebar()?.accounts.find((account) => account.id === accountId)
+        ?.email ?? null
+    );
+  } catch {
+    return null;
+  }
+}
 
 /** リンクのクリックをアプリの側で受け取って、外のブラウザーへ渡す必要があるか。 */
 export function handlesExternalLinks(): boolean {
@@ -63,7 +118,7 @@ export function externalLinkOf(
  */
 export function interceptExternalLinks(
   doc: Document,
-  open: (url: string) => void = openExternally,
+  open: (url: string, accountId: string | null) => void = openExternally,
   appOrigin: string = window.location.origin,
 ): () => void {
   const onClick = (event: MouseEvent) => {
@@ -71,7 +126,7 @@ export function interceptExternalLinks(
     const url = externalLinkOf(event.target, appOrigin);
     if (!url) return;
     event.preventDefault();
-    open(url);
+    open(url, linkAccountOf(event.target));
   };
   doc.addEventListener("click", onClick);
   return () => doc.removeEventListener("click", onClick);
@@ -85,9 +140,13 @@ export function interceptExternalLinks(
  * 相手が対応していないと「このサイトでは、安全な接続がサポートされていません」の警告を出すため。
  * コマンドが無い古いアプリと、スマホアプリでは、いちばん外側の画面から外部の URL へ移動する
  * (アプリ側が止めて、既定のブラウザーで開く)。
+ *
+ * accountId を渡すと、デスクトップ版ではそのアカウントに選んだブラウザーのプロファイルで開く
+ * (自動なら同じアドレスでサインインしているプロファイル。無ければ既定のブラウザー)。
  */
 export function openExternally(
   url: string,
+  accountId: string | null = null,
   invoke: typeof invokeDesktop = invokeDesktop,
   navigate: (url: string) => void = (to) => window.location.assign(to),
 ): void {
@@ -95,7 +154,10 @@ export function openExternally(
     navigate(url);
     return;
   }
-  void invoke<boolean>("open_external_url", { url }).then((opened) => {
+  const args = accountId
+    ? linkOpenArgs(linkProfileChoice(accountId), accountAddress(accountId))
+    : {};
+  void invoke<boolean>("open_external_url", { url, ...args }).then((opened) => {
     if (opened !== true) navigate(url);
   });
 }

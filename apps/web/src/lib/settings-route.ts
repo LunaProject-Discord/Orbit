@@ -27,6 +27,7 @@ export const SETTINGS_PAGES = {
     "fonts",
     "datetime",
     "notifications",
+    "links",
     "security",
     "system",
     "about",

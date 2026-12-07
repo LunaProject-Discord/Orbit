@@ -223,7 +223,11 @@ function DetailBody({
   const dateStyle = useDateStyle();
   const when = formatOccurrenceWhen(local, undefined, dateStyle);
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className="flex flex-col gap-3"
+      // 会議の URL などのリンクを、このアカウントに選んだブラウザーのプロファイルで開く (デスクトップ版)。
+      data-link-account={calendar?.accountId ?? undefined}
+    >
       <div className="flex items-start gap-3">
         <span
           className="mt-1.5 size-3 shrink-0 rounded-sm"

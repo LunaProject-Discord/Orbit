@@ -130,7 +130,9 @@ async function run(item: TextMenuItem, target: TextMenuTarget): Promise<void> {
       if (target.linkUrl) await copyText(target.linkUrl);
       return;
     case "openLink":
-      if (target.linkUrl) openExternally(target.linkUrl);
+      if (target.linkUrl) {
+        openExternally(target.linkUrl, target.linkAccount ?? null);
+      }
       return;
     case "searchWeb":
       // 既定のブラウザーで開く (リンクを開くのと同じ道筋)。
