@@ -39,11 +39,23 @@ import {
 } from "@/lib/lucide/icons";
 import { addRecent, readRecent } from "@/lib/picker";
 
-type Mode = "icon" | "emoji";
+type Mode = "photo" | "icon" | "emoji";
 const MODES: readonly { mode: Mode; label: string }[] = [
+  { mode: "photo", label: "写真" },
   { mode: "icon", label: "アイコン" },
   { mode: "emoji", label: "絵文字" },
 ];
+
+/** アイコンの代わりにプロフィール写真を選べるようにするとき (アカウントのアイコン) に渡すもの。 */
+export type IconPickerPhoto = {
+  /** 写真の URL。写真が無ければ null、取っている間は undefined。 */
+  url: string | null | undefined;
+  /** いま写真を出している (アイコンを選んでおらず、写真を使う設定)。 */
+  selected: boolean;
+  onSelect: () => void;
+  /** 写真が無いときに出す説明と操作 (ログインし直すボタンなど)。 */
+  missing?: ReactNode;
+};
 
 /**
  * アカウントのアイコンを選ぶボタン。押すと、絵文字を選ぶ画面のように、
@@ -59,6 +71,7 @@ export function IconPicker({
   emptyIcon,
   emptyLabel = "なし (色の点)",
   compact = false,
+  photo,
 }: {
   /** 選んでいるアイコンの名前か絵文字。null なら、アイコンなし (色の点)。 */
   value: string | null;
@@ -76,24 +89,35 @@ export function IconPicker({
   emptyLabel?: string;
   /** ボタンをアイコンだけの正方形にする (文字と下矢印を出さない)。 */
   compact?: boolean;
+  /**
+   * プロフィール写真も選べるようにする。value が null で photo.selected なら写真を出している。
+   * そのときの「アイコンを外す」は onChange(null) で知らせる (写真もやめて色の点にする)。
+   */
+  photo?: IconPickerPhoto;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const emoji = value !== null && isEmojiIcon(value) ? value : null;
-  const [mode, setMode] = useState<Mode>(emoji ? "emoji" : "icon");
+  const photoShown =
+    value === null && photo?.selected === true && Boolean(photo.url);
+  const initialMode = (): Mode =>
+    emoji ? "emoji" : value === null && photo?.selected ? "photo" : "icon";
+  const [mode, setMode] = useState<Mode>(initialMode);
   const inputRef = useRef<HTMLInputElement>(null);
   const node = useIconNode(emoji ? null : value);
+  const modes = photo ? MODES : MODES.filter((item) => item.mode !== "photo");
 
   const choose = (next: string | null) => {
     setOpen(false);
-    if (next !== value) onChange(next);
+    // 写真を出しているときの「アイコンを外す」は、値が null のままでも知らせる (写真をやめる)。
+    if (next !== value || (next === null && photoShown)) onChange(next);
   };
   const remove = (
     <Button
       variant="ghost"
       size="xs"
       className="max-sm:h-10 max-sm:px-3 max-sm:text-sm"
-      disabled={value === null}
+      disabled={value === null && !photoShown}
       onClick={() => choose(null)}
     >
       アイコンを外す
@@ -113,7 +137,7 @@ export function IconPicker({
       open={open}
       onOpenChange={(next) => {
         // 開くたびに、いま選んでいるものの側を出す。
-        if (next) setMode(emoji ? "emoji" : "icon");
+        if (next) setMode(initialMode());
         setOpen(next);
       }}
     >
@@ -140,7 +164,15 @@ export function IconPicker({
             colorClass,
           )}
         >
-          {emoji ? (
+          {photoShown && photo?.url ? (
+            // biome-ignore lint/performance/noImgElement: 取得済みの blob を表示するだけなので、画像の最適化は要らない
+            <img
+              src={photo.url}
+              alt=""
+              draggable={false}
+              className="size-4 rounded-sm object-cover"
+            />
+          ) : emoji ? (
             <span
               className="text-sm leading-none"
               style={{ fontFamily: EMOJI_FONT_FAMILY }}
@@ -156,7 +188,13 @@ export function IconPicker({
           )}
         </span>
         <span className={compact ? "sr-only" : "truncate"}>
-          {emoji ? "絵文字" : value ? "アイコン" : emptyLabel}
+          {photoShown
+            ? "写真"
+            : emoji
+              ? "絵文字"
+              : value
+                ? "アイコン"
+                : emptyLabel}
         </span>
         {!compact && (
           <ChevronDownIcon
@@ -177,7 +215,7 @@ export function IconPicker({
           aria-label="選ぶものの種類"
           className="flex shrink-0 gap-1 px-2 pt-2"
         >
-          {MODES.map((item) => (
+          {modes.map((item) => (
             <button
               key={item.mode}
               type="button"
@@ -197,7 +235,17 @@ export function IconPicker({
             </button>
           ))}
         </div>
-        {mode === "icon" ? (
+        {mode === "photo" && photo ? (
+          <PhotoPanel
+            photo={photo}
+            selected={photoShown}
+            actions={remove}
+            onChoose={() => {
+              setOpen(false);
+              if (!photoShown) photo.onSelect();
+            }}
+          />
+        ) : mode === "icon" ? (
           <LucidePickerPanel
             value={emoji ? null : value}
             inputRef={inputRef}
@@ -216,6 +264,71 @@ export function IconPicker({
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** プロフィール写真を選ぶ画面の中身。 */
+function PhotoPanel({
+  photo,
+  selected,
+  actions,
+  onChoose,
+}: {
+  photo: IconPickerPhoto;
+  selected: boolean;
+  actions: ReactNode;
+  onChoose: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
+        {photo.url ? (
+          <>
+            <button
+              type="button"
+              aria-pressed={selected}
+              aria-label="プロフィール写真を使う"
+              onClick={onChoose}
+              className={cn(
+                "size-20 overflow-hidden rounded-xl outline-none ring-offset-2 ring-offset-popover transition-shadow focus-visible:ring-2 focus-visible:ring-ring",
+                selected && "ring-2 ring-primary",
+              )}
+            >
+              {/* biome-ignore lint/performance/noImgElement: 取得済みの blob を表示するだけなので、画像の最適化は要らない */}
+              <img
+                src={photo.url}
+                alt=""
+                draggable={false}
+                className="size-full object-cover"
+              />
+            </button>
+            <p className="text-muted-foreground text-xs max-sm:text-sm">
+              {selected
+                ? "プロフィール写真を使っています。"
+                : "アカウントのプロフィール写真をアイコンにします。"}
+            </p>
+            {!selected && (
+              <Button size="sm" className="max-sm:h-10" onClick={onChoose}>
+                写真を使う
+              </Button>
+            )}
+          </>
+        ) : photo.url === undefined ? (
+          <p className="text-muted-foreground text-xs max-sm:text-sm">
+            写真を読み込んでいます…
+          </p>
+        ) : (
+          (photo.missing ?? (
+            <p className="text-muted-foreground text-xs max-sm:text-sm">
+              このアカウントにはプロフィール写真がありません。
+            </p>
+          ))
+        )}
+      </div>
+      <div className="flex h-11 shrink-0 items-center justify-end border-t px-2">
+        {actions}
+      </div>
+    </div>
   );
 }
 

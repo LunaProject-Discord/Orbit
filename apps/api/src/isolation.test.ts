@@ -42,6 +42,7 @@ import {
   messages,
   outbox,
   pushSubscriptions,
+  saveAccountPhoto,
   signatureRules,
   unifiedFolders,
 } from "@orbit/db";
@@ -103,6 +104,20 @@ async function seed(db: Database, userId: string, mark: string) {
       })
       .returning({ id: accounts.id }),
   ).id;
+  // プロフィール写真 (本人にだけ返す)。
+  await saveAccountPhoto(
+    db,
+    { id: account, userId },
+    {
+      source: "microsoft",
+      image: { contentType: "image/png", data: Buffer.from(`${mark}-photo`) },
+      remoteTag: null,
+    },
+  );
+  // 写真の保存で残る変更履歴は、ほかの確かめ方 (変更履歴の比べ方) に関わらないよう消しておく。
+  await db.execute(
+    sql`delete from changes where user_id = ${userId} and entity = 'account'`,
+  );
   const [inbox, folder] = (
     await db
       .insert(mailboxes)
@@ -275,6 +290,7 @@ async function snapshot(db: Database, userId: string) {
     message_mailboxes: sql`select mm.* from message_mailboxes mm join mailboxes b on b.id = mm.mailbox_id where b.account_id in (${own})`,
     attachments: sql`select a.* from attachments a join messages m on m.id = a.message_id where m.account_id in (${own})`,
     outbox: sql`select * from outbox where account_id in (${own})`,
+    account_photos: sql`select * from account_photos where account_id in (${own})`,
     drafts: sql`select * from drafts where user_id = ${userId}`,
     unified_folders: sql`select * from unified_folders where user_id = ${userId}`,
     sidebar_layouts: sql`select * from sidebar_layouts where user_id = ${userId}`,
@@ -511,6 +527,13 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       expect(await contacts.text()).toContain(`${own.mark}-sender`);
       const images = await request(token, "GET", "/remote-images");
       expect(await images.text()).toContain(own.imageSender);
+      const photo = await request(
+        token,
+        "GET",
+        `/accounts/${own.account}/photo`,
+      );
+      expect(photo.status).toBe(200);
+      expect(await photo.text()).toBe(`${own.mark}-photo`);
     }
   });
 
@@ -685,6 +708,7 @@ describe.skipIf(!adminUrl)("利用者どうしのデータの分離", () => {
       ["PATCH", `/accounts/${a.account}`, { signatureHtml: "<p>x</p>" }, 404],
       ["DELETE", `/accounts/${a.account}`, undefined, 404],
       ["POST", `/accounts/${a.account}/sync`, undefined, 404],
+      ["GET", `/accounts/${a.account}/photo`, undefined, 404],
       ["PUT", "/accounts/order", { accountIds: [a.account] }, 404],
       ["PUT", "/accounts/order", { accountIds: [b.account, a.account] }, 404],
       // フォルダ

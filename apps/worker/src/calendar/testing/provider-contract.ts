@@ -71,6 +71,8 @@ export function makeProviderContext(
       sortOrder: null,
       color: null,
       icon: null,
+      photoIcon: true,
+      photoHash: null,
       composeFormat: null,
       createdAt: now,
       updatedAt: now,

@@ -12,6 +12,7 @@ import {
 } from "@orbit/core";
 import { accounts, type Database, mailboxes } from "@orbit/db";
 import { and, eq } from "drizzle-orm";
+import { AccountPhotoRefresher } from "./account-photo-refresh.js";
 import {
   AttachmentRequests,
   graphAttachmentDownloader,
@@ -133,6 +134,7 @@ export class GraphAccountSync {
   private readonly sendTimer = new SendTimer(() => this.flushSends());
   private readonly attachmentRequests: AttachmentRequests;
   private readonly bodyRequests: BodyRequests;
+  private readonly photo: AccountPhotoRefresher;
 
   constructor(
     private readonly db: Database,
@@ -144,6 +146,16 @@ export class GraphAccountSync {
     private readonly fetchFn: typeof fetch = fetch,
   ) {
     this.account = account;
+    // Graph の写真は、メールの同期と同じトークン (User.Read を含む) で取れる。
+    this.photo = new AccountPhotoRefresher(
+      db,
+      account,
+      async () => ({
+        kind: "microsoft",
+        accessToken: await this.getToken(false),
+      }),
+      fetchFn,
+    );
     this.push = {
       subscriptionId: account.pushSubscriptionId,
       expiresAt: account.pushExpiresAt,
@@ -474,6 +486,7 @@ export class GraphAccountSync {
           signal,
         ));
         foldersSyncedAt = Date.now();
+        void this.photo.maybeRefresh();
       }
       const folders = await this.db
         .select({

@@ -15,8 +15,14 @@ export type GoogleOAuthConfig = {
 /** IMAP / SMTP に XOAUTH2 でログインするための権限。Gmail のメール全体が対象になる。 */
 export const GMAIL_SCOPE = "https://mail.google.com/";
 
-/** 要求する権限。openid と email は、ログインしたアカウントのメールアドレスを知るために使う。 */
-export const GOOGLE_SCOPES = ["openid", "email", GMAIL_SCOPE];
+/**
+ * ログインしたアカウントを知るための権限。openid と email はメールアドレス、profile は
+ * プロフィール写真 (アカウントのアイコンに使う) のため。どの機能を使うときも求める。
+ */
+export const GOOGLE_IDENTITY_SCOPES = ["openid", "email", "profile"];
+
+/** 要求する権限 (メールを使うとき)。 */
+export const GOOGLE_SCOPES = [...GOOGLE_IDENTITY_SCOPES, GMAIL_SCOPE];
 
 /**
  * カレンダーの同期に要る権限。予定の読み書きと、カレンダーの一覧の読み取り。
@@ -85,7 +91,7 @@ export function createGoogleAuthorizeUrl(options: {
     ...(options.mail === false ? { noMail: true } : {}),
   };
   const scopes = [
-    ...(options.mail === false ? ["openid", "email"] : GOOGLE_SCOPES),
+    ...(options.mail === false ? GOOGLE_IDENTITY_SCOPES : GOOGLE_SCOPES),
     ...(options.calendar ? GOOGLE_CALENDAR_SCOPES : []),
   ];
   const url = new URL(AUTHORIZE_URL);

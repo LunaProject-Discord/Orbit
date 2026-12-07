@@ -167,7 +167,15 @@ describe.skipIf(!adminUrl)("アカウントのカレンダーの設定", () => {
         return Response.json({ mail: profileEmail, displayName: "Me" });
       }
       if (target.includes("openidconnect.googleapis.com")) {
-        return Response.json({ email: profileEmail });
+        return Response.json({
+          email: profileEmail,
+          picture: "https://lh3.googleusercontent.com/a/me=s96-c",
+        });
+      }
+      if (target.startsWith("https://lh3.googleusercontent.com/")) {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 1]), {
+          headers: { "Content-Type": "image/jpeg" },
+        });
       }
       return new Response("not found", { status: 404 });
     }) as typeof fetch;
@@ -416,6 +424,65 @@ describe.skipIf(!adminUrl)("アカウントのカレンダーの設定", () => {
       .from(accounts)
       .where(eq(accounts.id, id));
     expect(row?.oauthScopes).toBe(tokenScope);
+  });
+
+  it("Google: profile の権限があれば、ログインのあとで写真を取り、写真を出すかを変えられる", async () => {
+    const { state, scope } = await authorize("google", {});
+    expect(scope.split(" ")).toContain("profile");
+    profileEmail = "photo@gmail.example";
+    tokenScope = `openid email profile ${GMAIL_SCOPE}`;
+    const result = await request("POST", "/accounts/google/complete", {
+      code: "code",
+      state,
+    });
+    expect(result.status).toBe(201);
+    expect(result.body.account).toMatchObject({
+      photoConsent: "granted",
+      photoIcon: true,
+    });
+    const id = (result.body.account as Json).id as string;
+    // 写真は応答のあとで取る。
+    let hash: string | null = null;
+    for (let attempt = 0; attempt < 50 && !hash; attempt++) {
+      const [row] = await db
+        .select({ photoHash: accounts.photoHash })
+        .from(accounts)
+        .where(eq(accounts.id, id));
+      hash = row?.photoHash ?? null;
+      if (!hash) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(hash).toHaveLength(16);
+    const photo = await app.request(`/accounts/${id}/photo?v=${hash}`);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get("content-type")).toBe("image/jpeg");
+    expect(photo.headers.get("etag")).toBe(`"${hash}"`);
+    const cached = await app.request(`/accounts/${id}/photo?v=${hash}`, {
+      headers: { "If-None-Match": `"${hash}"` },
+    });
+    expect(cached.status).toBe(304);
+
+    const off = await request("PATCH", `/accounts/${id}`, {
+      icon: null,
+      photoIcon: false,
+    });
+    expect(off.body.account).toMatchObject({
+      photoIcon: false,
+      photoHash: hash,
+    });
+  });
+
+  it("Google: profile の権限が無い (写真を使う前に追加した) アカウントは photoConsent が required", async () => {
+    const { state } = await authorize("google", {});
+    profileEmail = "old@gmail.example";
+    tokenScope = `openid email ${GMAIL_SCOPE}`;
+    const result = await request("POST", "/accounts/google/complete", {
+      code: "code",
+      state,
+    });
+    expect(result.body.account).toMatchObject({
+      photoConsent: "required",
+      photoHash: null,
+    });
   });
 
   it("Google: メールを求めずにカレンダーだけで追加し、あとでメールの権限を足す", async () => {

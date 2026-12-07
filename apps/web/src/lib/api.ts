@@ -241,8 +241,23 @@ export type Account = {
   sortOrder: number | null;
   /** 見分けるための色 ("#rrggbb")。null なら追加した順に割り当てる。 */
   color: string | null;
-  /** 画面でアカウントに付けるアイコンの名前。選んでいなければ null (色の点を出す)。 */
+  /**
+   * 画面でアカウントに付けるアイコンの名前。選んでいなければ null
+   * (プロフィール写真があり photoIcon が true なら写真、無ければ色の点を出す)。
+   */
   icon: AccountIconName | null;
+  /**
+   * アイコンを選んでいないとき、プロフィール写真を出す。「アイコンを外す」を選ぶと false。
+   * 古いサーバーでは項目なし (写真は無い)。
+   */
+  photoIcon?: boolean;
+  /** プロフィール写真の中身を表す値。写真が無ければ null。古いサーバーでは項目なし。 */
+  photoHash?: string | null;
+  /**
+   * プロフィール写真を取るための同意の状態 (calendarConsent と同じ形)。Google で写真の権限
+   * (profile) が無いアカウントは required (ログインし直すと取れる)。古いサーバーでは項目なし。
+   */
+  photoConsent?: CalendarConsent;
   /**
    * このアカウントから書くメールの形式。null (古いサーバーでは項目なし) なら、
    * 利用者の既定 (SharedSettings.composeFormat) に従う。
@@ -1623,6 +1638,7 @@ export async function updateAccount(
     displayName?: string | null;
     color?: string | null;
     icon?: AccountIconName | null;
+    photoIcon?: boolean;
     allowLegacyTls?: boolean;
     pushConnections?: number | null;
     popLeaveOnServer?: boolean;
@@ -2744,6 +2760,27 @@ export type SenderIconSource = "bimi" | "bimi-logo" | "gravatar" | "favicon";
  * 差出人のアイコンを取得する。無ければ null。refresh は利用者が更新したときで、
  * ブラウザーの控えを使わずに取り直し、サーバーにも (控えが古ければ) 取り直してもらう。
  */
+/**
+ * アカウントのプロフィール写真を取る。写真が無ければ null。
+ * hash (Account.photoHash) を URL に付け、写真が変わったら別の URL として取り直す。
+ */
+export async function fetchAccountPhoto(
+  accountId: string,
+  hash: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<Blob | null> {
+  try {
+    const response = await apiFetch(
+      `/v1/accounts/${encodeURIComponent(accountId)}/photo?v=${encodeURIComponent(hash)}`,
+      { signal, handle401: false },
+    );
+    return await response.blob();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export async function fetchSenderIcon(
   address: string,
   sources: SenderIconSource[],
