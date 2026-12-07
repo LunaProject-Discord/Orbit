@@ -23,6 +23,7 @@ import {
   BellIcon,
   BellOffIcon,
   BellRingIcon,
+  CalendarPlusIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -698,7 +699,7 @@ export function CalendarSidebar({
           {/* 追加のボタン。メールの「アカウントを追加」と同じ部品。 */}
           <div className="mt-1 flex flex-col gap-0.5">
             <SidebarAddButton
-              icon={<PlusIcon />}
+              icon={<CalendarPlusIcon />}
               onClick={onAddCalendar}
               disabled={!online}
               title={online ? undefined : NEEDS_CONNECTION}
