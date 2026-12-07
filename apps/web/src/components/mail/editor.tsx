@@ -63,6 +63,7 @@ import {
   toggleQuote,
 } from "@/lib/editor-format";
 import { insertIntoField } from "@/lib/emoji/insert";
+import { linkHrefFromInput } from "@/lib/link-href";
 import { isNativeApp } from "@/lib/native/app";
 import {
   keyClearsSuppression,
@@ -593,7 +594,7 @@ export function Editor({
     setLinkOpen(false);
     const editor = editorRef.current;
     if (!raw || !editor) return;
-    const url = /^(https?:|mailto:)/i.test(raw) ? raw : `https://${raw}`;
+    const url = linkHrefFromInput(raw);
     editor.focus();
     const selection = window.getSelection();
     if (savedRange.current && selection) {

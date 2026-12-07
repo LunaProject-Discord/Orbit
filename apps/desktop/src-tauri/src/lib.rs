@@ -186,9 +186,9 @@ pub(crate) fn is_app_url(url: &Url) -> bool {
     }
 }
 
-/// メール本文のリンクなどを、OS の既定のブラウザーやメールソフトで開く。
+/// メール本文のリンクなどを、OS の既定のブラウザーやメールソフト (tel: は電話のアプリ) で開く。
 fn open_external(app: &AppHandle, url: &Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
+    if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
 }
@@ -212,7 +212,7 @@ async fn open_external_url(
     email: Option<String>,
 ) -> Result<bool, String> {
     let url = Url::parse(&url).map_err(|_| "開けない URL です。".to_string())?;
-    if !matches!(url.scheme(), "http" | "https" | "mailto") || is_app_url(&url) {
+    if !matches!(url.scheme(), "http" | "https" | "mailto" | "tel") || is_app_url(&url) {
         return Err("開けない URL です。".into());
     }
     if (target.is_some() || email.is_some())

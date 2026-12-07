@@ -488,3 +488,42 @@ describe("テキストのみで書く", () => {
     );
   });
 });
+
+describe("署名の電話リンク", () => {
+  it("tel: のリンクを残し、誤って付いた https:// を外す", () => {
+    const html = sanitizeHtml(
+      '<p><a href="tel:0312345678">03-1234-5678</a> <a href="https://tel:09012345678">携帯</a> <a href="javascript:alert(1)">x</a></p>',
+      { rich: true },
+    );
+    expect(html).toContain('<a href="tel:0312345678">03-1234-5678</a>');
+    expect(html).toContain('<a href="tel:09012345678">携帯</a>');
+    expect(html).not.toContain("https://tel:");
+    expect(html).not.toContain("javascript:");
+  });
+
+  it("テキストの本文では、番号が同じなら行き先を添えない", () => {
+    const text = htmlToText(
+      '<p><a href="tel:0312345678">03-1234-5678</a></p><p><a href="tel:09012345678">携帯</a></p>',
+    );
+    expect(text).toContain("03-1234-5678");
+    expect(text).not.toContain("03-1234-5678 (tel:");
+    expect(text).toContain("携帯 (tel:09012345678)");
+  });
+});
+
+describe("署名の電話リンク (送信と下書きの保存)", () => {
+  const signature =
+    '<p>Tel: <a href="https://tel:0312345678">03-1234-5678</a></p>';
+
+  it("送る本文で https://tel: を tel: に直す", () => {
+    const body = draftBody(newDraft("acc1", signature));
+    expect(body.html).toContain('href="tel:0312345678"');
+    expect(body.html).not.toContain("https://tel:");
+  });
+
+  it("保存する下書きでも直す", () => {
+    const input = draftSaveInput(newDraft("acc1", signature), null);
+    expect(input.html).toContain('href="tel:0312345678"');
+    expect(input.html).not.toContain("https://tel:");
+  });
+});
