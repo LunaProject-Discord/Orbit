@@ -251,10 +251,15 @@ export function attachTextMenu(
     const target = describeTextMenuTarget(event.target, doc, linkOf, urlOf);
     if (textMenuItems(target).length === 0) return;
     const offset = frame?.getBoundingClientRect();
+    // 本文を拡大している (枠に transform が掛かっている) ときは、その倍率も掛ける。
+    const scale =
+      frame && offset && frame.offsetWidth > 0
+        ? offset.width / frame.offsetWidth
+        : 1;
     opener(
       target,
-      event.clientX + (offset?.left ?? 0),
-      event.clientY + (offset?.top ?? 0),
+      event.clientX * scale + (offset?.left ?? 0),
+      event.clientY * scale + (offset?.top ?? 0),
     );
   };
   doc.addEventListener("contextmenu", onContextMenu);

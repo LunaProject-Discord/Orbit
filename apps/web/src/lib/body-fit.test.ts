@@ -3,12 +3,38 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   bodyFitOverride,
   bodyZoom,
+  clampPinchScale,
+  keepPoint,
+  MAX_PINCH_SCALE,
   MIN_FIT_ZOOM,
   parseOverrides,
   resetBodyFitForTest,
   setBodyFitOverride,
+  wheelZoomFactor,
   zoomStyle,
 } from "@/lib/body-fit";
+
+describe("指での拡大", () => {
+  it("倍率は等倍〜MAX_PINCH_SCALE に収める", () => {
+    expect(clampPinchScale(0.5)).toBe(1);
+    expect(clampPinchScale(2)).toBe(2);
+    expect(clampPinchScale(10)).toBe(MAX_PINCH_SCALE);
+    expect(clampPinchScale(Number.NaN)).toBe(1);
+  });
+
+  it("指の間の位置が同じ場所に残るよう、スクロール位置を決める", () => {
+    // 等倍で 100px の位置は、2 倍にすると 200px に動くので、その分スクロールする。
+    expect(keepPoint(0, 100, 1, 2)).toBe(100);
+    expect(keepPoint(100, 100, 2, 1)).toBe(0);
+    expect(keepPoint(10, 100, 2, 1)).toBe(0);
+  });
+
+  it("マウスのホイールは 1 目盛りで約 1.1 倍、トラックパッドは細かく", () => {
+    expect(wheelZoomFactor(-100, 0)).toBeCloseTo(Math.exp(0.1));
+    expect(wheelZoomFactor(-3, 1)).toBeCloseTo(Math.exp(0.1));
+    expect(wheelZoomFactor(2, 0)).toBeCloseTo(Math.exp(-0.02));
+  });
+});
 
 describe("bodyZoom", () => {
   it("幅に収まる本文は縮めない", () => {

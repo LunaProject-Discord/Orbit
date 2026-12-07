@@ -125,7 +125,10 @@ import {
   withoutInvitePart,
 } from "@/lib/attachments";
 import {
+  bindPinch,
   bodyZoom,
+  keepPoint,
+  scrollParentOf,
   setBodyFitOverride,
   useBodyFitOverride,
   zoomStyle,
@@ -2041,6 +2044,8 @@ function BodyFrame({
   embeddedUrls: ReadonlyMap<string, string>;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  /** 本文を拡大したときに、横にスクロールする枠。拡大した分は、この枠の中に収める。 */
+  const wrap = useRef<HTMLDivElement>(null);
   const observer = useRef<ResizeObserver | null>(null);
   const [height, setHeight] = useState(120);
   // 本文の上でのスワイプ (前後のメールへ移るなど) を、iframe の中でも受け取る。
@@ -2057,16 +2062,71 @@ function BodyFrame({
   urls.current = embeddedUrls;
   const fitting = useRef(autoFit);
   fitting.current = autoFit;
+  /**
+   * 指やトラックパッドのピンチで拡大した倍率 (1 が等倍)。本文の枠 (iframe) を CSS の transform で
+   * 拡大する。transform はレイアウトを計算し直さずに描けるので、指の動きになめらかに付いていく。
+   * 画面全体ではなく、本文だけを拡大する (ブラウザー標準のピンチは画面全体を拡大してしまう)。
+   */
+  const scale = useRef(1);
+  /** 文書に付けた、指で拡大縮小する処理を外す。 */
+  const unbindPinch = useRef<(() => void) | null>(null);
+  /** 倍率を枠に反映する。拡大した分の高さは、外側の枠で確保する (外側の縦のスクロールで見る)。 */
+  const applyScale = () => {
+    const element = frame.current;
+    const outer = wrap.current;
+    if (!element || !outer) return;
+    const value = scale.current;
+    if (Math.abs(value - 1) < 0.001) {
+      element.style.transform = "";
+      element.style.transformOrigin = "";
+      outer.style.minHeight = "";
+      return;
+    }
+    const base =
+      Number.parseFloat(element.style.height) || element.offsetHeight;
+    element.style.transformOrigin = "0 0";
+    element.style.transform = `scale(${value})`;
+    outer.style.minHeight = `${base * value}px`;
+  };
+  /**
+   * 倍率を変える。x / y は指の間の位置 (本文の文書の表示領域の左上から)。
+   * そこにあった中身が同じ場所に残るよう、横は拡大用の枠、縦は外側の枠のスクロールを合わせる。
+   */
+  const scaleTo = (next: number, x: number, y: number) => {
+    const element = frame.current;
+    const outer = wrap.current;
+    const from = scale.current;
+    if (!element || !outer || Math.abs(next - from) < 0.001) return;
+    const style = getComputedStyle(element);
+    const pointX =
+      element.clientLeft + (Number.parseFloat(style.paddingLeft) || 0) + x;
+    const pointY =
+      element.clientTop + (Number.parseFloat(style.paddingTop) || 0) + y;
+    const scrollLeft = outer.scrollLeft;
+    const parent = scrollParentOf(outer);
+    const scrollTop = parent?.scrollTop ?? 0;
+    scale.current = next;
+    applyScale();
+    outer.scrollLeft = keepPoint(scrollLeft, pointX, from, next);
+    if (parent) parent.scrollTop = keepPoint(scrollTop, pointY, from, next);
+  };
+  const resetScale = () => {
+    scale.current = 1;
+    applyScale();
+    if (wrap.current) wrap.current.scrollLeft = 0;
+  };
   useEffect(
     () => () => {
       observer.current?.disconnect();
       unbindSwipe.current?.();
+      unbindPinch.current?.();
     },
     [],
   );
-  // 幅に合わせるかを切り替えたら、倍率を決め直す。
+  // 幅に合わせるかを切り替えたら、倍率を決め直し、指で拡大した分も戻す。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切り替えたときだけ行う
   useEffect(() => {
+    resetScale();
     refit.current?.();
   }, [autoFit]);
 
@@ -2165,6 +2225,8 @@ function BodyFrame({
         element.style.height = `${next}px`;
       }
       setHeight((current) => (Math.abs(current - next) < 1 ? current : next));
+      // 拡大しているときは、拡大した分の高さも合わせ直す。
+      applyScale();
     };
     refit.current = () => {
       fit();
@@ -2178,6 +2240,11 @@ function BodyFrame({
     observer.current = new ResizeObserver(update);
     observer.current.observe(body);
     observer.current.observe(doc.documentElement);
+    unbindPinch.current?.();
+    unbindPinch.current = bindPinch(doc, {
+      scale: () => scale.current,
+      scaleTo: (next, x, y) => scaleToLatest.current(next, x, y),
+    });
     // body の大きさが変わらない (高さを固定している) 本文でも、画像を読み込んだら測り直す。
     doc.addEventListener(
       "load",
@@ -2190,6 +2257,8 @@ function BodyFrame({
   };
   const measureLatest = useRef(measure);
   measureLatest.current = measure;
+  const scaleToLatest = useRef(scaleTo);
+  scaleToLatest.current = scaleTo;
 
   /**
    * 本文は、倍率と高さを決め終えるまで見せない。
@@ -2201,6 +2270,8 @@ function BodyFrame({
     const element = frame.current;
     if (!element) return;
     element.style.visibility = "hidden";
+    // 新しい本文は等倍で見せる。
+    resetScale();
     let request = 0;
     const tick = () => {
       const doc = element.contentDocument;
@@ -2261,20 +2332,29 @@ function BodyFrame({
   };
 
   return (
-    <iframe
-      ref={frame}
-      title="メール本文"
-      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      srcDoc={srcDoc}
-      referrerPolicy="no-referrer"
-      onLoad={onLoad}
-      style={{ height }}
+    // 拡大した本文は、この枠の中で横にスクロールする (縦は外側の枠でスクロールする)。
+    <div
+      ref={wrap}
       className={cn(
-        "w-full shrink-0 border-0 bg-white",
-        // 会話の中では、本文の余白 (16px) と合わせて、見出しや文字だけの本文と左端を揃える。
-        fill ? "grow" : "sm:px-2",
+        "flex w-full shrink-0 flex-col overflow-x-auto overflow-y-hidden",
+        fill && "grow",
       )}
-    />
+    >
+      <iframe
+        ref={frame}
+        title="メール本文"
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        srcDoc={srcDoc}
+        referrerPolicy="no-referrer"
+        onLoad={onLoad}
+        style={{ height }}
+        className={cn(
+          "w-full shrink-0 border-0 bg-white",
+          // 会話の中では、本文の余白 (16px) と合わせて、見出しや文字だけの本文と左端を揃える。
+          fill ? "grow" : "sm:px-2",
+        )}
+      />
+    </div>
   );
 }
 
