@@ -448,6 +448,8 @@ export class GraphAccountSync {
     });
     let healthy = false;
     let foldersSyncedAt = 0;
+    /** 送信トレイの Graph のフォルダ ID (mailboxes.path)。毎回全件を取り直す。 */
+    let outboxPath: string | null = null;
     let othersQueuedAt = 0;
     /** これから差分を確認する、受信トレイ以外のフォルダ (mailboxes.id)。 */
     let queue: string[] = [];
@@ -465,7 +467,12 @@ export class GraphAccountSync {
       }
 
       if (Date.now() - foldersSyncedAt >= FOLDER_SYNC_MS) {
-        await syncGraphFolders(this.db, client, this.account, signal);
+        ({ outboxPath } = await syncGraphFolders(
+          this.db,
+          client,
+          this.account,
+          signal,
+        ));
         foldersSyncedAt = Date.now();
       }
       const folders = await this.db
@@ -491,6 +498,7 @@ export class GraphAccountSync {
             this.account,
             folder,
             signal,
+            { alwaysFull: folder.path === outboxPath },
           );
           if (result.added > 0 || result.removed > 0) {
             const name = folder.id === inbox.id ? "受信トレイ" : folder.name;

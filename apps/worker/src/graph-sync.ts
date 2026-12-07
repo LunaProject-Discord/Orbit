@@ -106,6 +106,19 @@ export async function syncGraphFolders(
     }
   }
 
+  // 送信トレイ (Outbox) は送信の途中だけメールが入るフォルダ。役割は付けずに一覧へ出すが、
+  // 差分取得では抜けたことが届かないことがあるので、同期のたびに全件を取り直す (syncGraphFolder)。
+  let outboxPath: string | null = null;
+  try {
+    const outbox = await client.get<GraphFolder>(
+      "/me/mailFolders/outbox?$select=id",
+      signal,
+    );
+    outboxPath = outbox.id;
+  } catch (error) {
+    if (!(error instanceof GraphError && error.notFound)) throw error;
+  }
+
   const ids = new Set(folders.map((folder) => folder.id));
   await applyMailboxList(
     db,
@@ -122,6 +135,7 @@ export async function syncGraphFolders(
           : null,
     })),
   );
+  return { outboxPath };
 }
 
 /** 差分取得 1 ページ分を DB に反映する。 */
@@ -292,10 +306,19 @@ export async function syncGraphFolder(
     specialUse?: string | null;
   },
   signal?: AbortSignal,
+  options: {
+    /**
+     * 差分ではなく毎回全件を取り直し、サーバーに無いものを消す。送信トレイに使う。
+     * 送信トレイから送信済みへ移ったメールは、差分取得で抜けたことが届かず、
+     * 送信済みのメールと 2 通並んで残ることがあったため (送信トレイはふだん空なので軽い)。
+     */
+    alwaysFull?: boolean;
+  } = {},
 ): Promise<{ added: number; removed: number }> {
-  const full = mailbox.syncState === null;
+  const syncState = options.alwaysFull ? null : mailbox.syncState;
+  const full = syncState === null;
   let url: string | undefined =
-    mailbox.syncState ??
+    syncState ??
     `/me/mailFolders/${encodeURIComponent(mailbox.path)}/messages/delta` +
       `?$select=${MESSAGE_SELECT}&$orderby=${encodeURIComponent("receivedDateTime desc")}`;
   const seen = new Set<string>();
