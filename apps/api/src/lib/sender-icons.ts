@@ -6,7 +6,7 @@ import {
   resolvesToPrivateAddress,
 } from "@orbit/core";
 import { type Database, senderIcons } from "@orbit/db";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
 import {
   type MarkOwner,
@@ -802,7 +802,37 @@ export type SenderIconService = {
    * 覚えているものが REFRESH_MIN_AGE_MS より古ければ取り直す。
    */
   prefetchBimi(domain: string): Promise<IconSource | null>;
+  /**
+   * 覚えているものだけから、まとめて探す (外部へは取りに行かない)。items と同じ順に返す。
+   * 見つかればその画像、どの取得元にも無いと分かっていれば null、期限切れや未取得の取得元に
+   * 行き当たって分からなければ "unknown" (端末は 1 件ずつ find で取りに行く)。
+   */
+  findCached(
+    items: { address: string; sources: IconSource[] }[],
+  ): Promise<(FoundIcon | null | "unknown")[]>;
 };
+
+/**
+ * 取得元ごとに sender_icons のキー。探さない取得元 (個人向けメールのドメインのファビコン) や、
+ * ドメインが読めないアドレスは null。
+ */
+function iconCacheKey(address: string, source: IconSource): string | null {
+  const domain = addressDomain(address);
+  if (!domain) return null;
+  switch (source) {
+    case "bimi":
+      // 証明書を確かめるようにする前のキャッシュ (bimi:) は使わない。
+      return `bimi-mark:${domain}`;
+    case "bimi-logo":
+      return `bimi-logo:${domain}`;
+    case "gravatar":
+      return `gravatar:${gravatarHash(address)}`;
+    case "favicon":
+      return isPersonalMailDomain(domain)
+        ? null
+        : `favicon:${organizationalDomain(domain)}`;
+  }
+}
 
 export function createSenderIconService(
   db: Database,
@@ -896,34 +926,31 @@ export function createSenderIconService(
     const domain = addressDomain(address);
     if (!domain) return null;
     for (const source of sources) {
+      const key = iconCacheKey(address, source);
+      if (!key) continue;
       let image: IconImage | null = null;
       if (source === "bimi") {
-        // 証明書を確かめるようにする前のキャッシュ (bimi:) は使わない。
         // 失効を早めに反映するため、覚える期間を短くし、確かめられないときは前のロゴも使わない。
-        image = await cachedLookup(
-          `bimi-mark:${domain}`,
-          () => fetchBimi(deps, domain),
-          { foundTtl: BIMI_FOUND_TTL_MS, keepOnError: false, refresh },
-        );
+        image = await cachedLookup(key, () => fetchBimi(deps, domain), {
+          foundTtl: BIMI_FOUND_TTL_MS,
+          keepOnError: false,
+          refresh,
+        });
       } else if (source === "bimi-logo") {
-        image = await cachedLookup(
-          `bimi-logo:${domain}`,
-          () => fetchBimiLogo(deps, domain),
-          { foundTtl: BIMI_FOUND_TTL_MS, refresh },
-        );
+        image = await cachedLookup(key, () => fetchBimiLogo(deps, domain), {
+          foundTtl: BIMI_FOUND_TTL_MS,
+          refresh,
+        });
       } else if (source === "gravatar") {
-        const hash = gravatarHash(address);
         image = await cachedLookup(
-          `gravatar:${hash}`,
-          () => fetchGravatar(deps, hash),
+          key,
+          () => fetchGravatar(deps, gravatarHash(address)),
           { refresh },
         );
       } else if (source === "favicon") {
-        if (isPersonalMailDomain(domain)) continue;
-        const org = organizationalDomain(domain);
         image = await cachedLookup(
-          `favicon:${org}`,
-          () => fetchFavicon(deps, org),
+          key,
+          () => fetchFavicon(deps, organizationalDomain(domain)),
           { refresh },
         );
       }
@@ -932,8 +959,40 @@ export function createSenderIconService(
     return null;
   };
 
+  const findCached: SenderIconService["findCached"] = async (items) => {
+    const keys = items.map(({ address, sources }) =>
+      sources.map((source) => iconCacheKey(address, source)),
+    );
+    const wanted = [
+      ...new Set(keys.flat().filter((key): key is string => key !== null)),
+    ];
+    const rows =
+      wanted.length > 0
+        ? await db
+            .select()
+            .from(senderIcons)
+            .where(inArray(senderIcons.key, wanted))
+        : [];
+    const byKey = new Map(rows.map((row) => [row.key, row]));
+    const time = now();
+    return items.map(({ sources }, index) => {
+      for (const [at, source] of sources.entries()) {
+        const key = keys[index]?.[at];
+        if (!key) continue;
+        const row = byKey.get(key);
+        // 覚えていない、または期限切れ。find なら取りに行くところなので、ここでは分からない。
+        if (!row || row.expiresAt.getTime() <= time) return "unknown";
+        if (row.contentType && row.data) {
+          return { contentType: row.contentType, data: row.data, source };
+        }
+      }
+      return null;
+    });
+  };
+
   return {
     find,
+    findCached,
     async prefetchBimi(domain) {
       // BIMI はドメインごとなので、アドレスの名前の部分は何でもよい。
       const found = await find(`postmaster@${domain}`, ["bimi", "bimi-logo"], {

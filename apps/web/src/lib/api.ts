@@ -2748,7 +2748,12 @@ export async function fetchSenderIcon(
   address: string,
   sources: SenderIconSource[],
   { signal, refresh = false }: { signal?: AbortSignal; refresh?: boolean } = {},
-): Promise<{ blob: Blob; source: SenderIconSource | null } | null> {
+): Promise<{
+  blob: Blob;
+  source: SenderIconSource | null;
+  /** 中身を表す値 (サーバーの iconHash)。古いサーバーでは null。 */
+  hash: string | null;
+} | null> {
   const params = new URLSearchParams({ address, sources: sources.join(",") });
   const response = await apiFetch(`/v1/sender-icons?${params}`, {
     signal,
@@ -2761,9 +2766,63 @@ export async function fetchSenderIcon(
   if (response.status === 204) return null;
   const source = response.headers.get("x-icon-source");
   return {
+    hash: response.headers.get("x-icon-hash"),
     blob: await response.blob(),
     source: sources.includes(source as SenderIconSource)
       ? (source as SenderIconSource)
       : null,
   };
+}
+
+/** まとめて探した結果の 1 件。 */
+export type SenderIconBatchResult =
+  /** サーバーが覚えていない (期限切れを含む)。fetchSenderIcon で取りに行く。 */
+  | { status: "unknown" }
+  /** 端末が送った known と同じ。 */
+  | { status: "same"; hash: string }
+  | { status: "none"; hash: string }
+  | {
+      status: "found";
+      hash: string;
+      source: SenderIconSource;
+      contentType: string;
+      /** 画像 (base64)。 */
+      data: string;
+    };
+
+/** まとめて探す受け口が無いサーバー (古い版)。 */
+export class SenderIconBatchUnsupported extends Error {}
+
+/**
+ * 差出人のアイコンを、サーバーが覚えているものだけからまとめて探す (サーバーは外部へ取りに行かない)。
+ * items と同じ順に返す。known は端末が覚えている画像の hash で、同じなら中身は送られない。
+ */
+export async function fetchSenderIconsBatch(
+  items: { address: string; sources: SenderIconSource[]; known?: string }[],
+  signal?: AbortSignal,
+): Promise<SenderIconBatchResult[]> {
+  let response: Response;
+  try {
+    response = await apiFetch("/v1/sender-icons/batch", {
+      method: "POST",
+      body: { items },
+      signal,
+      handle401: false,
+    });
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 404 || error.status === 405)
+    ) {
+      throw new SenderIconBatchUnsupported();
+    }
+    throw error;
+  }
+  const { icons } = (await response.json()) as {
+    icons: SenderIconBatchResult[];
+  };
+  if (!Array.isArray(icons) || icons.length !== items.length) {
+    throw new Error("差出人のアイコンの応答の件数が合いません");
+  }
+  return icons;
 }
