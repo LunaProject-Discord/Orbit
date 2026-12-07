@@ -9,6 +9,37 @@ import {
   type SenderIconService,
 } from "../lib/sender-icons.js";
 
+/** まとめて探すときの一度の件数の上限。 */
+export const MAX_BATCH_ITEMS = 200;
+
+const batchBody = z.object({
+  items: z
+    .array(
+      z.object({
+        address: z.string().min(3).max(320),
+        sources: z.array(z.string().max(16)).max(8),
+        /** 端末が覚えている画像の hash (iconHash)。同じなら中身を送らない。 */
+        known: z.string().max(64).optional(),
+      }),
+    )
+    .max(MAX_BATCH_ITEMS),
+});
+
+/**
+ * 画像の中身を表す短い値。端末は控えと一緒に覚え、まとめて探すときに送る
+ * (同じなら中身を送り直さない)。見つからなかったことは "none"。
+ */
+export function iconHash(
+  image: { source: string; contentType: string; data: Buffer } | null,
+): string {
+  if (!image) return "none";
+  return createHash("sha256")
+    .update(`${image.source}\0${image.contentType}\0`)
+    .update(image.data)
+    .digest("base64url")
+    .slice(0, 22);
+}
+
 const iconQuery = z.object({
   address: z.string().min(3).max(320),
   /** 探す取得元を、探す順にカンマ区切りで (bimi,gravatar,favicon)。 */
@@ -46,22 +77,71 @@ export function senderIconRoutes({
 }) {
   const app = new Hono<AppEnv>();
 
-  app.get("/", zValidator("query", iconQuery), async (c) => {
-    const { address, sources } = c.req.valid("query");
-    const refresh = c.req.header(ICON_REFRESH_HEADER) === "1";
-    let wanted = [
+  /** 頼まれた取得元から、知らないものと重なりを除き、Gravatar は設定で許したときだけ残す。 */
+  const pickSources = (sources: string[], gravatar: boolean): IconSource[] =>
+    [
       ...new Set(
         sources
-          .split(",")
           .map((item) => item.trim())
           .filter((item): item is IconSource =>
             ICON_SOURCES.includes(item as IconSource),
           ),
       ),
-    ];
-    if (wanted.includes("gravatar") && !(await allowGravatar(c.var.user.id))) {
-      wanted = wanted.filter((source) => source !== "gravatar");
+    ].filter((source) => gravatar || source !== "gravatar");
+
+  /**
+   * 一覧に出す差出人のアイコンを、サーバーが覚えているものだけからまとめて返す
+   * (1 件ずつ問い合わせると、一覧を開いてからアイコンがそろうまで時間がかかるため)。
+   * 外部へは取りに行かず、覚えていないものは "unknown" を返すので、端末はそれだけを GET で取りに行く。
+   */
+  app.post("/batch", zValidator("json", batchBody), async (c) => {
+    const { items } = c.req.valid("json");
+    const gravatar =
+      items.some((item) => item.sources.includes("gravatar")) &&
+      (await allowGravatar(c.var.user.id));
+    const picked = items.map((item) => ({
+      address: item.address,
+      sources: pickSources(item.sources, gravatar),
+    }));
+    let found: Awaited<ReturnType<SenderIconService["findCached"]>>;
+    try {
+      found = await icons.findCached(picked);
+    } catch (error) {
+      console.error("差出人のアイコンをまとめて探せませんでした", error);
+      found = picked.map(() => "unknown");
     }
+    return c.json(
+      {
+        icons: found.map((image, index) => {
+          if (image === "unknown") return { status: "unknown" as const };
+          const hash = iconHash(image);
+          if (items[index]?.known === hash) {
+            return { status: "same" as const, hash };
+          }
+          if (!image) return { status: "none" as const, hash };
+          return {
+            status: "found" as const,
+            hash,
+            source: image.source,
+            contentType: image.contentType,
+            data: image.data.toString("base64"),
+          };
+        }),
+      },
+      200,
+      { "cache-control": "no-store" },
+    );
+  });
+
+  app.get("/", zValidator("query", iconQuery), async (c) => {
+    const { address, sources } = c.req.valid("query");
+    const refresh = c.req.header(ICON_REFRESH_HEADER) === "1";
+    const requested = sources.split(",");
+    const wanted = pickSources(
+      requested,
+      requested.some((item) => item.trim() === "gravatar") &&
+        (await allowGravatar(c.var.user.id)),
+    );
     let image: Awaited<ReturnType<SenderIconService["find"]>> = null;
     try {
       image =
@@ -79,7 +159,12 @@ export function senderIconRoutes({
       .update(image ? image.data : Buffer.alloc(0))
       .digest("base64url")
       .slice(0, 22)}"`;
-    const cache = { "cache-control": CACHE_CONTROL, etag };
+    // 端末が控えと一緒に覚え、次にまとめて探すときに送る (iconHash)。
+    const cache = {
+      "cache-control": CACHE_CONTROL,
+      etag,
+      "x-icon-hash": iconHash(image),
+    };
     if (c.req.header("if-none-match") === etag) return c.body(null, 304, cache);
     if (!image) return c.body(null, 204, cache);
     return c.body(new Uint8Array(image.data), 200, {

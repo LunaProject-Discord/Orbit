@@ -9,7 +9,12 @@ vi.mock("@/lib/api", async (original) => ({
   fetchSenderIcon: vi.fn(async () => ({
     blob: new Blob(["x"]),
     source: iconSource,
+    hash: null,
   })),
+  // サーバーが覚えていないことにして、1 件ずつ取りに行かせる。
+  fetchSenderIconsBatch: vi.fn(async (items: unknown[]) =>
+    items.map(() => ({ status: "unknown" })),
+  ),
 }));
 
 const {
@@ -34,7 +39,7 @@ async function render(node: React.ReactNode) {
   });
   for (let i = 0; i < 5; i++) {
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
   return { container, root };

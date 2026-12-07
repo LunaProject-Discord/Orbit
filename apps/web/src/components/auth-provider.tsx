@@ -38,6 +38,7 @@ import {
 import { releasePush } from "@/lib/notifications";
 import { clearOffline, openOffline } from "@/lib/offline";
 import { signInWithPasskey } from "@/lib/passkey";
+import { clearSenderIcons } from "@/lib/sender-icon";
 
 const USER_KEY = "mail.user";
 
@@ -110,6 +111,8 @@ function forgetUser(): void {
   }
   if (user) void clearOffline(user.id);
   if (user) void clearCalendarOffline(user.id);
+  // 差出人のアイコンの控え (やり取りの相手のドメインが分かる) も消す。
+  void clearSenderIcons();
 }
 
 import { isAppOAuthReturn, usesAppOAuth } from "@/lib/native/oauth";

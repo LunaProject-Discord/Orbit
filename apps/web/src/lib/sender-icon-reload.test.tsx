@@ -13,8 +13,12 @@ vi.mock("@/lib/api", async (original) => ({
       options?: { refresh?: boolean },
     ) => {
       calls.push({ address, refresh: options?.refresh === true });
-      return { blob: new Blob(["x"]), source: "favicon" };
+      return { blob: new Blob(["x"]), source: "favicon", hash: "h" };
     },
+  ),
+  // サーバーが覚えていないことにして、1 件ずつ取りに行かせる。
+  fetchSenderIconsBatch: vi.fn(async (items: unknown[]) =>
+    items.map(() => ({ status: "unknown" })),
   ),
 }));
 
@@ -34,7 +38,7 @@ function Icon({ address }: { address: string }) {
 async function flush() {
   for (let i = 0; i < 5; i++) {
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
 }

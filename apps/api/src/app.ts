@@ -181,7 +181,12 @@ export function createApp({
       ],
       // ログイン時に Better Auth が返すセッショントークンと、2 段階認証・パスキーの
       // 途中の値 (lib/auth-state.ts) をブラウザから読めるようにする。
-      exposeHeaders: ["set-auth-token", AUTH_STATE_HEADER, "X-Icon-Source"],
+      exposeHeaders: [
+        "set-auth-token",
+        AUTH_STATE_HEADER,
+        "X-Icon-Source",
+        "X-Icon-Hash",
+      ],
     }),
   );
 

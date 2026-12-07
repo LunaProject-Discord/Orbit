@@ -152,4 +152,41 @@ describe.skipIf(!adminUrl)("差出人のアイコンのキャッシュ", () => {
     await service.prefetchBimi("prefetch.example.net");
     expect(logoRequests).toBe(2);
   });
+
+  it("まとめて探す (findCached) は覚えているものだけを使い、外部へは取りに行かない", async () => {
+    let time = Date.parse("2026-12-07T00:00:00Z");
+    let requests = 0;
+    const deps: IconDeps = {
+      fetchBytes: async (url) => {
+        requests++;
+        if (url !== "https://found.example/favicon.ico") return null;
+        return { contentType: "image/png", body: PNG, url };
+      },
+      resolveTxt: async () => [],
+    };
+    const service = createSenderIconService(db, deps, () => time);
+    await service.find("a@found.example", ["favicon"]);
+    await service.find("a@missing.example", ["favicon"]);
+    const fetched = requests;
+    const items = [
+      { address: "b@found.example", sources: ["favicon" as const] },
+      { address: "b@missing.example", sources: ["favicon" as const] },
+      { address: "b@never.example", sources: ["favicon" as const] },
+      // 個人向けのドメインのファビコンは探さないので、見つからないと分かる。
+      { address: "b@gmail.com", sources: ["favicon" as const] },
+    ];
+    const found = await service.findCached(items);
+    expect(requests).toBe(fetched);
+    expect(found[0]).toMatchObject({
+      source: "favicon",
+      contentType: "image/png",
+    });
+    expect(found.slice(1)).toEqual([null, "unknown", null]);
+    // 期限が切れたものは分からない (端末が 1 件ずつ取りに行く)。
+    time += 8 * 24 * 60 * 60 * 1000;
+    expect(await service.findCached(items.slice(0, 2))).toEqual([
+      "unknown",
+      "unknown",
+    ]);
+  });
 });
