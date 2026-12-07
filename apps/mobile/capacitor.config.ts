@@ -9,6 +9,9 @@ const config: CapacitorConfig = {
     // 画面は https://localhost から配信される (API の CORS はこのオリジンを許可している)。
     // 平文の http は使わない。
     allowMixedContent: false,
+    // 2 本指の拡大縮小 (ピンチ) を WebView の標準の動きに任せる (既定は無効)。
+    // 拡大・縮小のボタンは出さない (Capacitor が setDisplayZoomControls(false) にしている)。
+    zoomEnabled: true,
   },
   plugins: {
     SplashScreen: {

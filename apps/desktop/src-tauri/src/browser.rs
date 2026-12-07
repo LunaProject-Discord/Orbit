@@ -2,8 +2,10 @@
 //!
 //! - Windows (WebView2) のブラウザーのショートカット (F5、Ctrl+P、Ctrl+F、Ctrl+U など) を止める。
 //!   同じキーへのアプリの操作は、画面側 (apps/web/src/lib/desktop/browser-keys.ts) が割り当てる。
-//!   ズーム (Ctrl+± / Ctrl+ホイール / ピンチ)、ステータスバー (リンクの URL の表示)、
+//!   ズーム (Ctrl+± / Ctrl+ホイール)、ステータスバー (リンクの URL の表示)、
 //!   スワイプでの戻る・進むは、Tauri (wry) が既定で止めている。
+//! - ピンチ (タッチパッドやタッチ画面の 2 本指の拡大縮小) は、WebView の標準の拡大に任せる
+//!   (Tauri は既定で止めているので、Windows / macOS では有効にし直す)。
 //! - 強制再読み込み (キャッシュを使わない再読み込み)。画面からは頼めないので、OS ごとの WebView に頼む。
 //! - 添付ファイルなどの保存。WebView のダウンロード (右上に出る一覧) を使わず、保存先を選ぶ画面を出す。
 
@@ -37,6 +39,38 @@ pub fn disable_browser_keys(window: &WebviewWindow) {
     });
     #[cfg(not(windows))]
     let _ = window;
+}
+
+/// ピンチでの拡大縮小を、WebView の標準の動き (画面全体をなめらかに拡大する) で行えるようにする。
+/// Ctrl+± と Ctrl+ホイールでの拡大 (ページのズーム) は止めたまま。
+/// - Windows (WebView2): Tauri の zoom_hotkeys_enabled はキーとホイールのズームも有効にするので使わず、
+///   ピンチだけを有効にする (IsPinchZoomEnabled。タッチパッドのピンチも含む)。
+/// - macOS (WKWebView): 拡大 (magnification) は既定で無効なので有効にする。
+/// - Linux (WebKitGTK): 設定は無い (WebKitGTK の既定の動きのまま)。
+pub fn enable_pinch_zoom(window: &WebviewWindow) {
+    let _ = window.with_webview(|webview| {
+        #[cfg(windows)]
+        unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings5;
+            use windows::core::Interface;
+            let Ok(core) = webview.controller().CoreWebView2() else {
+                return;
+            };
+            let Ok(settings) = core.Settings() else {
+                return;
+            };
+            if let Ok(settings) = settings.cast::<ICoreWebView2Settings5>() {
+                let _ = settings.SetIsPinchZoomEnabled(true);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        unsafe {
+            let view: &objc2_web_kit::WKWebView = &*webview.inner().cast();
+            view.setAllowsMagnification(true);
+        }
+        #[cfg(target_os = "linux")]
+        let _ = webview;
+    });
 }
 
 /// キャッシュを使わずに、画面を読み込み直す。

@@ -21,6 +21,7 @@ import { startsDrawerOpen } from "@/lib/drawer-swipe";
 import {
   insideSidewaysScroller,
   insideTextField,
+  pinchZoomed,
   shouldCommit,
   swipeAxis,
 } from "@/lib/swipe";
@@ -166,7 +167,8 @@ export function PeriodSwipe({
         return;
       }
       const touch = event.touches[0];
-      if (!touch || insideTextField(event.target)) return;
+      // 標準のピンチで拡大している間の 1 本指の動きは、拡大した画面の見る場所を動かす。
+      if (!touch || insideTextField(event.target) || pinchZoomed()) return;
       if (
         latest.current.axis === "x" &&
         (startsDrawerOpen(touch.clientX, window.innerWidth) ||
@@ -314,7 +316,13 @@ export function PeriodSwipe({
 
     const onWheel = (event: WheelEvent) => {
       // Ctrl (タッチパッドのつまむ動きも Ctrl 付きで届く) はページの拡大縮小に任せる。
-      if (event.ctrlKey || event.metaKey || insideTextField(event.target)) {
+      // 標準のピンチで拡大している間の横の動きは、拡大した画面の見る場所を動かす。
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        insideTextField(event.target) ||
+        pinchZoomed()
+      ) {
         return;
       }
       const own = latest.current.axis;
@@ -429,8 +437,10 @@ export function PeriodSwipe({
       ref={rootRef}
       className={cn(
         "flex min-h-0 flex-col overflow-hidden",
-        // 決めた向きの動きは、ブラウザーのスクロールにせずこの枠で受け取る。
+        // 決めた向きの動きは、ブラウザーのスクロールにせずこの枠で受け取る
+        // (2 本指の拡大縮小は、ブラウザーの標準の動きに任せる)。
         axis === "x" ? "touch-pan-y" : "touch-pan-x",
+        "touch-pinch-zoom",
         className,
       )}
     >

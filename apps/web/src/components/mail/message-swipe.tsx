@@ -15,6 +15,7 @@ import { startsDrawerOpen } from "@/lib/drawer-swipe";
 import {
   insideSidewaysScroller,
   insideTextField,
+  pinchZoomed,
   shouldCommit,
   swipeAxis,
   swipeThreshold,
@@ -408,6 +409,8 @@ export function MessageSwipe({
     const wheeling = wheelState.current;
     if (!state.wheel || state.disabled) return "off";
     if (event.ctrlKey || event.deltaMode !== 0) return "not-trackpad";
+    // 標準のピンチで拡大している間の横の動きは、拡大した画面の見る場所を動かす。
+    if (!wheeling.active && pinchZoomed()) return "zoomed";
     const finish = (): string => {
       if (wheeling.endTimer) clearTimeout(wheeling.endTimer);
       wheeling.endTimer = null;
@@ -529,6 +532,8 @@ export function MessageSwipe({
         return;
       }
       if (state.disabled || (!state.left && !state.right)) return;
+      // 標準のピンチで拡大している間の 1 本指の横の動きは、拡大した画面の見る場所を動かす。
+      if (pinchZoomed()) return;
       // 位置は画面を基準に読む (iframe の中と外で同じになり、中身をずらしても変わらない)。
       const x = touch.screenX - window.screenX;
       if (x < EDGE_PX || x > window.innerWidth - EDGE_PX) return;

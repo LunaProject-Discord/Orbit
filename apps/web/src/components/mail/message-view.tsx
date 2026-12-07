@@ -125,10 +125,7 @@ import {
   withoutInvitePart,
 } from "@/lib/attachments";
 import {
-  bindPinch,
   bodyZoom,
-  keepFocus,
-  scrollParentOf,
   setBodyFitOverride,
   useBodyFitOverride,
   zoomStyle,
@@ -2060,22 +2057,16 @@ function BodyFrame({
   urls.current = embeddedUrls;
   const fitting = useRef(autoFit);
   fitting.current = autoFit;
-  /** 指で拡大縮小した分 (幅に合わせた倍率に掛ける)。幅に合わせるかを切り替えたら元に戻す。 */
-  const scale = useRef(1);
-  /** 文書に付けた、指で拡大縮小する処理を外す。 */
-  const unbindPinch = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
       observer.current?.disconnect();
       unbindSwipe.current?.();
-      unbindPinch.current?.();
     },
     [],
   );
-  // 幅に合わせるかを切り替えたら、指で変えた倍率を戻して決め直す。
+  // 幅に合わせるかを切り替えたら、倍率を決め直す。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切り替えたときだけ行う
   useEffect(() => {
-    scale.current = 1;
     refit.current?.();
   }, [autoFit]);
 
@@ -2105,14 +2096,14 @@ function BodyFrame({
     /**
      * 枠より横に長い本文 (幅を固定したメールなど) は、枠の幅に収まるよう全体を縮める
      * (設定かメールごとにオフにできる)。縮めすぎると読めないので MIN_FIT_ZOOM までにとどめ、
-     * 残りは横にスクロールする。指で拡大縮小した分 (scale) は、その倍率に掛ける。
+     * 残りは横にスクロールする。2 本指やトラックパッドのピンチでの拡大縮小は、ブラウザー / OS の
+     * 標準の拡大 (画面全体を拡大する) に任せる (自前で受け取ると、なめらかに動かず、
+     * WebView によってはトラックパッドのピンチが届かない)。
      * 縮める前の幅を測り直すのは、幅が変わったとき、中身の幅が変わったとき、
      * 画像を読み込んだときだけにする (測るたびに大きさが変わり、大きさの監視が回り続けるのを避ける)。
      */
     /** 最後に倍率を決めた直後の、中身の幅。変わっていたら倍率を決め直す。 */
     let fitted = 0;
-    /** 最後に決めた倍率と、指で変えられる範囲。 */
-    let zoomed = { zoom: 1, base: 1, min: 1, max: 1 };
     const fit = () => {
       const before = root.style.zoom;
       root.style.zoom = "";
@@ -2125,13 +2116,9 @@ function BodyFrame({
         natural > available + 1
           ? natural + (Number.isFinite(gutter) ? gutter : 0)
           : natural;
-      zoomed = bodyZoom({
-        natural: wanted,
-        available,
-        fit: fitting.current,
-        scale: scale.current,
-      });
-      const next = zoomStyle(zoomed.zoom);
+      const next = zoomStyle(
+        bodyZoom({ natural: wanted, available, fit: fitting.current }),
+      );
       root.style.zoom = next;
       fitted = root.scrollWidth;
       if (next !== before) {
@@ -2200,35 +2187,6 @@ function BodyFrame({
       },
       true,
     );
-    /**
-     * 倍率を変える。focusX / focusY は指の間 (枠の左上から、枠の中の座標) で、
-     * そこにあった中身が同じ場所に残るよう、枠の中の横のスクロールと外側の縦のスクロールを合わせる。
-     */
-    const zoomTo = (wantedZoom: number, focusX: number, focusY: number) => {
-      const from = zoomed.zoom;
-      const target = Math.min(zoomed.max, Math.max(zoomed.min, wantedZoom));
-      if (Math.abs(target - from) < 0.001 || zoomed.base <= 0) return;
-      const scrollX = view.scrollX;
-      const scrollY = view.scrollY;
-      scale.current = target / zoomed.base;
-      fit();
-      update();
-      const ratio = zoomed.zoom / from;
-      view.scrollTo(
-        keepFocus(scrollX, focusX, ratio),
-        keepFocus(scrollY, focusY, ratio),
-      );
-      // 本文の枠は中身の高さまで伸びるので、縦は外側のスクロールで合わせる。
-      const outer = scrollParentOf(element);
-      if (outer && root.style.overflowY !== "auto") {
-        outer.scrollTop += (scrollY + focusY) * (ratio - 1);
-      }
-    };
-    unbindPinch.current?.();
-    unbindPinch.current = bindPinch(doc, {
-      zoom: () => zoomed.zoom,
-      zoomTo,
-    });
   };
   const measureLatest = useRef(measure);
   measureLatest.current = measure;

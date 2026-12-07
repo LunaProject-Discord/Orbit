@@ -393,6 +393,7 @@ pub(crate) fn create_window(
         window_memory::track(app, &window, kind);
     }
     browser::disable_browser_keys(&window);
+    browser::enable_pinch_zoom(&window);
     // Windows のタスクバーで、アプリごとに別のボタン (そのアプリのアイコン) にする。
     taskbar::assign(app, &window, product);
     Ok(window)
