@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema.js";
 
+export * from "./account-photos.js";
 export * from "./calendar-imip.js";
 export * from "./calendar-store.js";
 export * from "./holiday-calendars.js";

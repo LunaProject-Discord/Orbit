@@ -4,11 +4,13 @@ import {
   GoogleAccessTokenSource,
   type GoogleOAuthConfig,
   GoogleOAuthError,
+  hasGoogleProfileScope,
   legacyTlsOptions,
 } from "@orbit/core";
 import { accounts, type Database, mailboxes } from "@orbit/db";
 import { and, eq } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
+import { AccountPhotoRefresher } from "./account-photo-refresh.js";
 import {
   AttachmentRequests,
   ImapAttachmentDownloader,
@@ -142,6 +144,8 @@ export class AccountSync {
   private tokens: GoogleAccessTokenSource | null = null;
   /** 書く手が止まるのを待っている下書きを、メールサーバーへ置きに戻るためのタイマー。 */
   private draftTimer: NodeJS.Timeout | null = null;
+  /** Google でログインしたアカウントのプロフィール写真を、1 日に 1 回ほど確かめ直す。 */
+  private readonly photo: AccountPhotoRefresher;
 
   constructor(
     private readonly db: Database,
@@ -152,6 +156,21 @@ export class AccountSync {
     /** Gmail の OAuth2 用。未設定なら、OAuth2 の Gmail アカウントはエラーになる。 */
     private readonly google: GoogleOAuthConfig | null = null,
   ) {
+    this.photo = new AccountPhotoRefresher(db, account, async () => {
+      // profile の権限が無い (写真を使う前に追加した) アカウントは、ログインし直すまで取らない。
+      if (
+        account.provider !== "gmail" ||
+        account.authType !== "oauth2" ||
+        !account.oauthScopes ||
+        !hasGoogleProfileScope(account.oauthScopes)
+      ) {
+        return null;
+      }
+      const credentials = await this.credentials();
+      return "accessToken" in credentials
+        ? { kind: "google", accessToken: credentials.accessToken }
+        : null;
+    });
     this.watcher = new FolderWatcher(
       () => this.createClient(),
       () => this.requestFocusSync("forced"),
@@ -857,6 +876,7 @@ export class AccountSync {
     const periodic = setInterval(() => {
       this.forceFolders = true;
       this.requestSync();
+      void this.photo.maybeRefresh();
     }, PERIODIC_SYNC_MS);
     const folderPoll = setInterval(() => {
       // NOTIFY で全フォルダの通知が届いている間は、取りこぼしに備えた確認だけにする。
@@ -876,6 +896,7 @@ export class AccountSync {
       this.log("IMAP に接続しました");
       await syncMailboxList(this.db, client, this.account);
       this.foldersDue = true;
+      void this.photo.maybeRefresh();
       // つなぎ直せたので、接続を張れずに減らしていた本数を元に戻す。
       this.push.reset();
       let healthy = false;

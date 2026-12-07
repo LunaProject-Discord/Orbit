@@ -93,6 +93,7 @@ import {
   accountColorStyle,
 } from "@/lib/account-colors";
 import { type AccountIconName, AccountMark } from "@/lib/account-icons";
+import { showsAccountPhoto, useAccountPhoto } from "@/lib/account-photo";
 import type { CalendarStartView } from "@/lib/api";
 import {
   type Account,
@@ -2376,6 +2377,41 @@ function Section(props: {
   );
 }
 
+/** プロフィール写真が無いときの説明。Google で写真の権限が無ければ、ログインし直すボタンを出す。 */
+function AccountPhotoMissing({
+  account,
+  onReauth,
+}: {
+  account: Account;
+  onReauth: Props["onReauth"];
+}) {
+  if (account.photoConsent === "required") {
+    return (
+      <>
+        <p className="text-muted-foreground text-xs max-sm:text-sm">
+          写真を使うには、Google にログインし直してください。
+          メールやカレンダーは、ログインし直さなくてもこのまま使えます。
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:h-10"
+          onClick={() => onReauth(account)}
+        >
+          Google にログインし直す
+        </Button>
+      </>
+    );
+  }
+  return (
+    <p className="text-muted-foreground text-xs max-sm:text-sm">
+      {account.photoConsent === "granted"
+        ? "このアカウントにはプロフィール写真がありません。"
+        : "このアカウントからはプロフィール写真を取得できません。"}
+    </p>
+  );
+}
+
 /** 表示名・アイコン・色の見出し。Label (leading-none) と同じ高さにそろえる。 */
 const FIELD_LABEL_CLASS = "font-medium text-sm leading-none";
 
@@ -2425,14 +2461,25 @@ function AccountCard({
     if (next === account.color) return;
     saveNow({ color: next });
   };
+  const photoUrl = useAccountPhoto(account.id, account.photoHash);
+  const photoShown = showsAccountPhoto(account);
   const chooseIcon = (next: AccountIconName | null) => {
+    // 「アイコンを外す」は、写真も出さずに色の点にする。
+    if (next === null) {
+      if (account.icon !== null || photoShown) {
+        saveNow({ icon: null, photoIcon: false });
+      }
+      return;
+    }
     if (next === account.icon) return;
     saveNow({ icon: next });
   };
+  const choosePhoto = () => saveNow({ icon: null, photoIcon: true });
   const saveNow = (
     patch:
       | { color: string | null }
       | { icon: AccountIconName | null }
+      | { icon: null; photoIcon: boolean }
       | { allowLegacyTls: boolean }
       | { pushConnections: number | null }
       | { popLeaveOnServer: boolean }
@@ -2495,6 +2542,22 @@ function AccountCard({
             colorClass={ACCOUNT_TEXT_CLASS}
             dotClass={ACCOUNT_DOT_CLASS}
             colorStyle={accountColorStyle(color)}
+            photo={
+              account.photoConsent === undefined
+                ? undefined
+                : {
+                    url: photoUrl,
+                    selected:
+                      account.icon === null && account.photoIcon !== false,
+                    onSelect: choosePhoto,
+                    missing: (
+                      <AccountPhotoMissing
+                        account={account}
+                        onReauth={onReauth}
+                      />
+                    ),
+                  }
+            }
           />
         </div>
         <div className="order-first flex min-w-0 basis-full flex-col gap-2 sm:order-none sm:flex-1 sm:basis-0">

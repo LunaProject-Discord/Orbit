@@ -16,6 +16,7 @@ import {
   GoogleOAuthError,
   hasGmailScope,
   hasGoogleCalendarScope,
+  hasGoogleProfileScope,
   hasMicrosoftCalendarScope,
   hasMicrosoftMailScope,
   ICLOUD_CALDAV_URL,
@@ -28,12 +29,15 @@ import {
   resolvesToPrivateAddress,
 } from "@orbit/core";
 import {
+  type AccountPhotoSource,
+  accountPhotos,
   accounts,
   changes,
   mailboxes,
   messages,
   outbox,
   popMessages,
+  refreshAccountPhoto,
 } from "@orbit/db";
 import {
   and,
@@ -217,8 +221,10 @@ const updateAccountBody = z
     displayName: z.string().max(200).nullable().optional(),
     /** 画面でアカウントを見分ける色。null なら並び順から決める。 */
     color: z.string().regex(ACCOUNT_COLOR).nullable().optional(),
-    /** 画面でアカウントに付けるアイコン。null なら色の点を出す。 */
+    /** 画面でアカウントに付けるアイコン。null なら色の点 (photoIcon なら写真) を出す。 */
     icon: accountIcon.nullable().optional(),
+    /** アイコンを選んでいないとき、プロフィール写真を出す。false なら写真があっても色の点。 */
+    photoIcon: z.boolean().optional(),
     /** 古い TLS のサーバーへの接続を許す。IMAP / SMTP のアカウントでだけ変えられる。 */
     allowLegacyTls: z.boolean().optional(),
     /**
@@ -275,6 +281,8 @@ const publicColumns = {
   sortOrder: accounts.sortOrder,
   color: accounts.color,
   icon: accounts.icon,
+  photoIcon: accounts.photoIcon,
+  photoHash: accounts.photoHash,
   composeFormat: accounts.composeFormat,
   mailEnabled: accounts.mailEnabled,
   calendarEnabled: accounts.calendarEnabled,
@@ -339,7 +347,30 @@ export function publicAccount({
     hasCalendarSource: caldavUrl !== null,
     calendarConsent: calendarConsentOf({ ...row, oauthScopes }),
     mailConsent: mailConsentOf({ ...row, oauthScopes }),
+    photoConsent: photoConsentOf({ ...row, oauthScopes }),
   };
+}
+
+/**
+ * プロフィール写真を取るための同意の状態 (calendarConsentOf と同じ形)。
+ * - granted: Microsoft (User.Read で取れる)、または Google で profile の権限を許可済み。
+ * - required: Google でログインしたが profile の権限が無い (写真を使う前に追加したアカウント)。
+ *   ログインし直すと取れる。
+ * - not_applicable: 写真の取得元が無いアカウント (パスワードでつなぐものなど)。
+ */
+export function photoConsentOf(
+  row: Pick<
+    typeof accounts.$inferSelect,
+    "provider" | "authType" | "protocol" | "oauthScopes"
+  >,
+): CalendarConsent {
+  if (row.protocol === "graph") return "granted";
+  if (row.provider === "gmail" && row.authType === "oauth2") {
+    return row.oauthScopes && hasGoogleProfileScope(row.oauthScopes)
+      ? "granted"
+      : "required";
+  }
+  return "not_applicable";
 }
 
 /**
@@ -478,6 +509,32 @@ export function accountRoutes(
   const verifyImap = overrides.verifyImap ?? defaultVerifyImap;
   const verifyPop3 = overrides.verifyPop3 ?? defaultVerifyPop3;
   const fetchImpl = overrides.fetchImpl ?? fetch;
+
+  /**
+   * ログインし直した (または追加した) アカウントのプロフィール写真を、受け取ったばかりの
+   * アクセストークンで取る。応答は待たせない (取れたら変更履歴で端末に知らせる)。
+   * 写真が取れなくてもアカウントは使えるので、失敗は記録するだけ。
+   */
+  function fetchPhotoAfterLogin(
+    account: { id: string },
+    source: AccountPhotoSource,
+  ) {
+    void (async () => {
+      const [row] = await db
+        .select({ userId: accounts.userId })
+        .from(accounts)
+        .where(eq(accounts.id, account.id));
+      if (!row) return;
+      await refreshAccountPhoto(
+        db,
+        { id: account.id, userId: row.userId },
+        source,
+        fetchImpl,
+      );
+    })().catch((error) => {
+      console.error("アカウントの写真を取得できませんでした。", error);
+    });
+  }
 
   /** 受信のサーバー (IMAP または POP3) へ、実際にログインできるかを確かめる。 */
   function verifyIncoming(
@@ -961,6 +1018,7 @@ export function accountRoutes(
 
       let refreshToken: string;
       let scope: string;
+      let accessToken: string;
       let profile: Awaited<ReturnType<typeof fetchMicrosoftProfile>>;
       try {
         const tokens = await exchangeMicrosoftCode(
@@ -977,6 +1035,7 @@ export function accountRoutes(
         }
         refreshToken = tokens.refreshToken;
         scope = tokens.scope;
+        accessToken = tokens.accessToken;
         profile = await fetchMicrosoftProfile(tokens.accessToken, fetchImpl);
       } catch (error) {
         const detail = error instanceof Error ? error.message : "";
@@ -1078,6 +1137,10 @@ export function accountRoutes(
       if (!result) {
         return c.json({ error: "account_exists" }, 409);
       }
+      fetchPhotoAfterLogin(result.account, {
+        kind: "microsoft",
+        accessToken,
+      });
       return c.json(
         {
           account: publicAccount(result.account),
@@ -1171,6 +1234,7 @@ export function accountRoutes(
       const preset = MAIL_PROVIDER_PRESETS.gmail;
       let refreshToken: string;
       let scope: string;
+      let accessToken: string;
       let email: string;
       try {
         const tokens = await exchangeGoogleCode(
@@ -1196,6 +1260,7 @@ export function accountRoutes(
         }
         refreshToken = tokens.refreshToken;
         scope = tokens.scope;
+        accessToken = tokens.accessToken;
         email = await fetchGoogleEmail(tokens.accessToken, fetchImpl);
         // Google Workspace では管理者が IMAP を止めていることがある。保存する前に確かめる
         // (メールを使うときだけ)。
@@ -1321,6 +1386,9 @@ export function accountRoutes(
       if (!result) {
         return c.json({ error: "account_exists" }, 409);
       }
+      if (hasGoogleProfileScope(scope)) {
+        fetchPhotoAfterLogin(result.account, { kind: "google", accessToken });
+      }
       return c.json(
         {
           account: publicAccount(result.account),
@@ -1422,6 +1490,9 @@ export function accountRoutes(
               : {}),
             ...(body.color !== undefined ? { color: body.color } : {}),
             ...(body.icon !== undefined ? { icon: body.icon } : {}),
+            ...(body.photoIcon !== undefined
+              ? { photoIcon: body.photoIcon }
+              : {}),
             ...(body.allowLegacyTls !== undefined
               ? { allowLegacyTls: body.allowLegacyTls }
               : {}),
@@ -1715,6 +1786,40 @@ export function accountRoutes(
     // 操作を積んだときと同じ知らせ。同期ワーカーはキューを処理したあと、全フォルダを確認する。
     await db.execute(sql`select pg_notify(${CHANNEL_OUTBOX}, ${id})`);
     return c.body(null, 204);
+  });
+
+  /**
+   * アカウントのプロフィール写真。本人のアカウントだけ。写真が無ければ 404。
+   * 端末は accounts の photoHash を ?v= に付けて取るので、同じ URL の中身は変わらない。
+   */
+  app.get("/:id/photo", zValidator("param", idParam), async (c) => {
+    const { id } = c.req.valid("param");
+    const [row] = await db
+      .select({
+        contentType: accountPhotos.contentType,
+        data: accountPhotos.data,
+        hash: accountPhotos.hash,
+      })
+      .from(accountPhotos)
+      .innerJoin(accounts, eq(accountPhotos.accountId, accounts.id))
+      .where(and(eq(accounts.id, id), eq(accounts.userId, c.var.user.id)));
+    if (!row?.data || !row.contentType || !row.hash) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const etag = `"${row.hash}"`;
+    const headers = {
+      "Cache-Control": "private, max-age=86400",
+      ETag: etag,
+      "X-Photo-Hash": row.hash,
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (c.req.header("if-none-match") === etag) {
+      return c.body(null, 304, headers);
+    }
+    return c.body(new Uint8Array(row.data), 200, {
+      ...headers,
+      "Content-Type": row.contentType,
+    });
   });
 
   app.get("/:id/mailboxes", zValidator("param", idParam), async (c) => {

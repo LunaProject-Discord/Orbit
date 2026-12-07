@@ -645,8 +645,21 @@ export const accounts = pgTable(
     sortOrder: integer(),
     /** 画面でアカウントを見分ける色の名前 (sky など)。選んでいなければ null で、並び順から決まる。 */
     color: text(),
-    /** 画面でアカウントに付けるアイコンの名前。選んでいなければ null (色の点を出す)。 */
+    /**
+     * 画面でアカウントに付けるアイコンの名前。選んでいなければ null
+     * (プロフィール写真があり photoIcon が true なら写真、無ければ色の点を出す)。
+     */
     icon: text(),
+    /**
+     * アイコン (icon) を選んでいないとき、プロフィール写真 (account_photos) を出す。
+     * 利用者が「アイコンを外す」を選ぶと false になり、写真があっても色の点を出す。
+     */
+    photoIcon: boolean().notNull().default(true),
+    /**
+     * プロフィール写真 (account_photos.data) の中身を表す値。写真が無ければ null。
+     * 端末はこれが変わったときだけ写真を取り直す。
+     */
+    photoHash: text(),
     /**
      * このアカウントから書くメールの形式。html は書式付き、text はテキストだけ。
      * null なら利用者の既定 (user_settings.compose_format) に従う。
@@ -1401,6 +1414,28 @@ export const signatureRules = pgTable(
     index("signature_rules_user_idx").on(t.userId),
   ],
 );
+
+/**
+ * アカウントのプロフィール写真 (Microsoft Graph の /me/photo、Google の picture)。
+ * 利用者ごとの非公開のデータなので、利用者をまたいで共有する sender_icons とは分けて持つ。
+ * 写真が無かったことも data = null で覚え、取得を繰り返さない。
+ */
+export const accountPhotos = pgTable("account_photos", {
+  accountId: uuid()
+    .primaryKey()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  /** 取得元。microsoft、google (将来は利用者が選んだ画像の upload も)。 */
+  source: text().$type<"microsoft" | "google" | "upload">().notNull(),
+  /** 画像の種類 (image/jpeg など)。写真が無いときは null。 */
+  contentType: text(),
+  data: bytea(),
+  /** data の SHA-256 (先頭 16 文字)。accounts.photo_hash と同じ値。写真が無いときは null。 */
+  hash: text(),
+  /** 取得元での写真の目印 (Google は picture の URL)。変わっていなければ画像を取り直さない。 */
+  remoteTag: text(),
+  /** 最後に取得元へ確かめた日時。 */
+  fetchedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * 差出人のアイコン (BIMI のロゴ、Gravatar、ドメインのファビコン) のキャッシュ。

@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
   ACCOUNT_DOT_CLASS,
   ACCOUNT_TEXT_CLASS,
@@ -7,6 +7,7 @@ import {
   accountColorHex,
   accountColorStyle,
 } from "@/lib/account-colors";
+import { showsAccountPhoto, useAccountPhoto } from "@/lib/account-photo";
 import type { Account } from "@/lib/api";
 import { EMOJI_FONT_FAMILY, isEmojiIcon } from "@/lib/emoji/emoji";
 import { LucideSvg, useIconNode } from "@/lib/lucide/icons";
@@ -25,10 +26,15 @@ const SIZES = {
   sm: { box: "size-5 rounded", icon: "size-3.5", emoji: "text-xs" },
 } as const;
 
+/** マークに使うアカウントの項目。写真の項目は、渡されたときだけ使う。 */
+export type AccountMarkTarget = Pick<Account, "id" | "icon"> &
+  Partial<Pick<Account, "photoIcon" | "photoHash">>;
+
 /**
  * アカウントのマーク。アイコンか絵文字を選んでいれば、アカウントの色を薄めた背景の上に、
  * アカウントの色のアイコン (絵文字はそのままの色) を出す。
- * 選んでいない (または無くなった名前の) ときは、背景を付けずに色の点を出す。
+ * 選んでおらずプロフィール写真があれば (showsAccountPhoto)、写真を出す。
+ * どちらも無い (または無くなった名前の) ときは、背景を付けずに色の点を出す。
  */
 export function AccountMark({
   accounts,
@@ -37,11 +43,16 @@ export function AccountMark({
   className,
 }: {
   accounts: readonly Pick<Account, "id" | "color" | "createdAt">[];
-  account: Pick<Account, "id" | "icon">;
+  account: AccountMarkTarget;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
   const style = accountColorStyle(accountColorHex(accounts, account.id));
+  const photo = useAccountPhoto(
+    account.id,
+    showsAccountPhoto(account) ? account.photoHash : null,
+  );
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const emoji =
     account.icon !== null && isEmojiIcon(account.icon) ? account.icon : null;
   const node = useIconNode(emoji ? null : account.icon);
@@ -52,6 +63,27 @@ export function AccountMark({
     ACCOUNT_TINT_CLASS,
     className,
   );
+  // 写真を取っている間 (undefined) は、色を薄めた背景だけを出しておく (点から写真へ変わって見えないように)。
+  if (photo !== null && photo !== failedPhoto) {
+    return (
+      <span
+        aria-hidden="true"
+        style={style}
+        className={cn(box, "overflow-hidden")}
+      >
+        {photo && (
+          // biome-ignore lint/performance/noImgElement: 取得済みの blob を表示するだけなので、画像の最適化は要らない
+          <img
+            src={photo}
+            alt=""
+            draggable={false}
+            onError={() => setFailedPhoto(photo)}
+            className="size-full object-cover"
+          />
+        )}
+      </span>
+    );
+  }
   if (emoji) {
     return (
       <span
@@ -108,13 +140,16 @@ export function AccountListMark({
   className,
 }: {
   accounts: readonly Pick<Account, "id" | "color" | "createdAt">[];
-  account: Pick<Account, "id" | "icon">;
+  account: AccountMarkTarget;
   /** 色の点の大きさ。 */
   dotClass?: string;
   className?: string;
 }) {
   const { accountMarkStyle } = usePreferences();
-  if (accountMarkStyle === "icon" && account.icon !== null) {
+  if (
+    accountMarkStyle === "icon" &&
+    (account.icon !== null || showsAccountPhoto(account))
+  ) {
     return (
       <AccountMark
         accounts={accounts}

@@ -101,10 +101,10 @@ describe("createGoogleAuthorizeUrl / openGoogleState", () => {
 });
 
 describe("カレンダーの権限", () => {
-  it("calendar を指定しなければ、ログイン URL は今までと同じ", () => {
+  it("calendar を指定しなければ、メールの権限とログインの権限 (写真のための profile を含む) だけ", () => {
     const url = authorize();
     expect(url.searchParams.get("scope")).toBe(
-      "openid email https://mail.google.com/",
+      "openid email profile https://mail.google.com/",
     );
     expect(url.searchParams.get("scope")).toBe(GOOGLE_SCOPES.join(" "));
     expect([...url.searchParams.keys()]).toEqual([
