@@ -28,8 +28,8 @@ import {
   LayersPlusIcon,
   ListPlusIcon,
   ListXIcon,
-  PlusIcon,
   SettingsIcon,
+  UserPlusIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -784,7 +784,7 @@ export function AccountSidebar({
           </DndContext>
           {/* 追加のボタン。画面の下に固定せず、一覧の最後に並べる。 */}
           <div className="mt-1 flex flex-col gap-0.5">
-            <SidebarAddButton icon={<PlusIcon />} onClick={onAdd}>
+            <SidebarAddButton icon={<UserPlusIcon />} onClick={onAdd}>
               アカウントを追加
             </SidebarAddButton>
             <SidebarAddButton
@@ -806,7 +806,7 @@ export function AccountSidebar({
         </ContextMenuTrigger>
         <ContextMenuContent className="w-60">
           <ContextMenuItem onClick={onAdd}>
-            <PlusIcon />
+            <UserPlusIcon />
             アカウントを追加…
           </ContextMenuItem>
           <ContextMenuItem onClick={viewActions.onCreate}>

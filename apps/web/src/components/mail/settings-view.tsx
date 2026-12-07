@@ -31,7 +31,6 @@ import {
   MoonIcon,
   PaletteIcon,
   PanelLeftIcon,
-  PlusIcon,
   PointerIcon,
   RefreshCwIcon,
   RotateCcwIcon,
@@ -41,6 +40,7 @@ import {
   SunIcon,
   Trash2Icon,
   TypeIcon,
+  UserPlusIcon,
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -706,7 +706,7 @@ function AccountsPage({
       )}
       <div>
         <Button variant="outline" onClick={onAdd}>
-          <PlusIcon />
+          <UserPlusIcon />
           アカウントを追加
         </Button>
       </div>

@@ -6,10 +6,10 @@ import {
   ListChecksIcon,
   MenuIcon,
   PenSquareIcon,
-  PlusIcon,
   SearchIcon,
   Trash2Icon,
   Undo2Icon,
+  UserPlusIcon,
 } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -4623,7 +4623,7 @@ const MailView = memo(function MailView({
                           </p>
                         </div>
                         <Button onClick={() => setAddOpen(true)}>
-                          <PlusIcon />
+                          <UserPlusIcon />
                           アカウントを追加
                         </Button>
                       </div>

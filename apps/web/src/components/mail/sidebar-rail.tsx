@@ -8,8 +8,8 @@ import {
   LayersPlusIcon,
   ListPlusIcon,
   MenuIcon,
-  PlusIcon,
   SettingsIcon,
+  UserPlusIcon,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Hint } from "@/components/hint";
@@ -731,7 +731,7 @@ export function SidebarRail({
           </ContextMenuTrigger>
           <ContextMenuContent className="w-60">
             <ContextMenuItem onClick={onAdd}>
-              <PlusIcon />
+              <UserPlusIcon />
               アカウントを追加…
             </ContextMenuItem>
             <ContextMenuItem onClick={viewActions.onCreate}>
