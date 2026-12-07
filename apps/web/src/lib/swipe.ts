@@ -360,3 +360,11 @@ export function resetSwipeSettingsForTest() {
   current = null;
   saving = 0;
 }
+
+/**
+ * ブラウザー / OS の標準のピンチで画面を拡大しているか。拡大している間の横の動きは、
+ * 拡大した画面の見る場所を動かすのに使うので、スワイプとして扱わない。
+ */
+export function pinchZoomed(view: Window = window): boolean {
+  return (view.visualViewport?.scale ?? 1) > 1.01;
+}

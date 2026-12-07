@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   bodyFitOverride,
   bodyZoom,
-  keepFocus,
-  MAX_PINCH_ZOOM,
   MIN_FIT_ZOOM,
   parseOverrides,
   resetBodyFitForTest,
@@ -14,57 +12,23 @@ import {
 
 describe("bodyZoom", () => {
   it("幅に収まる本文は縮めない", () => {
-    expect(
-      bodyZoom({ natural: 300, available: 360, fit: true, scale: 1 }).zoom,
-    ).toBe(1);
+    expect(bodyZoom({ natural: 300, available: 360, fit: true })).toBe(1);
   });
 
   it("横に長い本文は枠の幅まで縮める", () => {
-    const result = bodyZoom({
-      natural: 600,
-      available: 360,
-      fit: true,
-      scale: 1,
-    });
-    expect(result.zoom).toBeCloseTo(0.6);
-    expect(result.min).toBeCloseTo(0.6);
+    expect(bodyZoom({ natural: 600, available: 360, fit: true })).toBeCloseTo(
+      0.6,
+    );
   });
 
-  it("縮めすぎない (MIN_FIT_ZOOM まで) が、指では幅に収まるまで縮められる", () => {
-    const fitted = bodyZoom({
-      natural: 1200,
-      available: 360,
-      fit: true,
-      scale: 1,
-    });
-    expect(fitted.zoom).toBe(MIN_FIT_ZOOM);
-    expect(fitted.min).toBeCloseTo(0.3);
-    const pinched = bodyZoom({
-      natural: 1200,
-      available: 360,
-      fit: true,
-      scale: 0.1,
-    });
-    expect(pinched.zoom).toBeCloseTo(0.3);
+  it("縮めすぎない (MIN_FIT_ZOOM まで)", () => {
+    expect(bodyZoom({ natural: 1200, available: 360, fit: true })).toBe(
+      MIN_FIT_ZOOM,
+    );
   });
 
-  it("オフなら元の大きさのまま。指では幅に収まるまで縮められる", () => {
-    const off = bodyZoom({
-      natural: 600,
-      available: 360,
-      fit: false,
-      scale: 1,
-    });
-    expect(off.zoom).toBe(1);
-    expect(
-      bodyZoom({ natural: 600, available: 360, fit: false, scale: 0.1 }).zoom,
-    ).toBeCloseTo(0.6);
-  });
-
-  it("広げるのは MAX_PINCH_ZOOM まで", () => {
-    expect(
-      bodyZoom({ natural: 300, available: 360, fit: true, scale: 10 }).zoom,
-    ).toBe(MAX_PINCH_ZOOM);
+  it("オフなら元の大きさのまま", () => {
+    expect(bodyZoom({ natural: 600, available: 360, fit: false })).toBe(1);
   });
 });
 
@@ -73,14 +37,6 @@ describe("zoomStyle", () => {
     expect(zoomStyle(1)).toBe("");
     expect(zoomStyle(0.66666)).toBe("0.666");
     expect(zoomStyle(2)).toBe("2");
-  });
-});
-
-describe("keepFocus", () => {
-  it("指の間の位置が同じ場所に残るよう、スクロール位置を決める", () => {
-    // 100px スクロールした枠の 50px の位置 (中身の 150px) を 2 倍にすると、中身の 300px が 50px に来る。
-    expect(keepFocus(100, 50, 2)).toBe(250);
-    expect(keepFocus(0, 10, 0.5)).toBe(0);
   });
 });
 

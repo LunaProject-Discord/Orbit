@@ -17,6 +17,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { startsDrawerOpen } from "@/lib/drawer-swipe";
 import {
   clampOffset,
+  pinchZoomed,
   type SwipeOutcome,
   shouldCommit,
   swipeAxis,
@@ -286,6 +287,8 @@ export function SwipeRow({
     const onWheel = (event: WheelEvent) => {
       const state = latest.current;
       if (state.disabled || event.ctrlKey || event.deltaMode !== 0) return;
+      // 標準のピンチで拡大している間の横の動きは、拡大した画面の見る場所を動かす。
+      if (!active && pinchZoomed()) return;
       if (isFingerUp(event)) {
         if (active) {
           lifted = true;
@@ -363,11 +366,11 @@ export function SwipeRow({
       data-swipe-direction={shown?.direction}
       data-swipe-armed={shown?.armed ? "" : undefined}
       // 縦の動きはブラウザーのスクロールに任せ、横の動きだけをここで受け取る。
-      className="relative touch-pan-y overflow-hidden"
+      className="relative touch-pan-y touch-pinch-zoom overflow-hidden"
       onPointerDown={(event) => {
         // マウスのドラッグは対象にしない (文字の選択やクリックと紛らわしい)。
         if (event.pointerType === "mouse" || !event.isPrimary) return;
-        if (disabled || (!left && !right)) return;
+        if (disabled || (!left && !right) || pinchZoomed()) return;
         // 画面の左端から始めた動きは、サイドバー (ドロワー) を開く操作に任せる。
         if (startsDrawerOpen(event.clientX, window.innerWidth)) return;
         // 前のスワイプの送り出し・戻りの途中でも、待たせずに次の動きを受け付ける。
