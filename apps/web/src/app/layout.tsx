@@ -7,6 +7,7 @@ import "gen-interface-jp/display-600.css";
 import "gen-interface-jp/display-700.css";
 import "./globals.css";
 import { AppAutofillGuard } from "@/components/app-autofill-guard";
+import { AppPageZoomGuard } from "@/components/app-page-zoom-guard";
 import { AppUpdateBoot } from "@/components/app-update-boot";
 import { AuthGate, AuthProvider } from "@/components/auth-provider";
 import { DesktopBoot } from "@/components/desktop/desktop-boot";
@@ -87,6 +88,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </ThemeProvider>
         <AppUpdateBoot />
         <AppAutofillGuard />
+        <AppPageZoomGuard />
       </body>
     </html>
   );
