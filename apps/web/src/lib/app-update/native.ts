@@ -38,17 +38,25 @@ function isProgress(value: unknown): value is DownloadProgress {
   );
 }
 
+export type DownloadOptions = {
+  version: string;
+  baseUrl: string;
+  /**
+   * 署名付きの一覧 (サーバーから取得した文字列のまま)。アプリ側も署名を確かめ、
+   * ここに書かれたファイルだけを取得する (画面から渡した一覧は信じない)。
+   */
+  manifest: string;
+  /** 署名を自分では確かめない古いアプリが使う、一覧のファイル。 */
+  files: ManifestFile[];
+};
+
 export type NativeUpdater = {
   platform: "desktop" | "android";
   info(): Promise<NativeUpdateInfo>;
   /** 一覧を取得する (アプリ側が取得するので、サーバーの CORS の設定は要らない)。 */
   fetchManifest(url: string): Promise<string>;
   /** 一覧のファイルを取得して確かめ、次に起動したときに使う版として置く。 */
-  download(options: {
-    version: string;
-    baseUrl: string;
-    files: ManifestFile[];
-  }): Promise<void>;
+  download(options: DownloadOptions): Promise<void>;
   /**
    * 取得の進み具合 (バイト数) を受け取る。戻り値の関数で解除する。
    * 古いアプリは送らないので、届かないこともある。
@@ -107,7 +115,7 @@ const desktopUpdater: NativeUpdater = {
   platform: "desktop",
   info: async () => normalizeInfo(await desktop("app_update_info")),
   fetchManifest: (url) => desktop<string>("app_update_fetch_manifest", { url }),
-  download: (options) => desktop("app_update_download", options),
+  download: (options) => desktop("app_update_download", { ...options }),
   onProgress: (listener) =>
     listenDesktop<unknown>(DOWNLOAD_PROGRESS_EVENT, (payload) => {
       if (isProgress(payload)) listener(payload);
@@ -119,11 +127,7 @@ const desktopUpdater: NativeUpdater = {
 type AppUpdatePlugin = {
   info(): Promise<unknown>;
   fetchManifest(options: { url: string }): Promise<{ text: string }>;
-  download(options: {
-    version: string;
-    baseUrl: string;
-    files: ManifestFile[];
-  }): Promise<void>;
+  download(options: DownloadOptions): Promise<void>;
   ready(): Promise<void>;
   apply(): Promise<void>;
   addListener(

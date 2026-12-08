@@ -2,7 +2,6 @@ package jp.lunaproject.orbit.mail;
 
 import android.content.Context;
 import android.os.SystemClock;
-import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -15,15 +14,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashSet;
+import java.util.Set;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * 画面の自動更新 (docs/app-update.md) で、画面 (apps/web/src/lib/app-update) から呼ぶ機能。
- * 一覧の署名は画面側が確かめ、ここでは一覧に書かれた SHA-256 とファイルの中身が一致するかを確かめる。
+ * 一覧の署名は画面側だけでなくここでも確かめ (WebBundles.verifyManifest)、署名のある一覧に書かれた
+ * ファイルだけを取得して、SHA-256 と中身が一致するかを確かめる。
  */
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
@@ -122,9 +125,15 @@ public class AppUpdatePlugin extends Plugin {
     public void download(PluginCall call) {
         String version = call.getString("version", "");
         String baseUrl = call.getString("baseUrl", "");
-        JSArray files = call.getArray("files");
-        if (!WebBundles.isVersion(version) || files == null) {
+        // 署名付きの一覧 (サーバーから取得した文字列のまま)。画面から渡された files は信じない。
+        String manifestText = call.getString("manifest");
+        if (!WebBundles.isVersion(version)) {
             call.reject("一覧の内容が正しくありません。");
+            return;
+        }
+        if (manifestText == null) {
+            // 署名付きの一覧を渡さない画面 (この確認より前の版) からは取得しない。
+            call.reject("更新の署名を確かめられませんでした。");
             return;
         }
         if (!downloading.compareAndSet(false, true)) {
@@ -135,11 +144,25 @@ public class AppUpdatePlugin extends Plugin {
         executor.execute(() -> {
             File temp = new File(WebBundles.root(context), ".tmp-" + version);
             try {
+                String key = BuildConfig.APP_UPDATE_PUBLIC_KEY;
+                if (key == null || key.trim().isEmpty()) throw new IOException("このビルドでは、画面の自動更新は無効です。");
+                JSONObject manifest = WebBundles.verifyManifest(manifestText, key);
+                if (!version.equals(manifest.getString("version"))) throw new IOException("版が一覧と一致しません。");
+                if (manifest.getInt("minNativeApi") > WebBundles.NATIVE_API) throw new IOException("アプリ本体の更新が必要です。");
+                JSONArray files = manifest.getJSONArray("files");
+                Set<String> seen = new HashSet<>();
+
                 WebBundles.State state = WebBundles.load(context);
                 if (state.bad.contains(version)) throw new IOException("この版は前に起動できなかったので使いません。");
                 if (version.equals(state.pending)) {
                     call.resolve();
                     return;
+                }
+                // 署名のある古い一覧を使って、前の画面へ戻させない。
+                for (String newest : new String[] { WebBundles.serving(), state.pending }) {
+                    if (newest != null && version.compareTo(newest) <= 0) {
+                        throw new IOException("いまの画面より新しい版ではありません。");
+                    }
                 }
                 // パスは "/" で始まるので、取得元 (末尾は /) からの相対にして組み立てる。
                 URL base = allowedUrl(baseUrl.endsWith("/") ? baseUrl : baseUrl + "/");
@@ -158,7 +181,7 @@ public class AppUpdatePlugin extends Plugin {
                     String path = file.getString("path");
                     String sha256 = file.getString("sha256");
                     long size = file.getLong("size");
-                    if (!WebBundles.isSafePath(path) || !sha256.matches("[0-9a-f]{64}") || size > MAX_FILE_BYTES) {
+                    if (!WebBundles.isSafePath(path) || !sha256.matches("[0-9a-f]{64}") || size > MAX_FILE_BYTES || !seen.add(path)) {
                         throw new IOException(path + ": 一覧の内容が正しくありません");
                     }
                     hasIndex |= "/index.html".equals(path);
@@ -187,12 +210,8 @@ public class AppUpdatePlugin extends Plugin {
                 if (!hasIndex) throw new IOException("一覧に index.html がありません。");
 
                 File target = WebBundles.dir(context, version);
-                if (!version.equals(WebBundles.serving())) {
-                    WebBundles.deleteRecursively(target);
-                    if (!temp.renameTo(target)) throw new IOException("保存できません: " + target);
-                } else {
-                    WebBundles.deleteRecursively(temp);
-                }
+                WebBundles.deleteRecursively(target);
+                if (!temp.renameTo(target)) throw new IOException("保存できません: " + target);
                 state = WebBundles.load(context);
                 state.pending = version;
                 WebBundles.save(context, state);

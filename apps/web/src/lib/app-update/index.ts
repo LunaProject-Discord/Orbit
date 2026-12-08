@@ -222,6 +222,7 @@ async function runCheck(): Promise<void> {
       await updater.download({
         version: manifest.version,
         baseUrl: filesBaseUrl(server),
+        manifest: text,
         files: manifest.files,
       });
     } finally {

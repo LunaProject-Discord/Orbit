@@ -81,7 +81,7 @@ afterEach(() => {
 });
 
 describe("checkForAppUpdate", () => {
-  it("新しい版があれば、変わったファイルの一覧を渡して取得させる", async () => {
+  it("新しい版があれば、署名付きの一覧を渡して取得させる", async () => {
     const module = await load("20261124000000");
     manifest = manifestText("20261125000000");
     await module.checkForAppUpdate();
@@ -91,6 +91,7 @@ describe("checkForAppUpdate", () => {
     expect(updater.download).toHaveBeenCalledWith({
       version: "20261125000000",
       baseUrl: "https://orbit.example.com/app-update/files/",
+      manifest,
       files: [{ path: "/index.html", sha256: SHA, size: 1 }],
     });
     expect(module.appUpdateState().status).toEqual({

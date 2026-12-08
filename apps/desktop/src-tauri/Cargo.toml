@@ -20,6 +20,9 @@ serde_json = "1"
 # 画面の自動更新 (src/web_bundle.rs)。版は自動更新のプラグイン (tauri-plugin-updater) が使うものと合わせる。
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# 画面の一覧の署名 (Ed25519) の確認。版は rustls と Tauri が使うもの (Cargo.lock) と合わせる。
+base64 = "0.23"
+ring = "0.17"
 sha2 = "0.10"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-deep-link = "2"

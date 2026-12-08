@@ -256,6 +256,46 @@ final class WebBundles {
         return out.toByteArray();
     }
 
+    /**
+     * 署名付きの一覧 ({ payload, signature }) の署名 (Ed25519) を公開鍵で確かめてから、中身を返す。
+     * 画面側 (apps/web/src/lib/app-update/manifest.ts) も確かめるが、画面に不正なスクリプトが
+     * 入り込んでも署名の無い画面を取り込ませないよう、ここでも確かめる。
+     */
+    static JSONObject verifyManifest(String text, String publicKey) throws IOException {
+        final String invalid = "更新の情報を読み取れませんでした。";
+        final String badSignature = "更新の署名が正しくありません。";
+        if (text == null || text.length() > 2 * 1024 * 1024) throw new IOException(invalid);
+        String payload;
+        byte[] signature;
+        byte[] key;
+        try {
+            JSONObject envelope = new JSONObject(text);
+            payload = envelope.getString("payload");
+            signature = android.util.Base64.decode(envelope.getString("signature"), android.util.Base64.DEFAULT);
+            key = android.util.Base64.decode(publicKey == null ? "" : publicKey.trim(), android.util.Base64.DEFAULT);
+        } catch (JSONException e) {
+            throw new IOException(invalid);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(badSignature);
+        }
+        if (key.length != 32 || signature.length != 64) throw new IOException(badSignature);
+        byte[] message = payload.getBytes(StandardCharsets.UTF_8);
+        if (!org.bouncycastle.math.ec.rfc8032.Ed25519.verify(signature, 0, key, 0, message, 0, message.length)) {
+            throw new IOException(badSignature);
+        }
+        try {
+            JSONObject manifest = new JSONObject(payload);
+            if (manifest.optInt("format", 0) != 1 || !isVersion(manifest.optString("version", ""))) {
+                throw new IOException(invalid);
+            }
+            manifest.getInt("minNativeApi");
+            manifest.getJSONArray("files");
+            return manifest;
+        } catch (JSONException e) {
+            throw new IOException(invalid);
+        }
+    }
+
     static String sha256(byte[] bytes) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
