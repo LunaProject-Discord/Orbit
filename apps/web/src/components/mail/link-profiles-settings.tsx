@@ -107,12 +107,17 @@ export function LinkProfilesSettings({
   const desktop = isDesktopApp();
   const choices = useLinkProfileChoices();
   const [browsers, setBrowsers] = useState<LinkBrowser[] | null>(null);
+  // アプリ本体がプロファイルの一覧に対応していない (画面だけ先に新しくなった古い本体)。
+  const [needsAppUpdate, setNeedsAppUpdate] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const reload = useCallback(() => {
     setLoading(true);
     void listLinkBrowsers()
-      .then((list) => setBrowsers(list ?? []))
+      .then((list) => {
+        setNeedsAppUpdate(list === null);
+        setBrowsers(list ?? []);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -162,10 +167,17 @@ export function LinkProfilesSettings({
           <RefreshCwIcon />
           プロファイルを読み直す
         </Button>
-        {browsers !== null && browsers.length === 0 && (
+        {needsAppUpdate ? (
           <p className="text-muted-foreground text-xs">
-            この端末では、プロファイルを選べるブラウザーが見つかりませんでした。
+            プロファイルを選ぶには、アプリ本体の更新が必要です。更新するまでは、リンクは既定のブラウザーで開きます。
           </p>
+        ) : (
+          browsers !== null &&
+          browsers.length === 0 && (
+            <p className="text-muted-foreground text-xs">
+              この端末では、プロファイルを選べるブラウザーが見つかりませんでした。
+            </p>
+          )
         )}
       </div>
     </section>
