@@ -284,10 +284,12 @@ export function buildSrcDoc(
     // 縦のスクロールは外側 (メール表示) で行うので、枠の中には縦のバーを出さない。
     // 高さは BodyFrame が中身に合わせる。
     // html と body の高さの指定 (100% など) は外す。残すと、枠を伸ばすたびに中身も伸びて高さが定まらない。
+    // メール側が同じ指定を !important で書いていても負けないよう、セレクターを強くする
+    // (:not(#_) は ID 1 つ分の強さになる。同じ強さだと、後ろにあるメール側の指定が勝つ)。
     ...stylesheets.map(
       (url) => `<link rel="stylesheet" href="${url.replaceAll("&", "&amp;")}">`,
     ),
-    `<style>html{background:#fff;color:#111;overflow-y:hidden}html,body{height:auto!important}body{margin:16px;${style};overflow-wrap:anywhere}img{max-width:100%;height:auto}${extraCss}</style>`,
+    `<style>html{background:#fff;color:#111;overflow-y:hidden}html:not(#_),html:not(#_)>body{height:auto!important}body{margin:16px;${style};overflow-wrap:anywhere}img{max-width:100%;height:auto}${extraCss}</style>`,
     // パソコンだけ。スマホやタブレットは OS のバーのまま (アプリ側の globals.css と同じ)。
     typeof document !== "undefined" &&
     document.documentElement.hasAttribute(DESKTOP_SCROLLBARS_ATTRIBUTE)
@@ -2159,6 +2161,13 @@ function BodyFrame({
     const body = doc.body;
     if (!element || !view || !body) return;
     measured.current = doc;
+    // 高さの指定は buildSrcDoc のスタイルで外しているが、メール側の style 属性に !important で
+    // 書かれていると、そちらが勝つ。属性のほうも外しておく。
+    for (const target of [doc.documentElement, body]) {
+      if (target.style.getPropertyPriority("height") === "important") {
+        target.style.removeProperty("height");
+      }
+    }
     patchCidReferences(doc, urls.current);
     unbindSwipe.current?.();
     unbindSwipe.current = bindSwipe?.(doc) ?? null;
