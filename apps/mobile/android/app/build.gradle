@@ -61,6 +61,9 @@ dependencies {
     implementation project(':capacitor-android')
     // 新着メールの知らせの受け口 (OrbitMessagingService) が使う。
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    // 画面の自動更新の一覧の署名 (Ed25519) を確かめる (WebBundles.verifyManifest)。
+    // Android 標準の Ed25519 は新しい OS にしか無いので、どの OS でも同じに動くものを使う。
+    implementation "org.bouncycastle:bcprov-jdk18on:$bouncyCastleVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

@@ -15,4 +15,5 @@ ext {
     cordovaAndroidVersion = '14.0.1'
     // プッシュ通知のプラグインと同じ版を使う (プラグインもこの値を読む)。
     firebaseMessagingVersion = '25.0.1'
+    bouncyCastleVersion = '1.87'
 }
