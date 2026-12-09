@@ -4,7 +4,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**", "out/**"],
-      "env": ["BUILD_VERSION", "APP_UPDATE_SIGNING_KEY"]
+      "env": ["BUILD_VERSION", "BUILD_COMMIT", "APP_UPDATE_SIGNING_KEY"]
     },
     "typecheck": {
       "dependsOn": ["^build"]

@@ -109,6 +109,8 @@ services:
       target: web
       args:
         NEXT_PUBLIC_API_URL: https://${DOMAIN}
+        # 画面を作ったコミット (deploy/deploy.sh が決める)。アプリに同梱した画面と同じなら取り直させない。
+        BUILD_COMMIT: ${ORBIT_BUILD_COMMIT_FULL:-}
       # アプリの画面の自動更新の一覧に署名する鍵 (deploy/app-update-key.sh が作る)。イメージには残らない。
       secrets:
         - app_update_signing_key

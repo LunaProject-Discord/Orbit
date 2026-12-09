@@ -13,10 +13,13 @@ const PUBLIC_KEY = publicKey
   .subarray(-32)
   .toString("base64");
 
-function manifestText(version: string, minNativeApi = 1) {
+const COMMIT = "c".repeat(40);
+
+function manifestText(version: string, minNativeApi = 1, commit?: string) {
   const payload = JSON.stringify({
     format: 1,
     version,
+    ...(commit ? { commit } : {}),
     builtAt: "2026-11-25T00:00:00.000Z",
     minNativeApi,
     files: [{ path: "/index.html", sha256: SHA, size: 1 }],
@@ -57,9 +60,10 @@ vi.mock("@/lib/server-url", () => ({
   apiUrl: () => "https://orbit.example.com",
 }));
 
-async function load(buildVersion: string) {
+async function load(buildVersion: string, buildCommit = "") {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_BUILD_VERSION", buildVersion);
+  vi.stubEnv("NEXT_PUBLIC_BUILD_COMMIT", buildCommit);
   return import("./index");
 }
 
@@ -121,6 +125,43 @@ describe("checkForAppUpdate", () => {
     manifest = manifestText("20261120000000");
     await module.checkForAppUpdate();
     expect(updater.download).not.toHaveBeenCalled();
+  });
+
+  it("同じコミットから作った画面なら、版が新しくても取得しない (本体に同梱の画面とサーバーの画面)", async () => {
+    const module = await load("20261124000000", COMMIT);
+    manifest = manifestText("20261125000000", 1, COMMIT);
+    await module.checkForAppUpdate();
+    expect(updater.download).not.toHaveBeenCalled();
+    expect(module.appUpdateState().status).toMatchObject({
+      kind: "up-to-date",
+    });
+  });
+
+  it("コミットが違えば、版で比べて取得する", async () => {
+    const module = await load("20261124000000", COMMIT);
+    manifest = manifestText("20261125000000", 1, "d".repeat(40));
+    await module.checkForAppUpdate();
+    expect(updater.download).toHaveBeenCalled();
+  });
+
+  it("コミットの無い一覧や画面では、これまでどおり版で比べる", async () => {
+    const module = await load("20261124000000");
+    manifest = manifestText("20261125000000", 1, COMMIT);
+    await module.checkForAppUpdate();
+    expect(updater.download).toHaveBeenCalledTimes(1);
+    const withCommit = await load("20261124000000", COMMIT);
+    info = { ...info, pending: null };
+    manifest = manifestText("20261125000000");
+    await withCommit.checkForAppUpdate();
+    expect(updater.download).toHaveBeenCalledTimes(2);
+  });
+
+  it("取得済みの版があるときは、同じコミットでも版で比べる", async () => {
+    const module = await load("20261124000000", COMMIT);
+    info = { ...info, pending: "20261124100000" };
+    manifest = manifestText("20261125000000", 1, COMMIT);
+    await module.checkForAppUpdate();
+    expect(updater.download).toHaveBeenCalled();
   });
 
   it("取得済みの版と同じなら取り直さない", async () => {

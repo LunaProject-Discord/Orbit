@@ -48,11 +48,27 @@ describe("verifyManifest", () => {
       ok: true,
       manifest: {
         version: "20261125023000",
+        commit: null,
         builtAt: "2026-11-25T02:30:00.000Z",
         minNativeApi: 1,
         files: validPayload.files,
       },
     });
+  });
+
+  it("コミットがあれば読み、形の違うものは無いものとする", async () => {
+    const { publicKey, privateKey } = keyPair();
+    const commit = "a".repeat(40);
+    const withCommit = await verifyManifest(
+      envelope({ ...validPayload, commit }, privateKey),
+      publicKey,
+    );
+    expect(withCommit.ok && withCommit.manifest.commit).toBe(commit);
+    const short = await verifyManifest(
+      envelope({ ...validPayload, commit: "abc123" }, privateKey),
+      publicKey,
+    );
+    expect(short.ok && short.manifest.commit).toBeNull();
   });
 
   it("別の鍵で署名されたものは使わない", async () => {
