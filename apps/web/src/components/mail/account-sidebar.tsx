@@ -1218,7 +1218,8 @@ function CategorySection({
                 />
               </span>
               <span className="min-w-0 flex-1 truncate">{category.name}</span>
-              {folded && <UnreadCount count={unread} />}
+              {/* 見出しの文字と同じ行の高さ (16px) にして、数字の有無で高さを変えない。 */}
+              {folded && <UnreadCount count={unread} className="leading-4" />}
             </button>
           </Hint>
         </ContextMenuTrigger>
@@ -1545,13 +1546,20 @@ function ToggleButton(props: {
 function UnreadCount({
   count,
   label = "未読",
+  className,
 }: {
   count: number;
   label?: string | undefined;
+  className?: string | undefined;
 }) {
   if (count <= 0) return null;
   return (
-    <span className="shrink-0 font-medium text-muted-foreground text-xs tabular-nums leading-5">
+    <span
+      className={cn(
+        "shrink-0 font-medium text-muted-foreground text-xs tabular-nums leading-5",
+        className,
+      )}
+    >
       <span className="sr-only">{label} </span>
       {count > 9999 ? "9999+" : count}
     </span>
