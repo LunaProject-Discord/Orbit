@@ -7,9 +7,12 @@ import {
   DndContext,
   type DragEndEvent,
   type DragOverEvent,
+  DragOverlay,
+  defaultDropAnimation,
   MouseSensor,
   pointerWithin,
   TouchSensor,
+  useDndContext,
   useDroppable,
   useSensor,
   useSensors,
@@ -35,10 +38,12 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { AppSwitcher } from "@/components/brand/app-switcher";
 import { Hint } from "@/components/hint";
 import {
@@ -137,7 +142,7 @@ const accountGroup = (category: string | null) =>
  */
 type DropHint =
   | { id: string; edge: "before" | "after" }
-  | { id: string; edge: "end" }
+  | { id: string; edge: "end" | "head" }
   | null;
 const DropHintContext = createContext<DropHint>(null);
 
@@ -167,6 +172,24 @@ function dropEdge(
   return from !== -1 && from < all.indexOf(target) ? "after" : "before";
 }
 
+/**
+ * 別のカテゴリへドラッグしているとき、落とす先の項目の上と下のどちらに入れるか。
+ * 入る位置は線で示すので、ポインターが項目の上半分にあれば上、下半分なら下にする
+ * (ポインターの位置が分からなければ dropEdge)。
+ */
+function pointerEdge(
+  { over, collisions }: Pick<DragOverEvent, "over" | "collisions">,
+  all: readonly string[],
+  moved: string,
+): "before" | "after" {
+  const target = String(over?.id);
+  const pointerY = (collisions?.[0]?.data as { pointerY?: number } | undefined)
+    ?.pointerY;
+  const rect = over?.rect;
+  if (pointerY === undefined || !rect) return dropEdge(all, moved, target);
+  return pointerY < rect.top + rect.height / 2 ? "before" : "after";
+}
+
 /** keys から key を除き、target の上 (before) か下 (after) に入れ直した並び。 */
 function insertAt(
   keys: readonly string[],
@@ -184,16 +207,56 @@ function insertAt(
 /** id の項目に出す目印 (無ければ null)。 */
 function useDropLine(id: string) {
   const hint = useContext(DropHintContext);
-  if (!hint || hint.id !== id || hint.edge === "end") return null;
+  if (!hint || hint.id !== id || hint.edge === "end" || hint.edge === "head") {
+    return null;
+  }
   return <DropLine edge={hint.edge} />;
 }
 const viewGroup = (category: string | null) => `views:${category ?? ""}`;
+
+/**
+ * ポインターにいちばん近い候補 (縦の中心どうしの距離)。ポインターの位置が分からなければ closestCenter。
+ * ドラッグ中の項目 (アカウントはフォルダの分だけ背が高い) の中心ではなく、ポインターで比べる。
+ */
+const closestToPointer: CollisionDetection = (args) => {
+  const pointer = args.pointerCoordinates;
+  if (!pointer) return closestCenter(args);
+  let best: {
+    container: (typeof args.droppableContainers)[number];
+    distance: number;
+  } | null = null;
+  for (const container of args.droppableContainers) {
+    const rect = args.droppableRects.get(container.id);
+    if (!rect) continue;
+    const distance = Math.abs(pointer.y - (rect.top + rect.height / 2));
+    if (!best || distance < best.distance) {
+      best = { container, distance };
+    }
+  }
+  return best
+    ? [
+        {
+          id: best.container.id,
+          data: { droppableContainer: best.container, value: best.distance },
+        },
+      ]
+    : [];
+};
 
 /**
  * ドラッグ中の項目と同じ並びの項目だけを、入れ替え先の候補にする。
  * アカウントと上部の項目は、別のカテゴリの同じ種類の項目と、カテゴリの見出しも候補にする。
  */
 const sameGroup: CollisionDetection = (args) => {
+  // 落とす先のどちら側に入れるかを決めるため、ポインターの位置を結果に添える (pointerEdge)。
+  const pointerY = args.pointerCoordinates?.y;
+  return findCollisions(args).map((collision) => ({
+    ...collision,
+    data: { ...collision.data, pointerY },
+  }));
+};
+
+const findCollisions: CollisionDetection = (args) => {
   const active = args.active.data.current as SortData | undefined;
   const crossCategory = active?.kind === "account" || active?.kind === "view";
   const droppableContainers = args.droppableContainers.filter((container) => {
@@ -207,22 +270,78 @@ const sameGroup: CollisionDetection = (args) => {
     // アカウントと上部の項目は、別のカテゴリの同じ種類の項目にも落とせる。
     return crossCategory && data.kind === active.kind;
   });
+  const dataOf = (id: string | number) =>
+    args.droppableContainers.find((container) => container.id === id)?.data
+      .current as SortData | CategoryDropData | undefined;
   // ポインターの下にあるものを優先する (カテゴリのように背の高い項目を動かすと、
   // 項目の中心どうしで比べたのでは、狙った位置からずれるため)。
   // 重なっていれば、見出し > 項目 > カテゴリ全体 の順に選ぶ。
   const rank = (id: string | number) => {
-    const data = args.droppableContainers.find(
-      (container) => container.id === id,
-    )?.data.current as SortData | CategoryDropData | undefined;
+    const data = dataOf(id);
     if (data?.kind === "category-drop") return 0;
     return data?.kind === "category" ? 2 : 1;
   };
   const under = pointerWithin({ ...args, droppableContainers });
   if (under.length > 0) {
-    return [...under].sort((a, b) => rank(a.id) - rank(b.id));
+    const sorted = [...under].sort((a, b) => rank(a.id) - rank(b.id));
+    const top = sorted[0];
+    // アカウントや上部の項目を、開いたカテゴリの中の項目どうしの隙間へ持ってきた。
+    // カテゴリそのもの (混ぜた並びでのカテゴリの位置) を選ぶと、カテゴリが丸ごと
+    // ずれて、ポインターの下が別の項目に変わり、行き来を繰り返してしまう。
+    // 中に入れたいはずなので、カテゴリの中でポインターにいちばん近い項目を選ぶ。
+    if (crossCategory && top && rank(top.id) === 2) {
+      const inside = droppableContainers.filter((container) => {
+        const data = container.data.current as
+          | SortData
+          | CategoryDropData
+          | undefined;
+        return (
+          data !== undefined &&
+          data.kind !== "category" &&
+          (data.category ?? null) === top.id
+        );
+      });
+      if (inside.length > 0) {
+        return closestToPointer({ ...args, droppableContainers: inside });
+      }
+    }
+    return sorted;
   }
-  return closestCenter({ ...args, droppableContainers });
+  return closestToPointer({ ...args, droppableContainers });
 };
+
+/**
+ * ドラッグ中にポインターについて動く、項目の写し。元の項目はその場に薄く残す。
+ * 元の項目そのものを動かすと、別のカテゴリの上へ来たとき (並びが違うので) 元の位置へ
+ * 戻ってしまい、ポインターから離れて見えるため、写しを動かす。
+ * 写しは見た目だけ (DOM を複製する。操作できず、読み上げもしない)。
+ */
+function DragGhost() {
+  const { activeNode } = useDndContext();
+  const ref = useRef<HTMLDivElement>(null);
+  const [node] = useState(() => activeNode);
+  useLayoutEffect(() => {
+    const host = ref.current;
+    if (!host || !node) return;
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy.style.transform = "";
+    copy.style.transition = "";
+    copy.style.opacity = "1";
+    copy.style.margin = "0";
+    for (const element of copy.querySelectorAll("[id]")) {
+      element.removeAttribute("id");
+    }
+    host.replaceChildren(copy);
+  }, [node]);
+  return (
+    <div
+      ref={ref}
+      aria-hidden="true"
+      inert
+      className="pointer-events-none size-full cursor-grabbing overflow-hidden rounded-md bg-sidebar text-sidebar-foreground shadow-lg ring-1 ring-border"
+    />
+  );
+}
 
 const labelOf = (item: { data: { current?: unknown } }) =>
   (item.data.current as SortData | undefined)?.label ?? "";
@@ -403,6 +522,17 @@ export function AccountSidebar({
   const [announcement, setAnnouncement] = useState("");
   /** カテゴリに入っている項目をドラッグしている (「カテゴリから外す」の場所を出す)。 */
   const [draggingCategorized, setDraggingCategorized] = useState(false);
+  /** ドラッグしている項目の ID。 */
+  const [dragging, setDragging] = useState<string | null>(null);
+  /**
+   * 別のカテゴリ (やカテゴリの外) へ落とそうとしている。落とすと項目は別の並びへ移り、
+   * 写しを元の項目の位置へ戻す動きは行き先を誤るので、写しはその場で消す。
+   * ドラッグの終わりでは戻さない (落とした時点の値で、写しの動きを決めるため)。
+   */
+  const [crossDrop, setCrossDrop] = useState(false);
+  /** ドラッグ中の写しを置く場所 (サーバーでの描画では無い)。 */
+  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
+  useEffect(() => setOverlayRoot(document.body), []);
   /** ドラッグの直後に起きるクリックで、フォルダが開かないようにする。 */
   const draggedRef = useRef(false);
   /** キーボードで動かした項目。並び替えの後もフォーカスを保つ。 */
@@ -479,19 +609,56 @@ export function AccountSidebar({
     refocusRef.current = id;
     move(data, ids, id);
   };
+  /**
+   * カテゴリの見出しへ落としたときに入る位置。カテゴリの中の同じ種類の項目の最後
+   * (上部の項目はアカウントより上に並ぶので、上部の項目の最後) にする。
+   * last はその直前に来る項目 (無ければ null)。hint は入る位置の目印。
+   */
+  const categoryEnd = (
+    data: SortData,
+    key: string,
+    category: string,
+  ): { last: string | null; hint: DropHint } => {
+    const group = groups.categories.find(
+      (item) => item.category.id === category,
+    );
+    const keys = (
+      data.kind === "view"
+        ? (group?.views ?? []).map((entry) => entry.key)
+        : (group?.accounts ?? []).map((account) => account.id)
+    ).filter((item) => item !== key);
+    const last = keys.at(-1) ?? null;
+    if (foldedCategories.has(category)) {
+      return { last, hint: { id: category, edge: "end" } };
+    }
+    if (last) return { last, hint: { id: last, edge: "after" } };
+    // 中に上部の項目が無い: アカウントより上 (見出しのすぐ下) に入る。
+    if (data.kind === "view" && (group?.accounts.length ?? 0) > 0) {
+      return { last, hint: { id: category, edge: "head" } };
+    }
+    return { last, hint: { id: category, edge: "end" } };
+  };
   /** 別のカテゴリへドラッグしている間、入る位置の目印を出す。 */
-  const handleDragOver = ({ active, over }: DragOverEvent) => {
+  const handleDragOver = (event: DragOverEvent) => {
+    const { active, over } = event;
     const data = active.data.current as SortData | undefined;
     const target = over?.data.current as
       | SortData
       | CategoryDropData
       | undefined;
+    setCrossDrop(
+      data !== undefined &&
+        target !== undefined &&
+        (target.kind === "category-drop"
+          ? target.category !== (data.category ?? null)
+          : target.group !== data.group),
+    );
     if (!data || !over || !target) return setDropHint(null);
     const key = String(active.id);
     if (target.kind === "category-drop") {
       setDropHint(
         target.category !== null && target.category !== (data.category ?? null)
-          ? { id: target.category, edge: "end" }
+          ? categoryEnd(data, key, target.category).hint
           : null,
       );
       return;
@@ -501,16 +668,15 @@ export function AccountSidebar({
       target.group !== data.group
     ) {
       const all = data.kind === "account" ? accountIds : viewKeys;
-      setDropHint({
-        id: String(over.id),
-        edge: dropEdge(all, key, String(over.id)),
-      });
+      setDropHint({ id: String(over.id), edge: pointerEdge(event, all, key) });
       return;
     }
     setDropHint(null);
   };
-  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
     setDropHint(null);
+    setDragging(null);
     setDraggingCategorized(false);
     setTimeout(() => {
       draggedRef.current = false;
@@ -525,7 +691,20 @@ export function AccountSidebar({
     const from = data.category ?? null;
     // カテゴリの見出しに落とした: そのカテゴリの最後に入れる (「カテゴリから外す」なら外す)。
     if (target.kind === "category-drop") {
-      if (target.category !== from) assign(data, key, target.category);
+      if (target.category === from) return;
+      assign(data, key, target.category);
+      const last =
+        target.category === null
+          ? null
+          : categoryEnd(data, key, target.category).last;
+      if (last && (data.kind === "account" || data.kind === "view")) {
+        const all = data.kind === "account" ? accountIds : viewKeys;
+        const next = insertAt(all, key, last, "after");
+        if (next.some((id, index) => id !== all[index])) {
+          if (data.kind === "account") onReorderAccounts(next);
+          else onReorderViews(next);
+        }
+      }
       return;
     }
     // 別のカテゴリの項目に落とした: そのカテゴリへ移し、落とした項目の位置に並べる。
@@ -535,16 +714,13 @@ export function AccountSidebar({
       target.group !== data.group
     ) {
       const all = data.kind === "account" ? accountIds : viewKeys;
-      const ids = moveTo(all, key, String(over.id));
+      const edge = pointerEdge(event, all, key);
+      const next = insertAt(all, key, String(over.id), edge);
+      const ids = next.some((id, index) => id !== all[index]) ? next : null;
       // カテゴリなしのアカウントの間に落としたら、混ぜた並びのその位置に入れる。
       const sectionOrder =
         target.group === SECTION_GROUP
-          ? insertAt(
-              sectionKeys,
-              key,
-              String(over.id),
-              dropEdge(all, key, String(over.id)),
-            )
+          ? insertAt(sectionKeys, key, String(over.id), edge)
           : undefined;
       assign(data, key, to, sectionOrder);
       if (ids) {
@@ -719,6 +895,8 @@ export function AccountSidebar({
             accessibility={{ announcements: dragAnnouncements }}
             onDragStart={({ active }) => {
               draggedRef.current = true;
+              setDragging(String(active.id));
+              setCrossDrop(false);
               const data = active.data.current as SortData | undefined;
               setDraggingCategorized(
                 (data?.kind === "account" || data?.kind === "view") &&
@@ -729,6 +907,7 @@ export function AccountSidebar({
             onDragEnd={handleDragEnd}
             onDragCancel={() => {
               setDropHint(null);
+              setDragging(null);
               setDraggingCategorized(false);
               // メニューを開くために取り消したときは、指を離すまでクリックを抑えたままにする。
               if (!menuPressRef.current) draggedRef.current = false;
@@ -781,6 +960,17 @@ export function AccountSidebar({
                 })}
               </SortableContext>
             </DropHintContext.Provider>
+            {/* 画面の上にじかに出す (ドロワーのように動かす親の中では、固定の位置がずれるため)。 */}
+            {overlayRoot &&
+              createPortal(
+                <DragOverlay
+                  modifiers={[restrictToVerticalAxis]}
+                  dropAnimation={crossDrop ? null : defaultDropAnimation}
+                >
+                  {dragging ? <DragGhost key={dragging} /> : null}
+                </DragOverlay>,
+                overlayRoot,
+              )}
           </DndContext>
           {/* 追加のボタン。画面の下に固定せず、一覧の最後に並べる。 */}
           <div className="mt-1 flex flex-col gap-0.5">
@@ -899,7 +1089,7 @@ function ViewItem({
     <div
       ref={item.setNodeRef}
       style={item.style}
-      className={cn("relative", item.isDragging && "z-10 opacity-70")}
+      className={cn("relative", item.isDragging && "opacity-40")}
     >
       {dropLine}
       <ContextMenu lazy onOpenChange={onMenuOpenChange}>
@@ -986,6 +1176,8 @@ function CategorySection({
   const hint = useContext(DropHintContext);
   /** ほかのカテゴリの項目を、このカテゴリの見出しへドラッグしている。 */
   const dropEnd = hint?.id === category.id && hint.edge === "end";
+  /** 同じく、入る位置が見出しのすぐ下 (中に上部の項目が無いとき)。 */
+  const dropHead = hint?.id === category.id && hint.edge === "head";
   return (
     <section
       ref={item.setNodeRef}
@@ -995,11 +1187,14 @@ function CategorySection({
         // 上下の余白はアカウントと同じ (折りたたんでいても、ほかの項目の間と揃える)。
         // 一覧の先頭に来たら上の余白を取らない (新規作成との間を、ほかの並びと同じにする)。
         "relative mt-2 first:mt-0",
-        item.isDragging && "z-10 opacity-70",
+        item.isDragging && "opacity-40",
       )}
     >
       <ContextMenu lazy onOpenChange={onMenuOpenChange}>
-        <ContextMenuTrigger render={<div ref={drop.setNodeRef} />}>
+        <ContextMenuTrigger
+          render={<div ref={drop.setNodeRef} className="relative" />}
+        >
+          {dropHead && <DropLine edge="after" />}
           <Hint label={category.name} side="right" whenClipped>
             <button
               type="button"
@@ -1008,7 +1203,7 @@ function CategorySection({
               {...item.handle}
               className={cn(
                 "flex w-full touch-manipulation select-none items-center gap-2 rounded-md px-2 py-1 text-left font-medium text-muted-foreground text-xs pointer-coarse:min-h-11 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
-                (item.isDragging || drop.isOver || dropEnd) &&
+                (item.isDragging || drop.isOver || dropEnd || dropHead) &&
                   "bg-sidebar-accent text-sidebar-foreground",
               )}
             >
@@ -1149,7 +1344,7 @@ function AccountItem({
       style={item.style}
       className={cn(
         "group/account relative mt-2 first:mt-0",
-        item.isDragging && "z-10 opacity-70",
+        item.isDragging && "opacity-40",
       )}
     >
       {dropLine}
@@ -1424,7 +1619,7 @@ function FolderItem({
     <li
       ref={item.setNodeRef}
       style={item.style}
-      className={cn("relative", item.isDragging && "z-10 opacity-70")}
+      className={cn("relative", item.isDragging && "opacity-40")}
     >
       <ContextMenu lazy onOpenChange={props.onMenuOpenChange}>
         <ContextMenuTrigger
