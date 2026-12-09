@@ -49,12 +49,14 @@ function Harness({
   initial = () => newDraft(account.id),
   docked = false,
   flow = false,
+  toolbarTarget = null,
 }: {
   onDraft: (draft: ComposeDraft) => void;
   accounts?: Account[];
   initial?: () => ComposeDraft;
   docked?: boolean;
   flow?: boolean;
+  toolbarTarget?: HTMLElement | null;
 }) {
   const [draft, setDraft] = useState<ComposeDraft>(initial);
   onDraft(draft);
@@ -69,6 +71,7 @@ function Harness({
       contentVersion={0}
       docked={docked}
       flow={flow}
+      toolbarTarget={toolbarTarget}
       onOpenChange={() => {}}
       onChange={setDraft}
       onBeforeSend={async () => {}}
@@ -385,6 +388,7 @@ describe("ComposeWindow をメールを表示する部分に置く (docked)", ()
 
 describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
   let container: HTMLDivElement;
+  let slot: HTMLDivElement;
   let root: Root;
 
   beforeEach(async () => {
@@ -392,13 +396,15 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
       globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
     ).IS_REACT_ACT_ENVIRONMENT = true;
     container = document.createElement("div");
-    document.body.append(container);
+    slot = document.createElement("div");
+    document.body.append(container, slot);
     root = createRoot(container);
     await act(async () => {
       root.render(
         <Harness
           docked
           flow
+          toolbarTarget={slot}
           onDraft={() => {}}
           initial={() => ({
             ...newDraft(account.id),
@@ -413,6 +419,7 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    slot.remove();
   });
 
   it("引用を隠し、「…」で出し入れする。入力欄は中でスクロールしない", async () => {
@@ -432,13 +439,11 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
     ).not.toBeNull();
   });
 
-  it("送信のツールバーは下に留める", () => {
-    // 広い画面の送信ボタン (狭い画面のものは見出しにある)。
-    const sends = [
-      ...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]'),
-    ];
-    expect(sends.some((button) => button.closest(".sticky.bottom-0"))).toBe(
-      true,
-    );
+  it("送信のツールバーは、渡した枠 (表示部分の下端) に出し、作成画面の form を送る", () => {
+    const send = slot.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(send).not.toBeNull();
+    const form = container.querySelector("form");
+    expect(form?.id).toBeTruthy();
+    expect(send?.getAttribute("form")).toBe(form?.id);
   });
 });

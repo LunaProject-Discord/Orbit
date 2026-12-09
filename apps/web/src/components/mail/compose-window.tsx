@@ -187,6 +187,8 @@ type Props = {
    * 外側の枠ごとスクロールする。返信・転送の引用は隠して「…」で出せるようにする (Outlook と同じ)。
    */
   flow?: boolean;
+  /** flow のとき、書式バーと送信のツールバーを出す場所 (メールを表示する部分の下端に留めた枠)。 */
+  toolbarTarget?: HTMLElement | null;
   onChange: (draft: ComposeDraft) => void;
   /** 送信を始める前に呼ぶ。下書きの保存を止めるのを待ってから送信する。 */
   onBeforeSend: () => Promise<void>;
@@ -236,6 +238,7 @@ export function ComposeWindow({
   standalone = false,
   docked = false,
   flow = false,
+  toolbarTarget = null,
   onChange,
   onBeforeSend,
   onSendFailed,
@@ -722,7 +725,12 @@ export function ComposeWindow({
   const sendDisabled = sending || uploading || !canSend;
   const sendButton = (className?: string) => (
     <div className={cn("flex shrink-0 items-center", className)}>
-      <Button type="submit" disabled={sendDisabled} className="rounded-r-none">
+      <Button
+        type="submit"
+        form={`${id}-form`}
+        disabled={sendDisabled}
+        className="rounded-r-none"
+      >
         <SendIcon />
         {sending ? "送信中…" : "送信"}
       </Button>
@@ -977,6 +985,8 @@ export function ComposeWindow({
       )}
     >
       <form
+        // ツールバーを form の外 (toolbarTarget) に出しても、送信ボタンでこの form を送る。
+        id={`${id}-form`}
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
         onDragOver={(event) => {
@@ -1258,6 +1268,7 @@ export function ComposeWindow({
             onFiles={addFiles}
             toolbar={renderToolbar}
             flow={flow}
+            toolbarTarget={flow ? toolbarTarget : null}
           >
             {extras}
           </TextEditor>
@@ -1272,6 +1283,7 @@ export function ComposeWindow({
             toolbar={renderToolbar}
             flow={flow}
             collapseQuote={flow}
+            toolbarTarget={flow ? toolbarTarget : null}
           >
             {extras}
           </Editor>

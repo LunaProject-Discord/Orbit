@@ -873,6 +873,9 @@ const MailView = memo(function MailView({
   const [composeOpen, setComposeOpen] = useState(false);
   /** このウィンドウの中で開いた作成画面の場所 (設定の「作成画面を開く場所」)。 */
   const [composeAt, setComposeAt] = useState<ComposePlace>("popup");
+  /** メールを表示する部分の下端に留めた、作成画面のツールバーを出す枠 (renderDockedCompose)。 */
+  const [composeToolbarSlot, setComposeToolbarSlot] =
+    useState<HTMLDivElement | null>(null);
   /**
    * 作成画面を、メールを表示する部分の中に置くか (Outlook と同じ)。メールを表示する部分を
    * 一覧と並べて出せる広い画面と、メールだけのウィンドウ (幅を問わない) で。
@@ -3694,53 +3697,60 @@ const MailView = memo(function MailView({
     return (
       // 作成画面と会話を縦に続け、メールを表示する部分 (外側の section) ごとスクロールする。
       // 作成画面は内容に合わせて伸び、引用は隠す (あおいさんの指定)。
-      <div className="shrink-0">
-        {renderCompose(true, true)}
-        <section aria-label="返信する元のメール" className="border-t">
-          <MessageView
-            key={sourceId}
-            beneathCompose
-            messageId={sourceId}
-            refreshKey={refreshKey}
-            summary={summary}
-            accounts={accounts ?? []}
-            mailboxes={mailboxes ?? []}
-            onAction={requestAction}
-            moveRequest={0}
-            composeRequest={null}
-            onCompose={handleCompose}
-            onQuickReply={handleQuickReply}
-            onSearchAddress={handleSearchAddress}
-            onComposeTo={handleComposeTo}
-            signatureRules={signatureRules}
-            onContactSignature={(address, accountId) =>
-              setSignatureTarget({
-                kind: "contact",
-                address,
-                rule: findContactRule(signatureRules, address.address),
-                fallbackHtml: accountSignature(accountId),
-              })
-            }
-            onThreadSignature={(thread) =>
-              setSignatureTarget({
-                kind: "thread",
-                ...thread,
-                rule: findThreadRule(
-                  signatureRules,
-                  thread.accountId,
-                  thread.threadKey,
-                ),
-                fallbackHtml: accountSignature(thread.accountId),
-              })
-            }
-            onBack={() => {}}
-            onStep={() => {}}
-            canStep={{ previous: false, next: false }}
-            // 元のメールが消えていても、書いている返信は閉じない。
-            onMissing={() => {}}
-          />
-        </section>
-      </div>
+      <>
+        <div className="shrink-0">
+          {renderCompose(true, true)}
+          <section aria-label="返信する元のメール" className="border-t">
+            <MessageView
+              key={sourceId}
+              beneathCompose
+              messageId={sourceId}
+              refreshKey={refreshKey}
+              summary={summary}
+              accounts={accounts ?? []}
+              mailboxes={mailboxes ?? []}
+              onAction={requestAction}
+              moveRequest={0}
+              composeRequest={null}
+              onCompose={handleCompose}
+              onQuickReply={handleQuickReply}
+              onSearchAddress={handleSearchAddress}
+              onComposeTo={handleComposeTo}
+              signatureRules={signatureRules}
+              onContactSignature={(address, accountId) =>
+                setSignatureTarget({
+                  kind: "contact",
+                  address,
+                  rule: findContactRule(signatureRules, address.address),
+                  fallbackHtml: accountSignature(accountId),
+                })
+              }
+              onThreadSignature={(thread) =>
+                setSignatureTarget({
+                  kind: "thread",
+                  ...thread,
+                  rule: findThreadRule(
+                    signatureRules,
+                    thread.accountId,
+                    thread.threadKey,
+                  ),
+                  fallbackHtml: accountSignature(thread.accountId),
+                })
+              }
+              onBack={() => {}}
+              onStep={() => {}}
+              canStep={{ previous: false, next: false }}
+              // 元のメールが消えていても、書いている返信は閉じない。
+              onMissing={() => {}}
+            />
+          </section>
+        </div>
+        {/* 書式バーと送信のツールバー。会話を読み進めても、メールを表示する部分の下端に出し続ける。 */}
+        <div
+          ref={setComposeToolbarSlot}
+          className="sticky bottom-0 z-10 mt-auto flex shrink-0 flex-col bg-background"
+        />
+      </>
     );
   }
 
@@ -3759,6 +3769,7 @@ const MailView = memo(function MailView({
         standalone={standaloneCompose}
         docked={docked}
         flow={flow}
+        toolbarTarget={flow ? composeToolbarSlot : null}
         onOpenChange={(open) => {
           if (open) {
             setComposeOpen(true);
