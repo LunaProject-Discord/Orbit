@@ -137,7 +137,7 @@ fn label_order(label: &str) -> (usize, usize) {
 }
 
 /// アプリの画面の URL から、パスと ? 以降を取り出す。アプリの画面でなければ None。
-fn path_of(url: &Url) -> Option<String> {
+pub(crate) fn path_of(url: &Url) -> Option<String> {
     if !is_app_url(url) || !matches!(url.scheme(), "tauri" | "http" | "https") {
         return None;
     }

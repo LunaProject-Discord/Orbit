@@ -12,7 +12,12 @@ import {
   severeWarning,
 } from "@/components/mail/sender-check";
 import { useOwnAccountPhoto } from "@/lib/account-photo";
-import { type Address, isVerifiedSender, type SenderCheck } from "@/lib/api";
+import {
+  type Address,
+  isInternalSender,
+  isVerifiedSender,
+  type SenderCheck,
+} from "@/lib/api";
 import { useSenderIcon } from "@/lib/sender-icon";
 
 /**
@@ -53,7 +58,9 @@ export function SenderAvatar({
 }) {
   const ownPhoto = useOwnAccountPhoto(
     address?.address,
-    enabled && (own || contact || isVerifiedSender(check)),
+    // 組織内のメールは、Exchange が差出人を確かめているので、確認済みと同じに扱う。
+    enabled &&
+      (own || contact || isVerifiedSender(check) || isInternalSender(check)),
   );
   const [failed, setFailed] = useState<string | null>(null);
   const photoShown = typeof ownPhoto === "string" && ownPhoto !== failed;

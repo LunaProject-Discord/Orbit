@@ -178,6 +178,50 @@ describe("送信元の印", () => {
     act(() => root.unmount());
   });
 
+  it("組織内のメールは、認証が無くても注意を出さず「組織内のメール」と出す", async () => {
+    iconSource = "favicon";
+    const check = {
+      verified: false,
+      warnings: [],
+      claimed: null,
+      version: 2,
+      internal: true,
+    };
+    const from = { name: "丹波", address: "tanba@corp.example.jp" };
+    const { container, root } = await render(
+      <>
+        <SenderWarningMark check={check} />
+        <SenderWarningBanner check={check} from={from} />
+        <SenderAvatar address={from} check={check} badge />
+        <dl>
+          <AuthResultsRows
+            auth={{
+              authservId: "mx.microsoft.com",
+              spf: null,
+              dkim: [],
+              dmarc: { result: "none", domain: "corp.example.jp" },
+              compauth: null,
+            }}
+            check={check}
+            from={from}
+            iconShown
+          />
+        </dl>
+      </>,
+    );
+    expect(container.querySelector("[data-slot=sender-warning]")).toBeNull();
+    expect(
+      container.querySelector("[data-slot=sender-avatar-badge]"),
+    ).toBeNull();
+    const rows = container.querySelector("[data-slot=auth-results]");
+    expect(rows?.textContent).toContain("組織内のメール");
+    expect(rows?.textContent).not.toContain("認証がありません");
+    expect(
+      container.querySelector("[data-slot=auth-internal]")?.textContent,
+    ).toContain("corp.example.jp");
+    act(() => root.unmount());
+  });
+
   it("信頼していない判定サーバーの結果だけがあれば、その名前を出す", async () => {
     const { container, root } = await render(
       <dl>

@@ -43,3 +43,26 @@ export function authRecheckCandidate(
 ): SQL {
   return sql`(${authResults} is null and ${senderCheck}->>'version' = ${String(SENDER_CHECK_VERSION)} and (not (${senderCheck} ? 'ignoredAuthservId') or jsonb_typeof(${senderCheck}->'ignoredAuthservId') = 'string'))`;
 }
+
+/**
+ * 組織内のメールかをまだ調べていないメール (@orbit/core の internalRecheckNeeded と同じ条件)。
+ * Microsoft のアカウントで、差出人のドメインがアカウントのドメインと同じ、確認済みでも不合格でも
+ * ないメール。見られたときに同期ワーカーへ頼み、一度だけヘッダーを取り直してもらう
+ * (調べた結果は sender_check.internal に残るので、次からは当てはまらない)。
+ */
+export function internalRecheckCandidate(columns: {
+  senderCheck: AnyPgColumn;
+  from: AnyPgColumn;
+  provider: AnyPgColumn;
+  imapHost: AnyPgColumn;
+  email: AnyPgColumn;
+}): SQL<boolean> {
+  const { senderCheck, from, provider, imapHost, email } = columns;
+  return sql<boolean>`(${senderCheck}->>'version' = ${String(SENDER_CHECK_VERSION)}
+    and not (${senderCheck} ? 'internal')
+    and ${senderCheck}->>'verified' = 'false'
+    and not (${senderCheck}->'warnings' ?| array['dmarc_fail', 'auth_fail'])
+    and (${provider} = 'microsoft' or lower(coalesce(${imapHost}, '')) ~ '(^|\\.)(office365|outlook|hotmail|live)\\.com\\.?$')
+    and split_part(${email}, '@', 2) <> ''
+    and lower(split_part(${from}->0->>'address', '@', 2)) = lower(split_part(${email}, '@', 2)))`;
+}

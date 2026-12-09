@@ -25,6 +25,23 @@
 - 判定結果が無いときの表示 (2026-12-01): 信頼する判定サーバーの結果が無いと「受信サーバーの判定結果がありません」と出す。信頼しない判定サーバーの結果 (いちばん上の Authentication-Results) だけがあったときは、その名前を `sender_check.ignoredAuthservId` に残し (名前の無いヘッダーは空文字、ヘッダー自体が無ければ null)、「信頼していない判定サーバー (名前) の結果は使っていません」と添える。名前は差出人が書いた可能性もあるので、判定には使わない。これを記録する前に判定したメール (キーが無いもの、`authExplanationMissing`) は、開いたときや一覧に見えたときに一度だけヘッダーを取り直す (裏の補完の対象にはしない。索引を使えず全件を探すことになるため)。自分のアカウントのアドレスから送ったメールで判定結果が無ければ、行ごと出さない (受信サーバーを通っていないため)。
 - 信頼する名前の追加 (2026-12-01、あおいさんの実際のメールで確認): Microsoft に `mx.microsoft.com` (Outlook.com が「mx.microsoft.com 1;」の形で付ける)、受信ホストが `*.spmode.ne.jp` のアカウント (ドコモメール) に `docomo.ne.jp` を足した (`HOST_AUTHSERV_DOMAINS`)。信頼しない判定サーバーの名前を記録したメールは、その名前をいまは信頼するなら、開いたときや一覧に見えたときに取り直す (`authRecheckCandidate` で候補を絞り、ワーカーが `authRecheckNeeded` で決める)。
 
+## 組織内のメール (同じ Microsoft 365 の組織の中で送られたメール、2026-12-09)
+
+- きっかけ: 同じ Microsoft 365 の組織 (テナント) の同僚からのメールに「送信元の認証がありません」と黄色の印が出た (あおいさんの報告)。組織内のメールは Exchange Online の中だけで届き、外から届くメール向けの検査 (SPF・DKIM・DMARC) を通らないので、`Authentication-Results` が無いか、あっても `spf=none; dkim=none; dmarc=none` になる。DKIM の署名も付かない。なりすましではないので、注意は出さない。
+- 見分け方: Exchange が付けるヘッダー `X-MS-Exchange-Organization-AuthAs` を読む。認証して送られたメール (組織内) は `Internal`、認証なしで届いたメール (外から) は `Anonymous`。
+- 組織内と扱う条件 (`isInternalSender`、すべて満たすとき):
+  1. Microsoft のアカウントで受け取った (Graph、または受信ホストが office365.com / outlook.com などの IMAP・POP3)。ほかのサーバーでは、このヘッダーを差出人が書いたものと見分けられないので使わない。
+  2. 差出人のアドレスのドメインが、アカウントのアドレスのドメインと完全に同じ。サブドメインや別のドメインは対象にしない (組織が持つほかのドメインは Orbit からは分からないため。その場合はこれまでどおりの表示)。
+  3. アカウントが個人向け (outlook.com / outlook.jp / hotmail / live / msn など) でない。個人向けは全利用者が 1 つの組織に入っていて、`Internal` が「同じ会社の人」を意味しない。
+  4. `X-MS-Exchange-Organization-AuthAs` があり、すべての値が `Internal`。
+  5. 信頼する判定サーバーの結果が不合格 (`dmarc_fail`・`auth_fail`) でない。不合格なら組織内として扱わず、注意を出す。
+- 偽装について: このヘッダーは差出人も書ける。ただし Exchange は、組織の外から届いたメールの `X-MS-Exchange-Organization-*` を受け取るときに取り除き、自分で付け直す (ヘッダーファイアウォール。Microsoft の資料 [Header firewall](https://learn.microsoft.com/exchange/header-firewall-exchange-2013-help) は Exchange Server のもの、Exchange Online については [Demystifying Hybrid Mail Flow: when is a message internal?](https://techcommunity.microsoft.com/blog/exchange/demystifying-hybrid-mail-flow-when-is-a-message-internal/1420838))。外から同じドメインを名乗って届いたメール (2025 年に悪用が報告された Direct Send を含む) は `Anonymous` になる。条件 1 で受け取ったのが Exchange Online だと分かるので、`Internal` は Exchange が付けたものと言える。クラウド環境からは実際のテナントで偽装を試せないので、この点は資料による (実物で確かめたのは、組織内のメールに `Internal` が付くことだけ)。
+- 残る前提: 組織の管理者が設定した受信コネクタ (オンプレミスの Exchange や、組織のものとして登録した中継サーバー) から入ったメールも `Internal` になる。これは管理者が組織内と決めた経路なので、組織内として扱う。組織内の利用者が別の利用者を名乗るには Exchange の「送信者として送信」の権限が要る。
+- 記録: 調べる対象 (条件 1・2、`internalCheckApplies`) のメールにだけ、結果を `sender_check.internal` (true / false) に残す。組織内なら `no_auth` を付けない。`verified` は false のまま (DMARC に合格したわけではないので、BIMI のロゴ・緑の盾・メールの招待の自動反映の根拠にはしない)。名前の食い違い (`name_mismatch`) はこれまでどおり調べる。
+- 表示: 一覧の印・アイコンの印・本文の上の帯は出さない。見出しを広げた「送信元の確認」は建物のアイコンで「組織内のメール」と出し、「同じ組織 (ドメイン) の Microsoft 365 の中で送られたメールです。組織内のメールには SPF・DKIM・DMARC の判定は付きません。」と添える。自分のほかのアカウントからの組織内のメールには、確認済みのときと同じくアカウントの写真を出す。
+- 取得: IMAP は取り込み時と補完の `HEADER.FIELDS` にこのヘッダーを足した。Graph は `internetMessageHeaders`、POP3 は原文にもともと含まれる。
+- 取り込み済みのメール: 版 (`SENDER_CHECK_VERSION`) は上げない (全件の取り直しになるため)。対象のメールで `internal` をまだ記録していないもの (確認済み・不合格を除く) は、開いたときや一覧に見えたときに一度だけヘッダーを取り直す (API の `internalRecheckCandidate`、ワーカーの `internalRecheckNeeded`)。
+
 ## なりすましの警告
 
 `sender_check.warnings` に次の注意が入り、一覧には印、開いたメールには帯を出す。
@@ -32,7 +49,7 @@
 - `dmarc_fail`: DMARC に不合格。
 - `auth_fail`: DMARC の結果が無く、SPF に不合格で DKIM にも合格していない (Microsoft の `compauth=fail` を含む)。
 - `name_mismatch`: 表示名に書かれたアドレスやドメイン、または有名な会社名 (下の「組織の一覧」) と、実際のアドレスの組織のドメインが違う。
-- `no_auth`: 信頼する判定サーバーの結果はあるが、どの認証 (DMARC・SPF・DKIM・`compauth`) にも合格していない。上の 2 つ (不合格) のときは付けない。判定サーバーの結果が無いメールは、分からないので付けない。マイグレーション 0056 で、保存済み (版 2) のメールのうち当てはまる行だけに付け直した (当てはまる行だけを書き換えるので、全件の書き換えにはならない)。一覧の印と帯は黄色 (`dmarc_fail`・`name_mismatch` は赤)。
+- `no_auth`: 信頼する判定サーバーの結果はあるが、どの認証 (DMARC・SPF・DKIM・`compauth`) にも合格していない。組織内のメール (上の「組織内のメール」) には付けない。上の 2 つ (不合格) のときは付けない。判定サーバーの結果が無いメールは、分からないので付けない。マイグレーション 0056 で、保存済み (版 2) のメールのうち当てはまる行だけに付け直した (当てはまる行だけを書き換えるので、全件の書き換えにはならない)。一覧の印と帯は黄色 (`dmarc_fail`・`name_mismatch` は赤)。
 
 ## 組織の一覧の更新 (2026-12-01 あおいさん依頼)
 

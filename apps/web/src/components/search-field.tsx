@@ -211,6 +211,11 @@ function searchWidthFor(root: HTMLElement, bar: HTMLElement): number | null {
   for (const element of bar.querySelectorAll<HTMLElement>("*")) {
     if (root.contains(element) || element.contains(root)) continue;
     if (counted?.contains(element)) continue;
+    // 流れに乗らない物 (メニューを開いたときに Base UI がトリガーの隣へ挿す、フォーカス用の 1px の
+    // 要素など) は、並びの幅に入れない。数えると、メニューを開いた途端に余裕が足りなくなり、
+    // 広がった幅から通常の幅へ縮んでしまう。
+    const position = getComputedStyle(element).position;
+    if (position === "fixed" || position === "absolute") continue;
     const rect = element.hasAttribute("data-search-fill")
       ? contentRect(element)
       : element.getBoundingClientRect();

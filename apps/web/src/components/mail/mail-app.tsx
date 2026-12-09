@@ -165,6 +165,7 @@ import {
   newDraft,
   RECEIVE_ONLY_SEND_ERROR,
   removeUnsavedDraft,
+  restoreDeferredImages,
   sanitizeHtml,
   senderAccount,
   storeUnsavedDraft,
@@ -264,6 +265,7 @@ import {
   composePlaceFor,
   usePreferences,
 } from "@/lib/preferences";
+import { quoteLoadsImages } from "@/lib/quote-image-level";
 import { RefreshGate } from "@/lib/refresh-gate";
 import {
   buildRoute,
@@ -2505,7 +2507,10 @@ const MailView = memo(function MailView({
     text = "",
   ) => {
     const built = withReplyText(
-      buildDraftFrom(mode, message, accounts ?? [], signatureRules),
+      buildDraftFrom(mode, message, accounts ?? [], signatureRules, {
+        original: preferences.quoteOriginal,
+        loadImages: quoteLoadsImages(message.id),
+      }),
       text,
     );
     // 書くアカウントの設定がテキストなら、テキストで書き始める (引用は行頭の > になる)。
@@ -2521,7 +2526,10 @@ const MailView = memo(function MailView({
     text: string,
   ): Promise<boolean> {
     const reply = withReplyText(
-      buildDraftFrom("reply", message, accounts ?? [], signatureRules),
+      buildDraftFrom("reply", message, accounts ?? [], signatureRules, {
+        original: preferences.quoteOriginal,
+        loadImages: false,
+      }),
       text,
     );
     if (reply.to.list.length === 0) {
@@ -2533,7 +2541,9 @@ const MailView = memo(function MailView({
       setNotice({ message: NO_SENDABLE_ACCOUNT, tone: "error" });
       return false;
     }
-    const html = sanitizeHtml(reply.html, { rich: true });
+    const html = restoreDeferredImages(
+      sanitizeHtml(reply.html, { rich: true }),
+    );
     // テキストで書く設定のアカウントでは、HTML を付けずに送る。
     const plain =
       composeFormatFor(

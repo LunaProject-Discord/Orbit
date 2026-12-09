@@ -371,7 +371,7 @@ const PAGES: {
     reading: {
       label: "メールの表示",
       summary:
-        "既読のタイミング、外部の画像、差出人のアイコン、見出し、簡易返信欄",
+        "既読のタイミング、外部の画像、差出人のアイコン、見出し、簡易返信欄、返信の引用",
       description:
         "Gravatar の利用以外の設定は、この端末 (ブラウザー) にだけ保存されます。",
       icon: MailOpenIcon,
@@ -1260,6 +1260,12 @@ function ReadingPage() {
             description="メールの下に、すぐに返信を書ける欄を表示します。"
             checked={preferences.quickReply}
             onChange={(quickReply) => set({ quickReply })}
+          />
+          <SwitchRow
+            label="元のメールの見た目のまま引用"
+            description="返信や転送で、元のメールの画像・文字の色・背景色・表のレイアウトを保って引用します。オフにすると、文字と簡単な書式だけを引用します。開封の追跡用の画像は引用しません。"
+            checked={preferences.quoteOriginal}
+            onChange={(quoteOriginal) => set({ quoteOriginal })}
           />
         </SettingGroup>
       </Section>

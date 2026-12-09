@@ -3,6 +3,9 @@ import {
   type AuthTrust,
   checkSender,
   ignoredAuthservId,
+  internalCheckApplies,
+  isInternalSender,
+  ORG_AUTH_AS_HEADER,
   SENDER_CHECK_VERSION,
   type SenderCheck,
   selectAuthResults,
@@ -20,6 +23,8 @@ export const FETCH_HEADERS = [
   "list-id",
   "list-unsubscribe",
   "authentication-results",
+  // 組織内のメールかを見分ける (Exchange Online、@orbit/core の isInternalSender)。
+  ORG_AUTH_AS_HEADER,
 ];
 
 /** 後から補うときに IMAP へ要求するヘッダー。 */
@@ -27,6 +32,8 @@ export const LIST_HEADERS = [
   "list-id",
   "list-unsubscribe",
   "authentication-results",
+  // 組織内のメールかを見分ける (Exchange Online、@orbit/core の isInternalSender)。
+  ORG_AUTH_AS_HEADER,
 ];
 
 /** メーリングリストやメールマガジンの情報。 */
@@ -106,11 +113,17 @@ export const authRecheckCandidate = sql`(${messages.authResults} is null and ${m
  * 取り直すとそのたびに検索用の列と索引も作り直されて DB が重くなるため、
  * 呼び出し側は少しずつ (1 回分ごとに headerBackfillPause を挟んで) 進める。
  */
+/**
+ * 組織内のメールかをまだ調べていないメール (@orbit/core の internalRecheckNeeded の候補)。
+ * 取り直すかは、アカウントと差出人を見て internalRecheckNeeded (authRecheckNeeded) で決める。
+ */
+export const internalRecheckCandidate = sql`(${messages.senderCheck}->>'version' = ${sql.raw(`'${SENDER_CHECK_VERSION}'`)} and not (${messages.senderCheck} ? 'internal'))`;
+
 export const headerBackfillPending = or(headersPending, senderCheckPending);
 
 /** 同期するアカウント (信頼する判定サーバーを決めるのに使う列)。 */
 export type AuthTrustSource = Partial<
-  Pick<typeof accounts.$inferSelect, "provider" | "imapHost">
+  Pick<typeof accounts.$inferSelect, "provider" | "imapHost" | "email">
 >;
 
 /**
@@ -119,7 +132,11 @@ export type AuthTrustSource = Partial<
  */
 export function authTrustOf(account: AuthTrustSource): AuthTrust | null {
   if (!account.provider) return null;
-  return { provider: account.provider, host: account.imapHost ?? null };
+  return {
+    provider: account.provider,
+    host: account.imapHost ?? null,
+    address: account.email ?? null,
+  };
 }
 
 /**
@@ -157,7 +174,12 @@ export function headerInfoOf(
 ): HeaderInfo {
   const values = headers("authentication-results");
   const authResults = selectAuthResults(values, trust);
-  const senderCheck = checkSender(from[0], authResults);
+  // 組織内のメール (同じ Microsoft 365 の組織の中で送られたもの) は、認証が無くても注意にしない。
+  // 調べる対象のメールにだけ、結果 (true / false) を記録する。
+  const internal = internalCheckApplies(from[0], trust)
+    ? isInternalSender(from[0], trust, headers(ORG_AUTH_AS_HEADER))
+    : undefined;
+  const senderCheck = checkSender(from[0], authResults, internal);
   // 判定結果が無いときは、画面で理由を示せるように、信頼しない判定サーバーの名前
   // (ヘッダー自体が無ければ null) を残す。
   if (!authResults) {

@@ -101,6 +101,11 @@ export type Preferences = {
   composePlaceNew: ComposePlace;
   composePlaceReply: ComposePlace;
   composePlaceDraft: ComposePlace;
+  /**
+   * 返信・転送で、元のメールを見た目のまま (画像・色・背景色・表のレイアウトを保って) 引用する。
+   * オフなら文字と簡単な書式だけを引用する。
+   */
+  quoteOriginal: boolean;
   /** 画面の切り替えなどの動き。system は端末の設定に従う。 */
   motion: "system" | "off";
   /** 1 文字のショートカットキーを使う。 */
@@ -154,6 +159,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   composePlaceNew: "window",
   composePlaceReply: "pane",
   composePlaceDraft: "pane",
+  quoteOriginal: true,
   motion: "system",
   shortcuts: true,
   trackpadSwipe: true,

@@ -7,7 +7,10 @@ import {
   checkSender,
   displayNameMismatch,
   ignoredAuthservId,
+  internalCheckApplies,
+  internalRecheckNeeded,
   isCurrentSenderCheck,
+  isInternalSender,
   isTrustedAuthservId,
   organizationalDomain,
   parseAuthenticationResults,
@@ -442,5 +445,163 @@ describe("brandOfficialDomains", () => {
     ]);
     expect(brandOfficialDomains("example.com")).toBeNull();
     expect(brandOfficialDomains(null)).toBeNull();
+  });
+});
+
+describe("組織内のメール", () => {
+  const trust = {
+    provider: "microsoft" as const,
+    host: null,
+    address: "yuto@corp.example.jp",
+  };
+  const colleague = { name: "丹波", address: "tanba@corp.example.jp" };
+  const noAuth = parseAuthenticationResults(
+    "mx.microsoft.com 1; spf=none; dkim=none; dmarc=none header.from=corp.example.jp",
+  );
+
+  it("同じドメインの差出人で AuthAs が Internal なら組織内", () => {
+    expect(isInternalSender(colleague, trust, ["Internal"])).toBe(true);
+    expect(isInternalSender(colleague, trust, [" internal "])).toBe(true);
+    // Exchange Online の IMAP で受け取るアカウントも同じ。
+    expect(
+      isInternalSender(
+        colleague,
+        { ...trust, provider: "generic", host: "outlook.office365.com" },
+        ["Internal"],
+      ),
+    ).toBe(true);
+  });
+
+  it("ヘッダーが無い・Anonymous・値が混ざっているときは組織内にしない", () => {
+    expect(isInternalSender(colleague, trust, [])).toBe(false);
+    expect(isInternalSender(colleague, trust, ["Anonymous"])).toBe(false);
+    expect(isInternalSender(colleague, trust, ["Internal", "Anonymous"])).toBe(
+      false,
+    );
+  });
+
+  it("差出人のドメインがアカウントと違えば組織内にしない", () => {
+    for (const address of [
+      "ceo@other.example.com",
+      "ceo@sub.corp.example.jp",
+      "ceo@example.jp",
+    ]) {
+      expect(internalCheckApplies({ address }, trust)).toBe(false);
+      expect(isInternalSender({ address }, trust, ["Internal"])).toBe(false);
+    }
+  });
+
+  it("Microsoft 以外のアカウントでは、ヘッダーがあっても組織内にしない", () => {
+    for (const other of [
+      { provider: "gmail" as const, host: "imap.gmail.com" },
+      { provider: "generic" as const, host: "imap.corp.example.jp" },
+      { provider: "icloud" as const, host: null },
+    ]) {
+      const account = { ...other, address: trust.address };
+      expect(internalCheckApplies(colleague, account)).toBe(false);
+      expect(isInternalSender(colleague, account, ["Internal"])).toBe(false);
+    }
+    // アカウントのアドレスが分からないときも。
+    expect(
+      isInternalSender(colleague, { provider: "microsoft", host: null }, [
+        "Internal",
+      ]),
+    ).toBe(false);
+  });
+
+  it("個人向けの Outlook.com のアカウントでは組織内にしない", () => {
+    for (const domain of ["outlook.jp", "outlook.com", "hotmail.co.jp"]) {
+      const account = { ...trust, address: `me@${domain}` };
+      const sender = { address: `someone@${domain}` };
+      // 調べる対象ではある (結果を記録して、取り直しを一度で済ませる)。
+      expect(internalCheckApplies(sender, account)).toBe(true);
+      expect(isInternalSender(sender, account, ["Internal"])).toBe(false);
+    }
+  });
+
+  it("組織内なら、認証が無くても注意を付けない", () => {
+    expect(checkSender(colleague, noAuth).warnings).toEqual(["no_auth"]);
+    const internal = checkSender(colleague, noAuth, true);
+    expect(internal.warnings).toEqual([]);
+    expect(internal.internal).toBe(true);
+    expect(internal.verified).toBe(false);
+    // 判定結果そのものが無いときも、組織内として記録する。
+    expect(checkSender(colleague, null, true)).toMatchObject({
+      warnings: [],
+      internal: true,
+    });
+    // 調べて組織内でなかったときは、これまでどおり注意を付け、調べたことを残す。
+    expect(checkSender(colleague, noAuth, false)).toMatchObject({
+      warnings: ["no_auth"],
+      internal: false,
+    });
+    // 調べる対象でないメールには記録しない。
+    expect(checkSender(colleague, noAuth)).not.toHaveProperty("internal");
+  });
+
+  it("組織内でも、認証に不合格なら注意を出し、組織内として扱わない", () => {
+    const dmarcFail = parseAuthenticationResults(
+      "spf=fail smtp.mailfrom=corp.example.jp; dkim=none; dmarc=fail header.from=corp.example.jp; compauth=fail reason=000",
+    );
+    expect(checkSender(colleague, dmarcFail, true)).toMatchObject({
+      warnings: ["dmarc_fail"],
+      internal: false,
+    });
+    const compauthFail = parseAuthenticationResults(
+      "spf=none; dkim=none; dmarc=none; compauth=fail reason=001",
+    );
+    expect(checkSender(colleague, compauthFail, true)).toMatchObject({
+      warnings: ["auth_fail"],
+      internal: false,
+    });
+  });
+
+  it("組織内でも、名前の食い違いの注意は出す", () => {
+    const check = checkSender(
+      { name: "Amazon", address: "tanba@corp.example.jp" },
+      noAuth,
+      true,
+    );
+    expect(check.warnings).toEqual(["name_mismatch"]);
+  });
+
+  it("まだ調べていないメールだけを取り直す", () => {
+    const base = {
+      verified: false,
+      warnings: ["no_auth" as const],
+      claimed: null,
+      version: 2,
+    };
+    expect(internalRecheckNeeded(base, trust, colleague)).toBe(true);
+    expect(authRecheckNeeded(base, noAuth, trust, colleague)).toBe(true);
+    // 差出人を渡さない呼び出しでは取り直さない。
+    expect(authRecheckNeeded(base, noAuth, trust)).toBe(false);
+    // 調べ終えたもの、確認済み・不合格のもの、対象でないものは取り直さない。
+    expect(
+      internalRecheckNeeded({ ...base, internal: false }, trust, colleague),
+    ).toBe(false);
+    expect(
+      internalRecheckNeeded({ ...base, internal: true }, trust, colleague),
+    ).toBe(false);
+    expect(
+      internalRecheckNeeded(
+        { ...base, verified: true, warnings: [] },
+        trust,
+        colleague,
+      ),
+    ).toBe(false);
+    expect(
+      internalRecheckNeeded(
+        { ...base, warnings: ["dmarc_fail"] },
+        trust,
+        colleague,
+      ),
+    ).toBe(false);
+    expect(
+      internalRecheckNeeded(base, trust, { address: "a@other.example.com" }),
+    ).toBe(false);
+    expect(
+      internalRecheckNeeded({ ...base, version: 1 }, trust, colleague),
+    ).toBe(false);
   });
 });

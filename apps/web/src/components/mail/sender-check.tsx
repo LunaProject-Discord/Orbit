@@ -3,6 +3,7 @@
 import { brandOfficialDomains } from "@orbit/core/sender-brands";
 import { cn } from "cn";
 import {
+  Building2Icon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldIcon,
@@ -14,6 +15,7 @@ import {
   type Address,
   type AuthMethodResult,
   type AuthResults,
+  isInternalSender,
   isVerifiedSender,
   type SenderCheck,
   type SenderWarning,
@@ -280,6 +282,8 @@ export function AuthResultsRows({
     (warning) => warning === "dmarc_fail" || warning === "auth_fail",
   );
   const missing = warnings.includes("no_auth");
+  // 同じ Microsoft 365 の組織の中で送られたメール。外向けの認証 (SPF・DKIM・DMARC) は通らない。
+  const internal = isInternalSender(check);
   // DMARC に合格していても、名乗っている相手のドメインでなければ本物とは限らない。
   const impersonating =
     check?.verified === true && warnings.includes("name_mismatch");
@@ -317,23 +321,29 @@ export function AuthResultsRows({
                 tone: "text-muted-foreground",
                 text: "差出人のドメインから送信 (DMARC に合格)",
               }
-            : !check
+            : internal
               ? {
-                  Icon: ShieldIcon,
+                  Icon: Building2Icon,
                   tone: "text-muted-foreground",
-                  text: "確認中",
+                  text: "組織内のメール",
                 }
-              : !auth
+              : !check
                 ? {
                     Icon: ShieldIcon,
                     tone: "text-muted-foreground",
-                    text: "受信サーバーの判定結果がありません",
+                    text: "確認中",
                   }
-                : {
-                    Icon: ShieldIcon,
-                    tone: "text-muted-foreground",
-                    text: "差出人のドメインからの送信かどうかは確認できません",
-                  };
+                : !auth
+                  ? {
+                      Icon: ShieldIcon,
+                      tone: "text-muted-foreground",
+                      text: "受信サーバーの判定結果がありません",
+                    }
+                  : {
+                      Icon: ShieldIcon,
+                      tone: "text-muted-foreground",
+                      text: "差出人のドメインからの送信かどうかは確認できません",
+                    };
   return (
     <>
       <dt className="text-muted-foreground">送信元の確認</dt>
@@ -368,6 +378,16 @@ export function AuthResultsRows({
                 </span>
               </Fragment>
             ))}
+          </span>
+        )}
+        {internal && !bimi && !passed && (
+          <span
+            className="min-w-0 break-words text-muted-foreground text-xs"
+            data-slot="auth-internal"
+          >
+            同じ組織 ({domainOf(from)}) の Microsoft 365
+            の中で送られたメールです。組織内のメールには SPF・DKIM・DMARC
+            の判定は付きません。
           </span>
         )}
         {!auth && check && typeof check.ignoredAuthservId === "string" && (
