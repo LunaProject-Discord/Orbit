@@ -3067,8 +3067,11 @@ const MailView = memo(function MailView({
         ? NEW_COMPOSE
         : draft.idempotencyKey
       : null;
-  /** いまの表示を表す URL (パスと ? 以降)。 */
-  const routeUrl = buildRoute({
+  /**
+   * いまの表示を表す URL (パスと ? 以降)。メールだけのウィンドウでは ?window=message を残す
+   * (デスクトップ版の本体が、同じメールのウィンドウを探すときにいまの URL で見分けるため)。
+   */
+  const viewUrl = buildRoute({
     accountId: selectedAccountId,
     mailboxId: selectedMailboxId,
     unifiedId,
@@ -3079,6 +3082,9 @@ const MailView = memo(function MailView({
     composeId: openComposeId ?? composeTarget,
     search,
   });
+  const routeUrl = standaloneMessage
+    ? windowModePath(viewUrl, "message")
+    : viewUrl;
 
   // 表示が変わったら URL に反映する。
   // biome-ignore lint/correctness/useExhaustiveDependencies: routeSync は照らし合わせ直すきっかけとして使う
