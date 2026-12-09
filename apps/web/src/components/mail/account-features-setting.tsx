@@ -25,14 +25,12 @@ import {
   usesIcloudCalendar,
 } from "@/lib/api";
 import { usesAppOAuth } from "@/lib/native/oauth";
+import { accountSettingsPath } from "@/lib/settings-route";
 
 const PROVIDER_NAMES: Record<OAuthProvider, string> = {
   google: "Google",
   microsoft: "Microsoft",
 };
-
-/** カレンダーの権限を足したあとに戻る画面 (設定のアカウント)。 */
-const RETURN_TO = "/settings/common/accounts";
 
 /** メールのサービスの呼び方 (説明の文に使う)。 */
 function mailServiceOf(account: Account): string {
@@ -163,7 +161,7 @@ export function AccountFeaturesSetting({
       window.location.assign(
         await startOAuthLogin(provider, account.id, {
           ...(confirming === "mail" ? { mail: true } : { calendar: true }),
-          returnTo: RETURN_TO,
+          returnTo: accountSettingsPath(account.id),
         }),
       );
       // スマホアプリとデスクトップ版では、ログイン画面はアプリの外のブラウザーで開き、この画面は残る。
@@ -209,10 +207,10 @@ export function AccountFeaturesSetting({
   const calendarLocked = enabled && !mailEnabled;
 
   return (
-    <div className="flex flex-col gap-2">
-      <p id={`${id}-heading`} className="font-medium text-sm">
+    <div className="flex flex-col gap-3">
+      <h3 id={`${id}-heading`} className="font-semibold text-base">
         このアカウントで使うもの
-      </p>
+      </h3>
       <fieldset
         aria-labelledby={`${id}-heading`}
         className="flex min-w-0 flex-col divide-y rounded-lg border"

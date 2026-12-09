@@ -136,7 +136,10 @@ describe("AccountFeaturesSetting", () => {
       {
         provider: "google",
         accountId: "account-1",
-        options: { calendar: true, returnTo: "/settings/common/accounts" },
+        options: {
+          calendar: true,
+          returnTo: "/settings/common/accounts/account-1",
+        },
       },
     ]);
   });
@@ -326,7 +329,10 @@ describe("AccountFeaturesSetting", () => {
       {
         provider: "google",
         accountId: "account-1",
-        options: { mail: true, returnTo: "/settings/common/accounts" },
+        options: {
+          mail: true,
+          returnTo: "/settings/common/accounts/account-1",
+        },
       },
     ]);
   });

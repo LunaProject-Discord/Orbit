@@ -285,6 +285,7 @@ import { actionBatches, selectRange, toggleSelection } from "@/lib/selection";
 import { reloadSenderIcons } from "@/lib/sender-icon";
 import { refreshSenderIconSettings } from "@/lib/sender-icon-settings";
 import {
+  changeSettingsDetail,
   changeSettingsPage,
   closeSettings,
   leaveSettings,
@@ -2899,6 +2900,10 @@ const MailView = memo(function MailView({
   // (lib/native/app.ts の setAppBackHandler)。閉じるものが無ければ false。
   const appBackRef = useRef<() => boolean>(() => false);
   appBackRef.current = () => {
+    if (settings?.account) {
+      changeSettingsDetail(null);
+      return true;
+    }
     if (settings?.page) {
       changeSettingsPage(null);
       return true;
@@ -4150,6 +4155,8 @@ const MailView = memo(function MailView({
       accounts={allAccounts}
       page={settings.page}
       onPageChange={changeSettingsPage}
+      detail={settings.account}
+      onDetailChange={changeSettingsDetail}
       onClose={closeSettings}
       notificationStatus={notificationStatus}
       notificationBusy={notificationBusy}

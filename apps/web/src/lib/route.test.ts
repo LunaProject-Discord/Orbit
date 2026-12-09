@@ -426,6 +426,12 @@ describe("canonicalAppUrl (古い URL の書き換え)", () => {
       // 作成画面を重ねていた形は、設定だけを開く。
       ["/settings/fonts/compose/new", "/settings/common/fonts"],
       ["/settings/unknown", "/settings"],
+      // 詳細があるのはアカウントのページだけ。
+      [`/settings/common/fonts/${ACCOUNT}`, "/settings/common/fonts"],
+      [
+        `/settings/common/accounts/${ACCOUNT}/extra`,
+        "/settings/common/accounts",
+      ],
       ["/settings/", "/settings"],
     ];
     for (const [legacy, current] of cases) {
@@ -439,6 +445,7 @@ describe("canonicalAppUrl (古い URL の書き換え)", () => {
       `/mail/accounts/${ACCOUNT}?q=a`,
       "/settings",
       "/settings/common/accounts",
+      `/settings/common/accounts/${ACCOUNT}`,
       "/settings/mail/list",
       "/settings/calendar/notifications",
       "/calendar",

@@ -93,6 +93,8 @@ describe("設定の通知 (共通・メール・カレンダー)", () => {
           accounts={accounts}
           page={page}
           onPageChange={() => {}}
+          detail={null}
+          onDetailChange={() => {}}
           onClose={() => {}}
           notificationStatus={status}
           notificationBusy={false}

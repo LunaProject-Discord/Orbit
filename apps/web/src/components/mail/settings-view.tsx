@@ -17,6 +17,7 @@ import {
   BellIcon,
   BellOffIcon,
   CalendarDaysIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   Clock3Icon,
@@ -211,6 +212,7 @@ import {
 } from "@/lib/sender-icon-settings";
 import {
   DEFAULT_SETTINGS_PAGE,
+  hasSettingsDetail,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
   type SettingsGroup,
@@ -307,7 +309,7 @@ const PAGES: {
       label: "アカウント",
       summary: "メールアカウントの追加、表示名、色、アイコン",
       description:
-        "メールアカウントの追加と、表示名・色・アイコンの変更ができます。並び順は、サイドバーでドラッグして変えられます。",
+        "アカウントの追加と、アカウントごとの設定ができます。アカウントを選ぶと、表示名・色・アイコンや署名、サーバー設定を変えられます。並び順は、サイドバーでドラッグして変えられます。",
       icon: AtSignIcon,
     },
     appearance: {
@@ -450,6 +452,10 @@ type Props = {
   /** 開いているページ。null ならページを選んでいない (狭い画面では分類とページの一覧)。 */
   page: SettingsPageRef | null;
   onPageChange: (page: SettingsPageRef | null) => void;
+  /** アカウントのページで詳細を開いているアカウントの ID。null なら一覧。 */
+  detail: string | null;
+  /** アカウントの詳細を開く (ID) か、一覧へ戻る (null)。 */
+  onDetailChange: (account: string | null) => void;
   /** 設定を閉じて、開く前の画面へ戻る。 */
   onClose: () => void;
   notificationStatus: NotificationStatus;
@@ -481,7 +487,8 @@ type Props = {
  * CSS だけで行う。
  */
 export function SettingsView(props: Props) {
-  const { page, onPageChange, accounts, onClose } = props;
+  const { page, onPageChange, detail, onDetailChange, accounts, onClose } =
+    props;
   // 開いている間は、タブの題名を「設定 - Orbit Mail」にする (ページごとには変えない)。
   usePageTitle("設定", PAGE_TITLE_PRIORITY.dialog);
   const calendarSettings = useCalendarNotificationSettings();
@@ -499,6 +506,18 @@ export function SettingsView(props: Props) {
   const current = pageInfo(shown);
   const accountProblem =
     accounts?.some((account) => accountProblems[account.status]) ?? false;
+  /** 詳細を開いているアカウント。読み込み中は undefined、見つからなければ null。 */
+  const detailAccount =
+    detail && hasSettingsDetail(shown)
+      ? accounts === null
+        ? undefined
+        : (accounts.find((account) => account.id === detail) ?? null)
+      : null;
+  // 削除したアカウント (ほかの端末で消したものも) の詳細は、一覧へ戻す。
+  const missingDetail = detail !== null && detailAccount === null;
+  useEffect(() => {
+    if (missingDetail) onDetailChange(null);
+  }, [missingDetail, onDetailChange]);
 
   return (
     <Dialog
@@ -522,13 +541,26 @@ export function SettingsView(props: Props) {
           data-titlebar=""
           className="flex h-14 shrink-0 items-center gap-2 border-b px-4"
         >
-          {/* 狭い画面では常に「戻る」を出す。ページでは一覧へ、一覧では設定を閉じて元の画面へ戻る。 */}
+          {/* 狭い画面では常に「戻る」を出す。アカウントの詳細ではアカウントの一覧へ、ページでは
+              設定の一覧へ、一覧では設定を閉じて元の画面へ戻る。 */}
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={page ? "設定の一覧へ戻る" : "設定を閉じる"}
+            aria-label={
+              detailAccount
+                ? "アカウントの一覧へ戻る"
+                : page
+                  ? "設定の一覧へ戻る"
+                  : "設定を閉じる"
+            }
             data-settings-back=""
-            onClick={() => (page ? onPageChange(null) : onClose())}
+            onClick={() =>
+              detailAccount
+                ? onDetailChange(null)
+                : page
+                  ? onPageChange(null)
+                  : onClose()
+            }
             className="-ml-2 @3xl:hidden"
           >
             <ArrowLeftIcon />
@@ -536,7 +568,11 @@ export function SettingsView(props: Props) {
           <DialogTitle className="min-w-0 flex-1 truncate font-semibold text-lg leading-normal">
             <span className={cn(page && "@max-3xl:hidden")}>設定</span>
             {page && (
-              <span className="@3xl:hidden">{pageInfo(shown).label}</span>
+              <span className="@3xl:hidden">
+                {detailAccount
+                  ? detailAccount.displayName || detailAccount.email
+                  : pageInfo(shown).label}
+              </span>
             )}
           </DialogTitle>
           <Button
@@ -626,8 +662,8 @@ export function SettingsView(props: Props) {
             ))}
           </nav>
           <div
-            // ページを切り替えたら、先頭から表示する。
-            key={pageKey(shown)}
+            // ページを切り替えたら (アカウントの一覧と詳細の間も)、先頭から表示する。
+            key={`${pageKey(shown)}/${detailAccount?.id ?? ""}`}
             data-settings-page={pageKey(shown)}
             className={cn(
               "min-h-0 min-w-0 flex-1 overflow-y-auto",
@@ -635,15 +671,34 @@ export function SettingsView(props: Props) {
             )}
           >
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
-              <div className="flex flex-col gap-1">
-                <h2 className="font-semibold text-lg @max-3xl:hidden">
-                  {current.label}
-                </h2>
-                <DialogDescription className="text-muted-foreground text-sm">
-                  {current.description}
-                </DialogDescription>
-              </div>
-              <SettingsPage {...props} shown={shown} />
+              {detailAccount && accounts ? (
+                <AccountDetail
+                  account={detailAccount}
+                  accounts={accounts}
+                  onBack={() => onDetailChange(null)}
+                  onDelete={props.onDelete}
+                  onEditSignature={props.onEditSignature}
+                  onReauth={props.onReauth}
+                  onUpdated={props.onAccountUpdated}
+                  onOpenAccount={onDetailChange}
+                />
+              ) : (
+                <>
+                  <div className="flex flex-col gap-1">
+                    <h2 className="font-semibold text-lg @max-3xl:hidden">
+                      {current.label}
+                    </h2>
+                    <DialogDescription className="text-muted-foreground text-sm">
+                      {current.description}
+                    </DialogDescription>
+                  </div>
+                  {detail && hasSettingsDetail(shown) && accounts === null ? (
+                    <p className="text-muted-foreground text-sm">読み込み中…</p>
+                  ) : (
+                    <SettingsPage {...props} shown={shown} />
+                  )}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -708,32 +763,100 @@ function SettingsPage({ shown, ...props }: Props & { shown: SettingsPageRef }) {
   return null;
 }
 
-function AccountsPage({
-  accounts,
-  onAdd,
-  onDelete,
-  onEditSignature,
-  onReauth,
-  onAccountUpdated,
-}: Props) {
+/**
+ * アカウントの一覧の並び。共有メールボックスは、権限を持つ親のアカウントのすぐ下に置く
+ * (親が一覧に無ければ、ふつうのアカウントと同じ段に置く)。並びはサイドバーと同じ順。
+ */
+export function accountTree(
+  accounts: readonly Account[],
+): { account: Account; nested: boolean }[] {
+  const ids = new Set(accounts.map((account) => account.id));
+  const childrenOf = new Map<string, Account[]>();
+  for (const account of accounts) {
+    const parent = account.sharedParentId;
+    if (parent && parent !== account.id && ids.has(parent)) {
+      childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), account]);
+    }
+  }
+  const rows: { account: Account; nested: boolean }[] = [];
+  for (const account of accounts) {
+    const parent = account.sharedParentId;
+    if (parent && parent !== account.id && ids.has(parent)) continue;
+    rows.push({ account, nested: false });
+    for (const child of childrenOf.get(account.id) ?? []) {
+      rows.push({ account: child, nested: true });
+    }
+  }
+  return rows;
+}
+
+/** アカウントの種類 (受信方式、共有メールボックス) の一言。 */
+function accountKindLabel(account: Account, accounts: readonly Account[]) {
+  if (account.sharedParentId) {
+    const parent = accounts.find((item) => item.id === account.sharedParentId);
+    return `共有メールボックス${parent ? ` ・ ${parent.email} の権限で使用` : ""}`;
+  }
+  // 送信サーバーを設定していないアカウントは、受信だけに使う。
+  return `受信: ${RECEIVING_LABELS[account.protocol]}${isReceiveOnly(account) ? " ・ 受信専用" : ""}`;
+}
+
+/**
+ * 設定のアカウントのページ (一覧)。アイコン・名前・アドレス・種類だけを並べ、押すとその
+ * アカウントの詳細へ入る。共有メールボックスは、親のアカウントの下に字下げして並べる。
+ */
+function AccountsPage({ accounts, onAdd, onDetailChange }: Props) {
   return (
     <>
       {accounts === null ? (
         <p className="text-muted-foreground text-sm">読み込み中…</p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {accounts.map((account) => (
-            <AccountCard
-              key={account.id}
-              account={account}
-              accounts={accounts}
-              onDelete={onDelete}
-              onEditSignature={onEditSignature}
-              onReauth={onReauth}
-              onUpdated={onAccountUpdated}
-            />
-          ))}
-        </ul>
+        accounts.length > 0 && (
+          <ul
+            aria-label="アカウント"
+            className="flex flex-col divide-y overflow-hidden rounded-lg border"
+          >
+            {accountTree(accounts).map(({ account, nested }) => {
+              const problem = accountProblems[account.status];
+              return (
+                <li key={account.id}>
+                  <button
+                    type="button"
+                    data-settings-account={account.id}
+                    onClick={() => onDetailChange(account.id)}
+                    className={cn(
+                      "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                      nested && "pl-12",
+                    )}
+                  >
+                    <AccountMark accounts={accounts} account={account} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-sm">
+                        {account.displayName || account.email}
+                      </span>
+                      <span className="block truncate text-muted-foreground text-xs">
+                        {account.email}
+                      </span>
+                      <span className="block truncate text-muted-foreground text-xs">
+                        {accountKindLabel(account, accounts)}
+                      </span>
+                    </span>
+                    {problem && (
+                      <CircleAlertIcon
+                        role="img"
+                        aria-label={problem}
+                        className="size-4 shrink-0 text-destructive"
+                      />
+                    )}
+                    <ChevronRightIcon
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )
       )}
       <div>
         <Button variant="outline" onClick={onAdd}>
@@ -2492,20 +2615,30 @@ function AccountPhotoMissing({
 /** 表示名・アイコン・色の見出し。Label (leading-none) と同じ高さにそろえる。 */
 const FIELD_LABEL_CLASS = "font-medium text-sm leading-none";
 
-function AccountCard({
+/**
+ * 設定のアカウントの詳細 (/settings/common/accounts/<ID>)。表示名・アイコン・色、使う機能、
+ * 受信の設定、署名・サーバー設定、削除を、節に分けて並べる。
+ */
+function AccountDetail({
   account,
   accounts,
+  onBack,
   onDelete,
   onEditSignature,
   onReauth,
   onUpdated,
+  onOpenAccount,
 }: {
   account: Account;
   accounts: Account[];
+  /** アカウントの一覧へ戻る。 */
+  onBack: () => void;
   onDelete: Props["onDelete"];
   onEditSignature: Props["onEditSignature"];
   onReauth: Props["onReauth"];
   onUpdated: Props["onAccountUpdated"];
+  /** ほかのアカウント (共有メールボックスと親) の詳細へ移る。 */
+  onOpenAccount: (account: string) => void;
 }) {
   const id = useId();
   const [name, setName] = useState(account.displayName ?? "");
@@ -2614,112 +2747,158 @@ function AccountCard({
       });
   };
 
+  const title = account.displayName || account.email;
+  /** この親のアカウントにぶら下がる共有メールボックス。 */
+  const sharedChildren = shared
+    ? []
+    : accounts.filter((item) => item.sharedParentId === account.id);
+  const canAddShared =
+    account.protocol === "graph" && !shared && account.mailEnabled !== false;
+  const signatureSet = Boolean(
+    account.signatureHtml && htmlHasContent(account.signatureHtml),
+  );
+  /** 受信の節に出す行があるか (IMAP・POP3 だけ)。 */
+  const hasReceiving =
+    account.protocol === "imap" || account.protocol === "pop3";
+  const reauthLabel =
+    provider === "google"
+      ? "Google にログインし直す"
+      : "Microsoft にログインし直す";
+
   return (
-    <li className="flex flex-col gap-3 rounded-lg border p-3">
-      <div className="flex items-start gap-3">
-        <AccountMark accounts={accounts} account={account} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-sm">
-            {account.displayName || account.email}
-          </p>
-          <p className="truncate text-muted-foreground text-xs">
-            {account.email}
-          </p>
-          <p className="truncate text-muted-foreground text-xs">
-            {shared ? (
-              `共有メールボックス${sharedParent ? ` ・ ${sharedParent.email} の権限で使用` : ""}`
-            ) : (
-              <>
-                受信: {RECEIVING_LABELS[account.protocol]}
-                {/* 送信サーバーを設定していないアカウントは、受信だけに使う。 */}
-                {isReceiveOnly(account) && " ・ 受信専用"}
-              </>
-            )}
-          </p>
-          {problem && (
-            <p className="mt-1 flex items-start gap-1 text-destructive text-xs">
+    <div
+      className="flex flex-col gap-8"
+      data-settings-account-detail={account.id}
+    >
+      <div className="flex flex-col gap-3">
+        {/* 広い画面だけ。狭い画面では見出しの「戻る」で一覧へ戻る。 */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onBack}
+          data-settings-account-back=""
+          className="-ml-2 self-start text-muted-foreground @max-3xl:hidden"
+        >
+          <ChevronLeftIcon />
+          アカウント
+        </Button>
+        <div className="flex items-center gap-3">
+          <AccountMark accounts={accounts} account={account} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-semibold text-lg">{title}</h2>
+            <DialogDescription className="truncate text-muted-foreground text-sm">
+              {account.email}
+            </DialogDescription>
+            <p className="truncate text-muted-foreground text-xs">
+              {accountKindLabel(account, accounts)}
+            </p>
+          </div>
+        </div>
+        {problem && (
+          <div className="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+            <p className="flex items-start gap-1.5 text-destructive text-sm">
               <CircleAlertIcon
-                className="mt-0.5 size-3.5 shrink-0"
+                className="mt-0.5 size-4 shrink-0"
                 aria-hidden="true"
               />
-              <span className="line-clamp-3">
+              <span className="line-clamp-4">
                 {account.lastError
                   ? `${problem}: ${account.lastError}`
                   : problem}
               </span>
             </p>
-          )}
-        </div>
+            {account.status === "auth_required" && provider ? (
+              <Button size="sm" onClick={() => onReauth(account)}>
+                {reauthLabel}
+              </Button>
+            ) : (
+              !shared &&
+              canEditServer(account) && (
+                <Button size="sm" onClick={() => setEditingServer(true)}>
+                  <ServerIcon />
+                  サーバー設定を確認
+                </Button>
+              )
+            )}
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive text-xs">
+            {error}
+          </p>
+        )}
       </div>
 
-      {/* スマホ幅は 1 行目に表示名、2 行目にアイコンと色。広い画面ではアイコン・表示名・色を 1 行に。 */}
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
-        <div className="flex flex-col gap-2">
-          <span id={`${id}-icon`} className={FIELD_LABEL_CLASS}>
-            アイコン
-          </span>
-          <IconPicker
-            compact
-            value={account.icon}
-            onChange={chooseIcon}
-            labelledBy={`${id}-icon`}
-            colorClass={ACCOUNT_TEXT_CLASS}
-            dotClass={ACCOUNT_DOT_CLASS}
-            colorStyle={accountColorStyle(color)}
-            photo={
-              account.photoConsent === undefined
-                ? undefined
-                : {
-                    url: photoUrl,
-                    selected:
-                      account.icon === null && account.photoIcon !== false,
-                    onSelect: choosePhoto,
-                    uploaded: account.photoSource === "upload",
-                    onUpload: uploadPhoto,
-                    onRemoveUpload: removePhoto,
-                    busy: photoBusy,
-                    error: photoError,
-                    missing: (
-                      <AccountPhotoMissing
-                        account={account}
-                        onReauth={onReauth}
-                      />
-                    ),
-                  }
-            }
-          />
-        </div>
-        <div className="order-first flex min-w-0 basis-full flex-col gap-2 sm:order-none sm:flex-1 sm:basis-0">
-          <Label htmlFor={`${id}-name`}>表示名</Label>
-          <Input
-            id={`${id}-name`}
-            value={name}
-            maxLength={200}
-            placeholder={account.email}
-            autoComplete="off"
-            onChange={(event) => setName(event.target.value)}
-            onBlur={saveName}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.currentTarget.blur();
+      <Section title="表示">
+        {/* スマホ幅は 1 行目に表示名、2 行目にアイコンと色。広い画面ではアイコン・表示名・色を 1 行に。 */}
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
+          <div className="flex flex-col gap-2">
+            <span id={`${id}-icon`} className={FIELD_LABEL_CLASS}>
+              アイコン
+            </span>
+            <IconPicker
+              compact
+              value={account.icon}
+              onChange={chooseIcon}
+              labelledBy={`${id}-icon`}
+              colorClass={ACCOUNT_TEXT_CLASS}
+              dotClass={ACCOUNT_DOT_CLASS}
+              colorStyle={accountColorStyle(color)}
+              photo={
+                account.photoConsent === undefined
+                  ? undefined
+                  : {
+                      url: photoUrl,
+                      selected:
+                        account.icon === null && account.photoIcon !== false,
+                      onSelect: choosePhoto,
+                      uploaded: account.photoSource === "upload",
+                      onUpload: uploadPhoto,
+                      onRemoveUpload: removePhoto,
+                      busy: photoBusy,
+                      error: photoError,
+                      missing: (
+                        <AccountPhotoMissing
+                          account={account}
+                          onReauth={onReauth}
+                        />
+                      ),
+                    }
               }
-            }}
-            className="h-9"
-          />
+            />
+          </div>
+          <div className="order-first flex min-w-0 basis-full flex-col gap-2 sm:order-none sm:flex-1 sm:basis-0">
+            <Label htmlFor={`${id}-name`}>表示名</Label>
+            <Input
+              id={`${id}-name`}
+              value={name}
+              maxLength={200}
+              placeholder={account.email}
+              autoComplete="off"
+              onChange={(event) => setName(event.target.value)}
+              onBlur={saveName}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.currentTarget.blur();
+                }
+              }}
+              className="h-9"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <span id={`${id}-color`} className={FIELD_LABEL_CLASS}>
+              色
+            </span>
+            <ColorPicker
+              value={color}
+              chosen={account.color !== null}
+              onChange={chooseColor}
+              labelledBy={`${id}-color`}
+              triggerClassName="h-9 pointer-coarse:h-11"
+            />
+          </div>
         </div>
-        <div className="flex flex-col gap-2">
-          <span id={`${id}-color`} className={FIELD_LABEL_CLASS}>
-            色
-          </span>
-          <ColorPicker
-            value={color}
-            chosen={account.color !== null}
-            onChange={chooseColor}
-            labelledBy={`${id}-color`}
-            triggerClassName="h-9 pointer-coarse:h-11"
-          />
-        </div>
-      </div>
+      </Section>
 
       {/* 共有メールボックスはメールだけ (カレンダーは扱わない)。 */}
       {!shared && (
@@ -2727,236 +2906,316 @@ function AccountCard({
       )}
 
       {shared && (
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1 basis-48">
-            <p id={`${id}-shared-sent`} className="font-medium text-sm">
-              送ったメールの控え
-            </p>
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              この共有メールボックスから送ったメールを、どちらの送信済みに残すかを選びます。
-            </p>
-          </div>
-          <Select
-            items={sharedSentToOptions(sharedParent?.email ?? "自分")}
-            value={account.sharedSentTo ?? "shared"}
-            onValueChange={(next) => {
-              if (next === "shared" || next === "parent") {
-                saveNow({ sharedSentTo: next });
-              }
-            }}
-          >
-            <SelectTrigger
-              size="sm"
-              aria-labelledby={`${id}-shared-sent`}
-              className="max-w-full shrink-0"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end" className="w-auto">
-              {sharedSentToOptions(sharedParent?.email ?? "自分").map(
-                (option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ),
-              )}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {/* 接続先を手で設定したアカウントだけ。Gmail や iCloud は新しい TLS に対応している。 */}
-      {(account.protocol === "imap" || account.protocol === "pop3") &&
-        (account.provider === "generic" || account.allowLegacyTls) && (
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <p id={`${id}-legacy-tls`} className="font-medium text-sm">
-                古い TLS のサーバーへの接続を許可する
+        <Section title="共有メールボックス">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1 basis-48">
+              <p id={`${id}-shared-sent`} className="font-medium text-sm">
+                送ったメールの控え
               </p>
               <p className="text-muted-foreground text-xs leading-relaxed">
-                安全な再ネゴシエーション (RFC 5746)
-                に対応していないサーバー向けです。安全性が下がるため、接続できない場合にだけオンにしてください。
+                この共有メールボックスから送ったメールを、どちらの送信済みに残すかを選びます。
               </p>
             </div>
-            <Switch
-              aria-labelledby={`${id}-legacy-tls`}
-              checked={account.allowLegacyTls}
-              onCheckedChange={(checked) =>
-                saveNow({ allowLegacyTls: checked })
-              }
-            />
-          </div>
-        )}
-
-      {/* Microsoft (Graph) は変更通知で全フォルダの変化が届き、POP3 にはフォルダが無いので、IMAP のアカウントだけ。 */}
-      {account.protocol === "imap" && (
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <p id={`${id}-push-connections`} className="font-medium text-sm">
-              受信トレイ以外のフォルダの変更をすぐに受け取る
-            </p>
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              受信トレイ以外のフォルダ用に追加する接続の本数です。対応しているサーバーでは、1
-              本ですべてのフォルダの変更を受け取ります。対応していないサーバーでは、迷惑メールや送信済みなどの重要なフォルダから順に
-              1 本ずつ使い、残りのフォルダは 2
-              分ごとに確認します。ほかのメールソフトで「接続が多すぎる」と表示される場合は、減らしてください。
-            </p>
-          </div>
-          <Select
-            items={PUSH_CONNECTION_OPTIONS}
-            value={String(account.pushConnections ?? "auto")}
-            onValueChange={(next) =>
-              saveNow({
-                pushConnections: next === "auto" ? null : Number(next),
-              })
-            }
-          >
-            <SelectTrigger
-              size="sm"
-              aria-labelledby={`${id}-push-connections`}
-              className="shrink-0"
+            <Select
+              items={sharedSentToOptions(sharedParent?.email ?? "自分")}
+              value={account.sharedSentTo ?? "shared"}
+              onValueChange={(next) => {
+                if (next === "shared" || next === "parent") {
+                  saveNow({ sharedSentTo: next });
+                }
+              }}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end" className="w-auto">
-              {PUSH_CONNECTION_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {/* POP3 のアカウントだけ。受信したメールをサーバーに残すかどうかと、消すまでの日数。 */}
-      {account.protocol === "pop3" && (
-        <>
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <p id={`${id}-pop-leave`} className="font-medium text-sm">
-                受信したメールをサーバーに残す
-              </p>
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                オフにすると、受信したメールをサーバーから削除します。ほかの端末やメールソフトでは受け取れなくなります。
-              </p>
-            </div>
-            <Switch
-              aria-labelledby={`${id}-pop-leave`}
-              checked={account.popLeaveOnServer}
-              onCheckedChange={(checked) =>
-                saveNow({ popLeaveOnServer: checked })
-              }
-            />
-          </div>
-          {account.popLeaveOnServer && (
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <p id={`${id}-pop-delete`} className="font-medium text-sm">
-                  サーバーから削除するまでの日数
-                </p>
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  受信してから選んだ日数がたったメールを、サーバーから削除します。このアプリで完全に削除したメールは、日数に関係なくサーバーからも削除します。
-                </p>
-              </div>
-              <Select
-                items={popDeleteOptions(account.popDeleteAfterDays)}
-                value={
-                  account.popDeleteAfterDays === null
-                    ? "never"
-                    : String(account.popDeleteAfterDays)
-                }
-                onValueChange={(next) =>
-                  saveNow({
-                    popDeleteAfterDays:
-                      next === "never" || next === null ? null : Number(next),
-                  })
-                }
+              <SelectTrigger
+                size="sm"
+                aria-labelledby={`${id}-shared-sent`}
+                className="max-w-full shrink-0"
               >
-                <SelectTrigger
-                  size="sm"
-                  aria-labelledby={`${id}-pop-delete`}
-                  className="shrink-0"
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end" className="w-auto">
+                {sharedSentToOptions(sharedParent?.email ?? "自分").map(
+                  (option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ),
+                )}
+              </SelectContent>
+            </Select>
+          </div>
+          {sharedParent && (
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenAccount(sharedParent.id)}
+              >
+                <UsersIcon />
+                {sharedParent.displayName || sharedParent.email} の設定を開く
+              </Button>
+            </div>
+          )}
+        </Section>
+      )}
+
+      {hasReceiving && (
+        <Section title="受信">
+          <div className="flex flex-col gap-4">
+            {/* 接続先を手で設定したアカウントだけ。Gmail や iCloud は新しい TLS に対応している。 */}
+            {(account.protocol === "imap" || account.protocol === "pop3") &&
+              (account.provider === "generic" || account.allowLegacyTls) && (
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p id={`${id}-legacy-tls`} className="font-medium text-sm">
+                      古い TLS のサーバーへの接続を許可する
+                    </p>
+                    <p className="text-muted-foreground text-xs leading-relaxed">
+                      安全な再ネゴシエーション (RFC 5746)
+                      に対応していないサーバー向けです。安全性が下がるため、接続できない場合にだけオンにしてください。
+                    </p>
+                  </div>
+                  <Switch
+                    aria-labelledby={`${id}-legacy-tls`}
+                    checked={account.allowLegacyTls}
+                    onCheckedChange={(checked) =>
+                      saveNow({ allowLegacyTls: checked })
+                    }
+                  />
+                </div>
+              )}
+
+            {/* Microsoft (Graph) は変更通知で全フォルダの変化が届き、POP3 にはフォルダが無いので、IMAP のアカウントだけ。 */}
+            {account.protocol === "imap" && (
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p
+                    id={`${id}-push-connections`}
+                    className="font-medium text-sm"
+                  >
+                    受信トレイ以外のフォルダの変更をすぐに受け取る
+                  </p>
+                  <p className="text-muted-foreground text-xs leading-relaxed">
+                    受信トレイ以外のフォルダ用に追加する接続の本数です。対応しているサーバーでは、1
+                    本ですべてのフォルダの変更を受け取ります。対応していないサーバーでは、迷惑メールや送信済みなどの重要なフォルダから順に
+                    1 本ずつ使い、残りのフォルダは 2
+                    分ごとに確認します。ほかのメールソフトで「接続が多すぎる」と表示される場合は、減らしてください。
+                  </p>
+                </div>
+                <Select
+                  items={PUSH_CONNECTION_OPTIONS}
+                  value={String(account.pushConnections ?? "auto")}
+                  onValueChange={(next) =>
+                    saveNow({
+                      pushConnections: next === "auto" ? null : Number(next),
+                    })
+                  }
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end" className="w-auto">
-                  {popDeleteOptions(account.popDeleteAfterDays).map(
-                    (option) => (
+                  <SelectTrigger
+                    size="sm"
+                    aria-labelledby={`${id}-push-connections`}
+                    className="shrink-0"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end" className="w-auto">
+                    {PUSH_CONNECTION_OPTIONS.map((option) => (
                       <SelectItem key={option.value} value={option.value}>
                         {option.label}
                       </SelectItem>
-                    ),
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <PopNotice />
-        </>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {/* POP3 のアカウントだけ。受信したメールをサーバーに残すかどうかと、消すまでの日数。 */}
+            {account.protocol === "pop3" && (
+              <>
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p id={`${id}-pop-leave`} className="font-medium text-sm">
+                      受信したメールをサーバーに残す
+                    </p>
+                    <p className="text-muted-foreground text-xs leading-relaxed">
+                      オフにすると、受信したメールをサーバーから削除します。ほかの端末やメールソフトでは受け取れなくなります。
+                    </p>
+                  </div>
+                  <Switch
+                    aria-labelledby={`${id}-pop-leave`}
+                    checked={account.popLeaveOnServer}
+                    onCheckedChange={(checked) =>
+                      saveNow({ popLeaveOnServer: checked })
+                    }
+                  />
+                </div>
+                {account.popLeaveOnServer && (
+                  <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p
+                        id={`${id}-pop-delete`}
+                        className="font-medium text-sm"
+                      >
+                        サーバーから削除するまでの日数
+                      </p>
+                      <p className="text-muted-foreground text-xs leading-relaxed">
+                        受信してから選んだ日数がたったメールを、サーバーから削除します。このアプリで完全に削除したメールは、日数に関係なくサーバーからも削除します。
+                      </p>
+                    </div>
+                    <Select
+                      items={popDeleteOptions(account.popDeleteAfterDays)}
+                      value={
+                        account.popDeleteAfterDays === null
+                          ? "never"
+                          : String(account.popDeleteAfterDays)
+                      }
+                      onValueChange={(next) =>
+                        saveNow({
+                          popDeleteAfterDays:
+                            next === "never" || next === null
+                              ? null
+                              : Number(next),
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-labelledby={`${id}-pop-delete`}
+                        className="shrink-0"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent align="end" className="w-auto">
+                        {popDeleteOptions(account.popDeleteAfterDays).map(
+                          (option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ),
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <PopNotice />
+              </>
+            )}
+          </div>
+        </Section>
       )}
 
-      {error && (
-        <p role="alert" className="text-destructive text-xs">
-          {error}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onEditSignature(account)}
-        >
-          <SignatureIcon />
-          {account.signatureHtml && htmlHasContent(account.signatureHtml)
-            ? "署名を編集"
-            : "署名を設定"}
-        </Button>
-        {/* 共有メールボックスは、親のアカウントの接続を使う。 */}
-        {!shared && (
+      <Section
+        title="署名"
+        description="このアカウントから送るメールに付ける署名です。連絡先・会話ごとの署名は、メールの「作成と署名」で設定します。"
+      >
+        <div>
           <Button
-            variant={problem && canEditServer(account) ? "default" : "outline"}
+            variant="outline"
             size="sm"
-            onClick={() => setEditingServer(true)}
+            onClick={() => onEditSignature(account)}
           >
-            <ServerIcon />
-            {problem && canEditServer(account)
-              ? "サーバー設定を確認"
-              : "サーバー設定"}
+            <SignatureIcon />
+            {signatureSet ? "署名を編集" : "署名を設定"}
           </Button>
-        )}
-        {account.protocol === "graph" &&
-          !shared &&
-          account.mailEnabled !== false && (
+        </div>
+      </Section>
+
+      {/* 共有メールボックスは、親のアカウントの接続を使う。 */}
+      {!shared && (
+        <Section
+          title="サーバー"
+          description="受信・送信のサーバーへの接続を確認・変更します。"
+        >
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setAddingShared(true)}
+              onClick={() => setEditingServer(true)}
             >
-              <UsersIcon />
-              共有メールボックスを追加
+              <ServerIcon />
+              サーバー設定
             </Button>
-          )}
-        {account.status === "auth_required" && provider && (
-          <Button variant="outline" size="sm" onClick={() => onReauth(account)}>
-            {provider === "google"
-              ? "Google にログインし直す"
-              : "Microsoft にログインし直す"}
-          </Button>
-        )}
-        <span className="flex-1" />
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`${account.email} を削除`}
-          onClick={() => onDelete(account)}
-          className="text-destructive hover:text-destructive"
+            {account.status === "auth_required" && provider && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onReauth(account)}
+              >
+                {reauthLabel}
+              </Button>
+            )}
+          </div>
+        </Section>
+      )}
+
+      {(canAddShared || sharedChildren.length > 0) && (
+        <Section
+          title="共有メールボックス"
+          description="このアカウントの権限で使う共有メールボックスです。アカウントの一覧では、このアカウントの下に並びます。"
         >
-          <Trash2Icon />
-          削除
-        </Button>
-      </div>
+          {sharedChildren.length > 0 && (
+            <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+              {sharedChildren.map((child) => (
+                <li key={child.id}>
+                  <button
+                    type="button"
+                    data-settings-account={child.id}
+                    onClick={() => onOpenAccount(child.id)}
+                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                  >
+                    <AccountMark accounts={accounts} account={child} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-sm">
+                        {child.displayName || child.email}
+                      </span>
+                      <span className="block truncate text-muted-foreground text-xs">
+                        {child.email}
+                      </span>
+                    </span>
+                    <ChevronRightIcon
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {canAddShared && (
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAddingShared(true)}
+              >
+                <UsersIcon />
+                共有メールボックスを追加
+              </Button>
+            </div>
+          )}
+        </Section>
+      )}
+
+      <Section
+        title="アカウントを削除"
+        description={
+          shared
+            ? "この共有メールボックスを Orbit から削除します。メールサーバー上のメールは削除されません。"
+            : "このアカウントを Orbit から削除します。同期済みのメールは Orbit から消えますが、メールサーバー上のメールは削除されません。"
+        }
+      >
+        <div>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`${account.email} を削除`}
+            onClick={() => onDelete(account)}
+            className="text-destructive hover:text-destructive"
+          >
+            <Trash2Icon />
+            削除
+          </Button>
+        </div>
+      </Section>
       <AccountServerDialog
         account={editingServer ? account : null}
         onOpenChange={setEditingServer}
@@ -2968,7 +3227,7 @@ function AccountCard({
         onOpenChange={setAddingShared}
         onAdded={onUpdated}
       />
-    </li>
+    </div>
   );
 }
 

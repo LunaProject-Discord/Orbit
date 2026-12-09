@@ -22,6 +22,8 @@ export type AccountIconName = string;
 const SIZES = {
   /** サイドバーや設定画面。 */
   md: { box: "size-6 rounded-md", icon: "size-4", emoji: "text-sm" },
+  /** 設定のアカウントの詳細の見出し。 */
+  lg: { box: "size-10 rounded-lg", icon: "size-6", emoji: "text-xl" },
   /** メールの一覧など、文字の横に小さく出すとき。 */
   sm: { box: "size-5 rounded", icon: "size-3.5", emoji: "text-xs" },
 } as const;
@@ -119,11 +121,17 @@ export function AccountMark({
       style={style}
       className={cn(
         "flex shrink-0 items-center justify-center",
-        size === "md" ? "size-6" : "size-2",
+        size === "lg" ? "size-10" : size === "md" ? "size-6" : "size-2",
         className,
       )}
     >
-      <span className={cn("size-2 rounded-full", ACCOUNT_DOT_CLASS)} />
+      <span
+        className={cn(
+          "rounded-full",
+          size === "lg" ? "size-3" : "size-2",
+          ACCOUNT_DOT_CLASS,
+        )}
+      />
     </span>
   );
 }
