@@ -386,3 +386,26 @@ export function resetPreferences() {
   }
   emit();
 }
+
+/**
+ * メールを表示する場所。window はデスクトップ版だけの「新しいウィンドウ」
+ * (messageInNewWindow。一覧と並べる位置は readingPane のまま覚えておく)。
+ */
+export type MessagePlace = Preferences["readingPane"] | "window";
+
+/** いまの「メールを表示する場所」。window を選べない環境 (desktop が false) では right / bottom だけ。 */
+export function messagePlace(
+  preferences: Pick<Preferences, "readingPane" | "messageInNewWindow">,
+  desktop: boolean,
+): MessagePlace {
+  return desktop && preferences.messageInNewWindow
+    ? "window"
+    : preferences.readingPane;
+}
+
+/** 「メールを表示する場所」を選んだときに保存する値。 */
+export function messagePlacePatch(place: MessagePlace): Partial<Preferences> {
+  return place === "window"
+    ? { messageInNewWindow: true }
+    : { readingPane: place, messageInNewWindow: false };
+}

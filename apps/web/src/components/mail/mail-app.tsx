@@ -4568,6 +4568,7 @@ const MailView = memo(function MailView({
                         <ListLayoutMenu
                           listLayout={preferences.listLayout}
                           readingPane={preferences.readingPane}
+                          messageInNewWindow={preferences.messageInNewWindow}
                           showReadingPane={wide}
                           className={cn(
                             !headerSearch && "-mr-2 pointer-coarse:-mr-2.5",

@@ -7,6 +7,8 @@ import {
   cleanFontName,
   DEFAULT_PREFERENCES,
   genericFontFamily,
+  messagePlace,
+  messagePlacePatch,
   parsePreferences,
 } from "./preferences";
 
@@ -214,5 +216,20 @@ describe("bodyStyle", () => {
     expect(bodyStyle({ bodyFont: "serif", ...base, ...names })).toContain(
       'font-family:"BIZ UDPMincho", ',
     );
+  });
+});
+
+describe("メールを表示する場所", () => {
+  it("新しいウィンドウはデスクトップ版だけ", () => {
+    const prefs = { readingPane: "bottom", messageInNewWindow: true } as const;
+    expect(messagePlace(prefs, true)).toBe("window");
+    expect(messagePlace(prefs, false)).toBe("bottom");
+  });
+  it("右・下を選ぶと新しいウィンドウはオフ、新しいウィンドウでは位置を残す", () => {
+    expect(messagePlacePatch("right")).toEqual({
+      readingPane: "right",
+      messageInNewWindow: false,
+    });
+    expect(messagePlacePatch("window")).toEqual({ messageInNewWindow: true });
   });
 });
