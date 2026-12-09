@@ -49,6 +49,11 @@ export class Pop3Error extends Error {
 const TERMINATOR = Buffer.from("\r\n.\r\n");
 /** 1 行の応答の上限。これを超えたらサーバーの異常として切る。 */
 const MAX_LINE = 64 * 1024;
+/**
+ * 複数行の応答 (メール 1 通など) として溜める大きさの上限。
+ * サーバーが申告した大きさは信用できないので、実際に届いた量で打ち切る。
+ */
+const MAX_MULTILINE = 64 * 1024 * 1024;
 
 type Pending = {
   multiline: boolean;
@@ -381,7 +386,15 @@ export class Pop3Client {
         continue;
       }
       const stop = rest.indexOf(TERMINATOR);
-      if (stop === -1) return;
+      if (stop === -1) {
+        if (rest.length > MAX_MULTILINE) {
+          this.fail(
+            new Pop3Error("POP3 サーバーの応答が大きすぎます。", "connection"),
+          );
+          this.socket?.destroy();
+        }
+        return;
+      }
       // 本文の最後の改行は残す (メールの最後の行の終わり)。
       const body = unstuff(rest.subarray(0, stop + 2));
       this.buffer = rest.subarray(stop + TERMINATOR.length);

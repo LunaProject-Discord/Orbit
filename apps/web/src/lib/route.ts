@@ -369,6 +369,19 @@ export function historyMode(current: MailRoute, next: MailRoute): HistoryMode {
 export function safeReturnPath(value: string | null): string | null {
   if (!value || !value.startsWith("/")) return null;
   if (value.startsWith("//") || value.includes("\\")) return null;
+  // URL の解釈で取り除かれる文字 (タブ、改行など) を挟むと、/ と / がつながって
+  // ほかのサイトを指す値になるので、制御文字と空白を含む値は通さない。
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code <= 0x20 || code === 0x7f) return null;
+  }
   if (value === "/" || value.startsWith("/login")) return null;
+  // 最後に、実際に URL として解釈しても同じサイトの中に留まることを確かめる。
+  try {
+    const base = "https://orbit.invalid";
+    if (new URL(value, base).origin !== base) return null;
+  } catch {
+    return null;
+  }
   return value;
 }

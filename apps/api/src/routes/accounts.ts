@@ -214,6 +214,39 @@ type ServerCheck =
       detail?: string;
     };
 
+/**
+ * 保存済みのパスワードを、保存したときとは別の送り先へ送ることになる変更か。
+ * ホストが変わる場合と、暗号化 (TLS) ありからなしへ変わる場合が当たる。
+ */
+export function sendsPasswordElsewhere(
+  saved: {
+    imapHost: string | null;
+    imapSecure: boolean;
+    smtpHost: string | null;
+    smtpSecure: boolean;
+  },
+  next: {
+    imap: { host: string; secure: boolean };
+    smtp: { host: string; secure: boolean } | null;
+  },
+): boolean {
+  const same = (a: string | null, b: string) =>
+    a !== null && a.trim().toLowerCase() === b.trim().toLowerCase();
+  if (!same(saved.imapHost, next.imap.host)) return true;
+  if (saved.imapSecure && !next.imap.secure) return true;
+  if (next.smtp) {
+    // 送信サーバーを新しく足すときは、受信と同じホストなら入れ直しを求めない。
+    const known = same(saved.smtpHost, next.smtp.host);
+    if (
+      !known &&
+      !(saved.smtpHost === null && same(saved.imapHost, next.smtp.host))
+    )
+      return true;
+    if (known && saved.smtpSecure && !next.smtp.secure) return true;
+  }
+  return false;
+}
+
 /** 要求の本文を、上限を超えたら打ち切って読む。 */
 async function readLimitedBody(
   request: Request,
@@ -1618,6 +1651,10 @@ export function accountRoutes(
         provider: accounts.provider,
         allowLegacyTls: accounts.allowLegacyTls,
         credentialsEncrypted: accounts.credentialsEncrypted,
+        imapHost: accounts.imapHost,
+        imapSecure: accounts.imapSecure,
+        smtpHost: accounts.smtpHost,
+        smtpSecure: accounts.smtpSecure,
       })
       .from(accounts)
       .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
@@ -1631,6 +1668,11 @@ export function accountRoutes(
       return { error: "password_required" as const };
     }
     let password = body.password;
+    // 保存済みのパスワードは、保存したときと同じサーバーにだけ送る。ホストを変えるときと
+    // 暗号化を外すときは、パスワードを入れ直してもらう。
+    if (password === undefined && sendsPasswordElsewhere(account, body)) {
+      return { error: "password_required" as const };
+    }
     if (password === undefined) {
       const credentials = decryptCredentials(
         account.credentialsEncrypted,

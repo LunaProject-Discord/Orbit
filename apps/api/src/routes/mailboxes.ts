@@ -464,6 +464,8 @@ export function mailboxRoutes({ db }: Pick<RouteDeps, "db">) {
       });
       // 受け付けられなかった分を繰り返し取り出さないよう、そこで止める。
       if (!result.ok) break;
+      // 移動中などで 1 通も対象にならなかったら、同じ分を取り出し続けないよう止める。
+      if (result.messageIds.length === 0) break;
       count += unread.length;
       if (unread.length < MARK_READ_BATCH) break;
     }

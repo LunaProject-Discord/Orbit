@@ -256,6 +256,9 @@ function AccountServerForm({
     if (cause instanceof NetworkError) {
       return "サーバーに接続できませんでした。ネットワークの状態を確認してください。";
     }
+    if (cause instanceof ApiError && cause.code === "password_required") {
+      return "サーバーや暗号化の設定を変えるときは、パスワードをもう一度入力してください。";
+    }
     if (cause instanceof ApiError && cause.status === 400) {
       return "入力内容に誤りがあります。各項目を確認してください。";
     }
