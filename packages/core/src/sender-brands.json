@@ -290,6 +290,79 @@
       "names": ["野村證券", "野村証券"],
       "domains": ["nomura.co.jp", "nomura.com"],
       "sources": ["https://www.nomura.co.jp/introduc/news/2025/20250820_1.html"]
+    },
+    {
+      "label": "Adobe",
+      "names": ["adobe", "アドビ"],
+      "domains": ["adobe.com"]
+    },
+    {
+      "label": "Claude",
+      "names": ["claude", "anthropic"],
+      "domains": ["claude.com", "claude.ai", "anthropic.com"],
+      "match": "exact"
+    },
+    {
+      "label": "Cloudflare",
+      "names": ["cloudflare"],
+      "domains": ["cloudflare.com"]
+    },
+    {
+      "label": "povo",
+      "names": ["povo"],
+      "domains": ["povo.jp"]
+    },
+    {
+      "label": "Nintendo",
+      "names": ["nintendo", "任天堂"],
+      "domains": ["nintendo.com", "nintendo.co.jp", "nintendo.net"]
+    },
+    {
+      "label": "OpenAI",
+      "names": ["openai", "chatgpt"],
+      "domains": ["openai.com", "chatgpt.com"]
+    },
+    {
+      "label": "pixiv",
+      "names": ["pixiv"],
+      "domains": ["pixiv.net", "fanbox.cc"]
+    },
+    {
+      "label": "Spaceship",
+      "names": ["spaceship"],
+      "domains": ["spaceship.com"],
+      "match": "exact"
+    },
+    {
+      "label": "Stripe",
+      "names": ["stripe"],
+      "domains": ["stripe.com", "link.com"]
+    },
+    {
+      "label": "freee",
+      "names": ["freee"],
+      "domains": ["freee.co.jp"]
+    },
+    {
+      "label": "U-NEXT",
+      "names": ["u-next"],
+      "domains": ["unext-info.jp", "unext.jp"]
+    },
+    {
+      "label": "DLsite",
+      "names": ["dlsite"],
+      "domains": ["dlsite.com"]
+    },
+    {
+      "label": "Skeb",
+      "names": ["skeb"],
+      "domains": ["skeb.jp"]
+    },
+    {
+      "label": "マイナビ",
+      "names": ["マイナビ", "マイナビ2028"],
+      "domains": ["mynavi.jp"],
+      "match": "exact"
     }
   ]
 }
