@@ -3,6 +3,7 @@
 import { cn } from "cn";
 import { ChevronRightIcon, CircleAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Hint } from "@/components/hint";
 import { MailboxMark } from "@/components/mail/mailbox-icon";
 import {
   ContextMenu,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/context-menu";
 import { AccountMark } from "@/lib/account-icons";
 import type { Account, MailboxSummary } from "@/lib/api";
+import { EXPAND_ANIMATION, useCollapsedIds } from "@/lib/collapsed-ids";
 import { type MailboxNode, mailboxLabel } from "@/lib/mailboxes";
 
 /**
@@ -73,41 +75,12 @@ export type FlyoutFolderMenuInfo = {
   onToggle: () => void;
 };
 
-const COLLAPSED_KEY = "mail.sidebar-collapsed";
-
-/** サイドバーで折りたたんでいるアカウントとフォルダ。ポップアップの開き方の初期値に使う。 */
-function loadCollapsed(): Set<string> {
-  try {
-    const saved: unknown = JSON.parse(
-      window.localStorage.getItem(COLLAPSED_KEY) ?? "[]",
-    );
-    if (Array.isArray(saved)) {
-      return new Set(saved.filter((id) => typeof id === "string"));
-    }
-  } catch {
-    // 読めなければ、すべて開いた状態で始める。
-  }
-  return new Set();
-}
-
 /**
- * ポップアップの中で開閉した状態。ポップアップを開くたびにサイドバーの状態から始め、
- * サイドバーの開閉には書き戻さない。
- * closedByDefault の ID は、サイドバーの状態に関係なく閉じた状態から始める (カテゴリの中のアカウント)。
+ * ポップアップの中の開閉の状態。広げたサイドバーと同じ保存先 (mail.sidebar-collapsed) を使い、
+ * ポップアップで開閉するとサイドバーにも、サイドバーで開閉するとポップアップにも反映する。
  */
-export function useFlyoutCollapsed(closedByDefault: readonly string[] = []) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => {
-    const initial = loadCollapsed();
-    for (const id of closedByDefault) initial.add(id);
-    return initial;
-  });
-  const toggle = (id: string) =>
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  return { collapsed, toggle };
+export function useFlyoutCollapsed() {
+  return useCollapsedIds("mail.sidebar-collapsed");
 }
 
 export type FlyoutSelection = {
@@ -202,6 +175,8 @@ function FolderTree({
   nodes,
   depth,
   collapsed,
+  opened,
+  animate = false,
   onToggle,
   isSelected,
   onSelect,
@@ -210,6 +185,10 @@ function FolderTree({
   nodes: MailboxNode[];
   depth: number;
   collapsed: ReadonlySet<string>;
+  /** 最後に押して開いた項目 (useCollapsedIds)。その中身だけを動かして出す。 */
+  opened: string | null;
+  /** この一覧を、押して開いたときの動きで出す。 */
+  animate?: boolean;
   onToggle: (id: string) => void;
   isSelected: (mailbox: MailboxSummary) => boolean;
   onSelect: (mailbox: MailboxSummary) => void;
@@ -217,7 +196,7 @@ function FolderTree({
 }) {
   const siblings = nodes.map((node) => node.mailbox);
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul className={cn("flex flex-col gap-0.5", animate && EXPAND_ANIMATION)}>
       {nodes.map((node) => {
         const { mailbox } = node;
         const hasChildren = node.children.length > 0;
@@ -260,6 +239,8 @@ function FolderTree({
                 nodes={node.children}
                 depth={depth + 1}
                 collapsed={collapsed}
+                opened={opened}
+                animate={opened === mailbox.id}
                 onToggle={onToggle}
                 isSelected={isSelected}
                 onSelect={onSelect}
@@ -270,6 +251,51 @@ function FolderTree({
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * アカウントの印 (アイコンか色の点)。広げたサイドバーと同じく、ポインターを置くか
+ * キーボードで選ぶと開閉の矢印に入れ替わり、押すとフォルダを折りたたむ / 開く。
+ */
+function AccountToggle(props: {
+  open: boolean;
+  label: string;
+  /** null なら開閉できない (印だけを出す)。 */
+  onClick: (() => void) | null;
+  className?: string | undefined;
+  children: React.ReactNode;
+}) {
+  // 名前の行 (FlyoutRow) の印と同じ位置に印が来るように、左に 2px 空ける。
+  const frame = cn(
+    "mt-1 ml-0.5 flex size-6 shrink-0 items-center justify-center [&_svg]:size-4 [&_svg]:shrink-0",
+    props.className,
+  );
+  if (!props.onClick) return <span className={frame}>{props.children}</span>;
+  return (
+    <Hint label={props.open ? "折りたたむ" : "開く"}>
+      <button
+        type="button"
+        aria-expanded={props.open}
+        aria-label={`${props.label}を${props.open ? "折りたたむ" : "開く"}`}
+        onClick={props.onClick}
+        className={cn(
+          frame,
+          "group/toggle relative pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 rounded-sm outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+        )}
+      >
+        <span className="flex transition-opacity group-hover/toggle:opacity-0 group-focus-visible/toggle:opacity-0">
+          {props.children}
+        </span>
+        <ChevronRightIcon
+          aria-hidden="true"
+          className={cn(
+            "absolute size-3.5! text-muted-foreground opacity-0 transition-[opacity,transform] group-hover/toggle:opacity-100 group-focus-visible/toggle:opacity-100",
+            props.open && "rotate-90",
+          )}
+        />
+      </button>
+    </Hint>
   );
 }
 
@@ -290,7 +316,9 @@ export function FlyoutAccount({
   unread,
   selection,
   collapsed,
+  opened,
   onToggle,
+  foldable = false,
   onSelect,
   menu,
   folderMenu,
@@ -303,7 +331,14 @@ export function FlyoutAccount({
   unread: number;
   selection: FlyoutSelection;
   collapsed: ReadonlySet<string>;
+  /** 最後に押して開いた項目 (useCollapsedIds)。 */
+  opened: string | null;
   onToggle: (id: string) => void;
+  /**
+   * アカウント自体も折りたためる (カテゴリのポップアップ)。アカウント 1 件だけのポップアップでは
+   * 折りたたむと中身が無くなるので、いつもフォルダを出す。
+   */
+  foldable?: boolean;
   onSelect: (accountId: string, mailboxId: string | null) => void;
   /** 名前の行を右クリックしたときのメニューの中身。 */
   menu?: React.ReactNode;
@@ -311,30 +346,43 @@ export function FlyoutAccount({
   folderMenu?: ((info: FlyoutFolderMenuInfo) => React.ReactNode) | undefined;
 }) {
   const name = account.displayName || account.email;
-  // アカウント自体は折りたたまず、いつもフォルダを出す (ポップアップは開いて見るためのもので、
-  // 毎回開き直す手間を省く)。中のフォルダの開閉は、サイドバーと同じく覚えておく。
-  const open = tree.length > 0;
+  // 開閉はサイドバーと共有する (折りたためるのは foldable のときだけ)。
+  const open = tree.length > 0 && !(foldable && collapsed.has(account.id));
   const problem = problemLabel[account.status];
+  const sublabel = problem ?? (account.displayName ? account.email : undefined);
+  const mark = problem ? (
+    <CircleAlertIcon
+      className="text-destructive"
+      aria-label={foldable ? undefined : problem}
+      aria-hidden={foldable ? true : undefined}
+    />
+  ) : (
+    <AccountMark accounts={accounts} account={account} />
+  );
   const here =
     selection.folderView && selection.selectedAccountId === account.id;
   return (
     <section aria-label={name} className="flex flex-col gap-0.5">
-      <FlyoutMenu menu={menu} className="flex items-center">
+      <FlyoutMenu
+        menu={menu}
+        className={cn("flex", foldable ? "items-start" : "items-center")}
+      >
+        {foldable && (
+          <AccountToggle
+            open={open}
+            label={`${name} のフォルダ`}
+            // 2 行の名前は 1 行目に、1 行の名前は (タッチ操作で高くなった) 行の中央に揃える。
+            className={sublabel ? undefined : "pointer-coarse:mt-2.5"}
+            onClick={tree.length > 0 ? () => onToggle(account.id) : null}
+          >
+            {mark}
+          </AccountToggle>
+        )}
         <FlyoutRow
-          icon={
-            problem ? (
-              <CircleAlertIcon
-                className="text-destructive"
-                aria-label={problem}
-              />
-            ) : (
-              <AccountMark accounts={accounts} account={account} />
-            )
-          }
+          icon={foldable ? null : mark}
           label={name}
-          sublabel={
-            problem ?? (account.displayName ? account.email : undefined)
-          }
+          sublabel={sublabel}
+          className={foldable ? "pl-1" : undefined}
           count={open ? 0 : unread}
           selected={
             here &&
@@ -349,6 +397,8 @@ export function FlyoutAccount({
           nodes={tree}
           depth={1}
           collapsed={collapsed}
+          opened={opened}
+          animate={foldable && opened === account.id}
           onToggle={onToggle}
           isSelected={(mailbox) =>
             here &&

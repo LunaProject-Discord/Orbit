@@ -771,16 +771,23 @@ export function SidebarRail({
 function AccountFlyout(
   props: Omit<
     React.ComponentProps<typeof FlyoutAccount>,
-    "collapsed" | "onToggle"
+    "collapsed" | "opened" | "onToggle"
   >,
 ) {
-  const { collapsed, toggle } = useFlyoutCollapsed();
-  return <FlyoutAccount {...props} collapsed={collapsed} onToggle={toggle} />;
+  const { collapsed, opened, toggle } = useFlyoutCollapsed();
+  return (
+    <FlyoutAccount
+      {...props}
+      collapsed={collapsed}
+      opened={opened}
+      onToggle={toggle}
+    />
+  );
 }
 
 /**
  * カテゴリのポップアップ。見出しの下に、中の項目とアカウントを並べる。
- * アカウントのフォルダは、矢印で開いたときだけ出す (アカウントが多いと長くなるため)。
+ * アカウントごとにフォルダを折りたためる (アカウントが多いと長くなるため)。開閉は広げたサイドバーと共有する。
  */
 function CategoryFlyout({
   name,
@@ -810,9 +817,7 @@ function CategoryFlyout({
   selection: FlyoutSelection;
   onSelect: (accountId: string, mailboxId: string | null) => void;
 }) {
-  const { collapsed, toggle } = useFlyoutCollapsed(
-    members.map((account) => account.id),
-  );
+  const { collapsed, opened, toggle } = useFlyoutCollapsed();
   return (
     <>
       <FlyoutMenu menu={menu} className="px-1.5 pt-0.5 pb-1">
@@ -830,7 +835,9 @@ function CategoryFlyout({
           unread={unreadOf(account.id)}
           selection={selection}
           collapsed={collapsed}
+          opened={opened}
           onToggle={toggle}
+          foldable
           onSelect={onSelect}
           menu={accountMenu(account)}
           folderMenu={folderMenu(account)}
