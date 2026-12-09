@@ -61,6 +61,8 @@ export type StoredSenderCheck = {
   version?: number;
   /** 信頼しない判定サーバーの結果だけがあったときの、その名前 (@orbit/core の SenderCheck)。 */
   ignoredAuthservId?: string | null;
+  /** 組織内のメールか (@orbit/core の SenderCheck)。調べる対象のメールにだけある。 */
+  internal?: boolean;
 };
 
 /** なりすましの判定に使う組織 (@orbit/core の Brand と同じ形)。 */

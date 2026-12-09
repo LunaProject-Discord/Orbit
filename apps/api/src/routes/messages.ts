@@ -44,6 +44,7 @@ import {
   authRecheckCandidate,
   currentAuthResults,
   currentSenderCheck,
+  internalRecheckCandidate,
   senderCheckStale,
 } from "../lib/sender-check.js";
 import {
@@ -196,6 +197,13 @@ export function messageRoutes({
             isNull(messages.bodyFetchedAt),
             senderCheckStale(messages.senderCheck),
             authRecheckCandidate(messages.authResults, messages.senderCheck),
+            internalRecheckCandidate({
+              senderCheck: messages.senderCheck,
+              from: messages.from,
+              provider: accounts.provider,
+              imapHost: accounts.imapHost,
+              email: accounts.email,
+            }),
           ),
         ),
       );
@@ -290,7 +298,7 @@ export function messageRoutes({
     zValidator("param", z.object({ id: z.uuid() })),
     async (c) => {
       const { id } = c.req.valid("param");
-      const [message] = await db
+      const [row] = await db
         .select({
           id: messages.id,
           accountId: messages.accountId,
@@ -323,16 +331,26 @@ export function messageRoutes({
           draft: messages.draft,
           // 迷惑メールのフォルダに入ったことがあるか (ごみ箱でも迷惑メールと同じ扱いにする)。
           junked: sql<boolean>`${messages.junkedAt} is not null`,
+          // 組織内のメールかをまだ調べていない (応答には含めない)。
+          internalRecheck: internalRecheckCandidate({
+            senderCheck: messages.senderCheck,
+            from: messages.from,
+            provider: accounts.provider,
+            imapHost: accounts.imapHost,
+            email: accounts.email,
+          }),
         })
         .from(messages)
         .innerJoin(accounts, eq(accounts.id, messages.accountId))
         .where(and(eq(messages.id, id), eq(accounts.userId, c.var.user.id)));
-      if (!message) {
+      if (!row) {
         return c.json({ error: "not_found" }, 404);
       }
+      const { internalRecheck, ...message } = row;
       if (
         message.bodyFetchedAt === null ||
         message.senderCheck === null ||
+        internalRecheck ||
         coreAuthRecheckCandidate(message.senderCheck, message.authResults)
       ) {
         // 本文は一覧より後に順に取り込まれる。開かれたメールは順番を待たせず、

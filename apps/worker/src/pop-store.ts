@@ -24,6 +24,7 @@ import {
   authRecheckCandidate,
   authTrustOf,
   headerBackfillPending,
+  internalRecheckCandidate,
   parseListHeaders,
   senderCheckPending,
 } from "./message-headers.js";
@@ -515,7 +516,7 @@ export async function fillPopSenderChecks(
       and(
         eq(messages.accountId, account.id),
         inArray(messages.id, messageIds),
-        or(senderCheckPending, authRecheckCandidate),
+        or(senderCheckPending, authRecheckCandidate, internalRecheckCandidate),
       ),
     );
   const trust = authTrustOf(account);
@@ -523,7 +524,7 @@ export async function fillPopSenderChecks(
   const pending = candidates.filter(
     (row) =>
       !isCurrentSenderCheck(row.senderCheck) ||
-      authRecheckNeeded(row.senderCheck, row.authResults, trust),
+      authRecheckNeeded(row.senderCheck, row.authResults, trust, row.from[0]),
   );
   if (pending.length === 0) return;
   await db.transaction(async (tx) => {
