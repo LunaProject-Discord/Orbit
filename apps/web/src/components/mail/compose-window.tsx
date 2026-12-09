@@ -182,6 +182,11 @@ type Props = {
    * 置かれた枠いっぱいに広げ、折りたたみ・最大化のボタンは出さない。
    */
   docked?: boolean;
+  /**
+   * docked のうち、下に元の会話を続けて出すとき。作成画面は内容に合わせて伸ばし、
+   * 外側の枠ごとスクロールする。返信・転送の引用は隠して「…」で出せるようにする (Outlook と同じ)。
+   */
+  flow?: boolean;
   onChange: (draft: ComposeDraft) => void;
   /** 送信を始める前に呼ぶ。下書きの保存を止めるのを待ってから送信する。 */
   onBeforeSend: () => Promise<void>;
@@ -230,6 +235,7 @@ export function ComposeWindow({
   onPopOut,
   standalone = false,
   docked = false,
+  flow = false,
   onChange,
   onBeforeSend,
   onSendFailed,
@@ -956,7 +962,9 @@ export function ComposeWindow({
       }
       className={cn(
         docked
-          ? "flex min-h-0 flex-1 flex-col bg-background"
+          ? flow
+            ? "flex flex-col bg-background"
+            : "flex min-h-0 flex-1 flex-col bg-background"
           : "fixed inset-0 top-(--titlebar-height) z-40 max-sm:bottom-(--keyboard-inset,0px) flex flex-col bg-popover text-popover-foreground sm:shadow-2xl",
         docked
           ? null
@@ -1029,6 +1037,8 @@ export function ComposeWindow({
           className={cn(
             "hidden shrink-0 items-center gap-2 border-b pr-2 pl-4",
             docked ? "h-14" : "h-12",
+            // 会話ごとスクロールしても、閉じるなどのボタンが見えるよう上に留める。
+            flow && "sticky top-0 z-10 bg-background",
             !standalone && "sm:flex",
           )}
         >
@@ -1247,6 +1257,7 @@ export function ComposeWindow({
             onChange={(text) => set("text", text)}
             onFiles={addFiles}
             toolbar={renderToolbar}
+            flow={flow}
           >
             {extras}
           </TextEditor>
@@ -1259,6 +1270,8 @@ export function ComposeWindow({
             onChange={(html) => set("html", html)}
             onFiles={addFiles}
             toolbar={renderToolbar}
+            flow={flow}
+            collapseQuote={flow}
           >
             {extras}
           </Editor>
