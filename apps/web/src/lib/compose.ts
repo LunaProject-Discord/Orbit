@@ -15,7 +15,14 @@ import { splitAttachments } from "@/lib/attachments";
 import { currentDateStyle } from "@/lib/date-format-settings";
 import { addressFull, formatFullDate } from "@/lib/format";
 import { safeHref } from "@/lib/link-href";
+import {
+  isColor,
+  originalAttributes,
+  originalDeclarations,
+  originalImageUrl,
+} from "@/lib/original-style";
 import { type ResolvedSignature, resolveSignature } from "@/lib/signatures";
+import { filterTrackingImages } from "@/lib/tracking-images";
 import { randomUuid } from "@/lib/uuid";
 
 /** 作成画面の種類。reply と replyAll は、送信時にはどちらも「返信」として扱う。 */
@@ -273,11 +280,38 @@ export function newDraft(
   };
 }
 
+/** 元のメールの引用の仕方。 */
+export type QuoteOptions = {
+  /** 画像・色・背景色・表のレイアウトを保ち、元のメールの見た目のまま引用する。 */
+  original?: boolean;
+  /**
+   * 作成画面で外部の画像を読み込むか。元のメールを開いたときに外部の画像を表示していなければ
+   * false にする (引用の画像は、送るときに読み込める形に戻す)。
+   */
+  loadImages?: boolean;
+};
+
 /** 引用や転送に入れる、元のメールの本文 (書式付き)。 */
-function quotedBodyOf(message: MessageDetail): string {
+function quotedBodyOf(
+  message: MessageDetail,
+  quote: QuoteOptions = {},
+): string {
   if (message.bodyHtml?.trim()) {
-    const html = sanitizeHtml(message.bodyHtml);
-    if (htmlHasContent(html)) return html;
+    if (quote.original) {
+      // 開封の追跡用の画像は、引用しても役に立たないので必ず外す。
+      const source = filterTrackingImages(
+        message.bodyHtml,
+        message.imageCheck?.blocked ?? [],
+      ).html;
+      const html = sanitizeHtml(source, {
+        original: true,
+        deferImages: !quote.loadImages,
+      });
+      if (htmlHasContent(html) || /<img\s/.test(html)) return html;
+    } else {
+      const html = sanitizeHtml(message.bodyHtml);
+      if (htmlHasContent(html)) return html;
+    }
   }
   return linesToHtml(message.bodyText ?? "");
 }
@@ -293,6 +327,7 @@ export function buildDraftFrom(
   accounts: SignatureAccount[],
   /** 連絡先ごと、会話ごとの署名。アカウントの署名より優先して使う。 */
   rules: readonly SignatureRule[] = [],
+  quote: QuoteOptions = {},
 ): ComposeDraft {
   // 受信したアカウントが受信専用なら、送信できるほかのアカウントから返信・転送する。
   // 送信できるアカウントが無ければ、受信したアカウントのまま (作成画面で送れないことを知らせる)。
@@ -320,7 +355,7 @@ export function buildDraftFrom(
         to,
       }).html,
     ) || EMPTY_LINE;
-  const body = quotedBodyOf(message);
+  const body = quotedBodyOf(message, quote);
 
   if (mode === "forward") {
     const header = [
@@ -462,7 +497,7 @@ export function draftFromOutgoing(mail: OutgoingMail): ComposeDraft {
 
 const DROPPED = new Set(["script", "style", "head", "title", "template"]);
 const BLOCKS = new Set(
-  "address,article,blockquote,div,dd,dl,dt,h1,h2,h3,h4,h5,h6,hr,li,ol,p,pre,section,table,tr,ul".split(
+  "address,article,blockquote,center,div,dd,dl,dt,h1,h2,h3,h4,h5,h6,hr,li,ol,p,pre,section,table,tr,ul".split(
     ",",
   ),
 );
@@ -623,6 +658,13 @@ const FONT_SIZES = [
 type SanitizeOptions = {
   /** 作成画面で書いた本文や署名。色・大きさ・インデントも残す。 */
   rich?: boolean;
+  /**
+   * 元のメールを見た目のまま引用する (画像・色・背景色・表の幅などを残す)。
+   * 結果は data-original の目印の要素で包む。
+   */
+  original?: boolean;
+  /** original のとき、外部の画像を作成画面で読み込まないようにする (data-orbit-src に置く)。 */
+  deferImages?: boolean;
 };
 
 function declarationsOf(element: Element): [string, string][] {
@@ -697,13 +739,14 @@ function zeroFontOf(
 
 function styleAttribute(
   declarations: [string, string][],
-  allowed: Record<string, RegExp>,
+  /** 残す項目と値。null なら選び終えたものとしてそのまま使う。 */
+  allowed: Record<string, RegExp> | null,
 ): string {
-  const kept = declarations.filter(([name, value]) =>
-    allowed[name]?.test(value),
-  );
+  const kept = allowed
+    ? declarations.filter(([name, value]) => allowed[name]?.test(value))
+    : declarations;
   if (kept.length === 0) return "";
-  return ` style="${kept.map(([name, value]) => `${name}:${value}`).join(";")}"`;
+  return ` style="${escapeHtml(kept.map(([name, value]) => `${name}:${value}`).join(";"))}"`;
 }
 
 function spanAttribute(element: Element, name: string): string {
@@ -711,10 +754,63 @@ function spanAttribute(element: Element, name: string): string {
   return /^[1-9][0-9]{0,2}$/.test(value) ? ` ${name}="${value}"` : "";
 }
 
+/** 元のメールの見た目のまま引用した部分の目印。 */
+const ORIGINAL_MARK = "data-original";
+/** 作成画面ではまだ読み込まない外部の画像の URL を置く属性 (送るときに src に戻す)。 */
+const DEFERRED_SRC = "data-orbit-src";
+/** 見た目のまま引用するときだけ残すタグ。 */
+const ORIGINAL_ONLY = new Set(["center", "caption", "small", "big", "img"]);
+
+/** 画像の要素を、引用に入れる形にする (見た目のまま引用する部分の中)。 */
+function originalImage(element: Element, options: SanitizeOptions): string {
+  const alt = element.getAttribute("alt")?.trim() ?? "";
+  const placeholder = alt ? escapeHtml(`[画像: ${alt}]`) : "";
+  // 作成画面で後回しにしてある画像は、そのまま後回しにする。
+  const deferred = originalImageUrl(element.getAttribute(DEFERRED_SRC));
+  const source = originalImageUrl(element.getAttribute("src"));
+  const url = source ?? deferred;
+  if (!url) return placeholder;
+  // http の画像と、外部の画像を表示しない設定のメールの画像は、作成画面では読み込まない。
+  const defer =
+    !source ||
+    url.startsWith("http:") ||
+    (options.deferImages === true && !url.startsWith("data:"));
+  const attribute = defer ? DEFERRED_SRC : "src";
+  const style = styleAttribute(
+    originalDeclarations(declarationsOf(element)),
+    null,
+  );
+  return `<img ${attribute}="${escapeHtml(url)}"${alt ? ` alt="${escapeHtml(alt)}"` : ""}${originalAttributes(element)}${style}>`;
+}
+
+/** body の背景色・文字色・フォントなど (見た目のまま引用するとき、外側の目印の要素に移す)。 */
+function bodyLook(body: HTMLElement): string {
+  const declarations = originalDeclarations(declarationsOf(body)).filter(
+    ([name]) =>
+      [
+        "background-color",
+        "color",
+        "font-family",
+        "font-size",
+        "line-height",
+      ].includes(name),
+  );
+  const bgcolor = body.getAttribute("bgcolor")?.trim().toLowerCase();
+  if (
+    bgcolor &&
+    isColor(bgcolor) &&
+    !declarations.some(([name]) => name === "background-color")
+  ) {
+    declarations.unshift(["background-color", bgcolor]);
+  }
+  return styleAttribute(declarations, null);
+}
+
 function sanitizeNode(
   parent: Node,
   options: SanitizeOptions,
   zeroFont = false,
+  original = options.original === true,
 ): string {
   const allowed = options.rich ? RICH_STYLE_VALUES : STYLE_VALUES;
   let html = "";
@@ -730,7 +826,20 @@ function sanitizeNode(
     if (DROPPED.has(tag)) continue;
     const declarations = declarationsOf(element);
     if (isHidden(declarations)) continue;
+    // 見た目のまま引用した部分 (目印の中) は、作成画面で保存・送信するときも同じ規則で整える。
+    const inOriginal =
+      original ||
+      (tag === "div" && element.hasAttribute(ORIGINAL_MARK) && !!options.rich);
+    /** この要素に残す style。見た目のまま引用する部分では、広い規則を使う。 */
+    const styleOf = (list: [string, string][]) =>
+      inOriginal
+        ? styleAttribute(originalDeclarations(list), null)
+        : styleAttribute(list, allowed);
     if (tag === "img") {
+      if (inOriginal) {
+        html += originalImage(element, options);
+        continue;
+      }
       // 画像は持ち込まない (外部の画像は開封の追跡に使われる)。説明の文字だけ残す。
       const alt = element.getAttribute("alt")?.trim();
       if (alt) html += escapeHtml(`[画像: ${alt}]`);
@@ -740,36 +849,48 @@ function sanitizeNode(
       element,
       options,
       zeroFontOf(declarations, zeroFont),
+      inOriginal,
     );
+    const looks = inOriginal ? originalAttributes(element) : "";
     if (tag === "strike" || tag === "del") {
       // 取り消し線は、ブラウザーによって strike で付く。
-      html += `<s${styleAttribute(declarations, allowed)}>${inner}</s>`;
+      html += `<s${styleOf(declarations)}>${inner}</s>`;
     } else if (tag === "font") {
       // CSS を使わないブラウザーでは、色と大きさが font で付く。span の style に直す。
       const size = Number(element.getAttribute("size"));
       const color = element.getAttribute("color")?.trim().toLowerCase() ?? "";
-      const style = styleAttribute(
-        [
-          ...declarations,
-          ...(Number.isInteger(size) && size >= 1 && size <= 7
-            ? [["font-size", FONT_SIZES[size] ?? "medium"] as [string, string]]
-            : []),
-          ...(color ? [["color", color] as [string, string]] : []),
-        ],
-        allowed,
-      );
+      const face = element.getAttribute("face")?.trim() ?? "";
+      const style = styleOf([
+        ...declarations,
+        ...(Number.isInteger(size) && size >= 1 && size <= 7
+          ? [["font-size", FONT_SIZES[size] ?? "medium"] as [string, string]]
+          : []),
+        ...(color ? [["color", color] as [string, string]] : []),
+        ...(face && inOriginal
+          ? [["font-family", face] as [string, string]]
+          : []),
+      ]);
       html += style ? `<span${style}>${inner}</span>` : inner;
-    } else if (!ALLOWED.has(tag)) {
+    } else if (!ALLOWED.has(tag) && !(inOriginal && ORIGINAL_ONLY.has(tag))) {
       html += inner;
     } else if (VOID.has(tag)) {
-      html += `<${tag}>`;
+      html += `<${tag}${looks}${inOriginal ? styleOf(declarations) : ""}>`;
     } else if (tag === "a") {
       const href = safeHref(element.getAttribute("href"));
-      html += href ? `<a href="${escapeHtml(href)}">${inner}</a>` : inner;
+      const style = inOriginal ? styleOf(declarations) : "";
+      html += href
+        ? `<a href="${escapeHtml(href)}"${style}>${inner}</a>`
+        : style
+          ? `<span${style}>${inner}</span>`
+          : inner;
     } else if (tag === "blockquote") {
       html += `<blockquote style="${QUOTE_STYLE}">${inner}</blockquote>`;
     } else if (tag === "td" || tag === "th") {
       const attributes = `${spanAttribute(element, "colspan")}${spanAttribute(element, "rowspan")}`;
+      if (inOriginal) {
+        html += `<${tag}${attributes}${looks}${styleOf(declarations)}>${inner}</${tag}>`;
+        continue;
+      }
       // 相手のメールソフトでも列がくっつかないよう、余白を付ける。
       const kept = declarations
         .filter(([name, value]) => allowed[name]?.test(value))
@@ -778,7 +899,7 @@ function sanitizeNode(
       html += `<${tag}${attributes} style="${CELL_STYLE}${kept}">${inner}</${tag}>`;
     } else if (tag === "span") {
       // 何も付かない span は、中身だけにする。
-      const style = styleAttribute(declarations, allowed);
+      const style = styleOf(declarations);
       html += style ? `<span${style}>${inner}</span>` : inner;
     } else if (tag === "div") {
       // 署名と引用の目印は、差出人を変えたときに署名を入れ替えるために残す。
@@ -786,10 +907,12 @@ function sanitizeNode(
         ? ' data-signature=""'
         : element.hasAttribute("data-quote")
           ? ' data-quote=""'
-          : "";
-      html += `<div${mark}${styleAttribute(declarations, allowed)}>${inner}</div>`;
+          : inOriginal && element.hasAttribute(ORIGINAL_MARK)
+            ? ` ${ORIGINAL_MARK}=""`
+            : "";
+      html += `<div${mark}${looks}${styleOf(declarations)}>${inner}</div>`;
     } else {
-      html += `<${tag}${styleAttribute(declarations, allowed)}>${inner}</${tag}>`;
+      html += `<${tag}${looks}${styleOf(declarations)}>${inner}</${tag}>`;
     }
   }
   return html;
@@ -798,15 +921,32 @@ function sanitizeNode(
 /**
  * 作成画面の本文を、送信してよい HTML に整える。
  * 太字・斜体・下線・取り消し線・箇条書き・リンク・引用・配置・見出し・表だけを残し、
- * スクリプトと画像は落とす。色・大きさ・インデントは rich のときだけ残す
- * (元のメールを引用するときは rich にせず、相手の書式を持ち込まない)。
+ * スクリプトと画像は落とす。色・大きさ・インデントは rich のときだけ残す。
+ * 元のメールの見た目のまま引用した部分 (data-original の中) は、rich のときも
+ * original と同じ広い規則 (original-style.ts) で整え、画像も残す。
  */
 export function sanitizeHtml(
   html: string,
   options: SanitizeOptions = {},
 ): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  return sanitizeNode(doc.body, options);
+  const body = sanitizeNode(doc.body, options);
+  if (!options.original) return body;
+  // 見た目のまま引用するときは、目印の要素で包み、body の背景色や文字色をそこへ移す。
+  return `<div ${ORIGINAL_MARK}=""${bodyLook(doc.body)}>${body}</div>`;
+}
+
+/** 作成画面で読み込まずにおいた画像を、送る本文では読み込める形 (src) に戻す。 */
+export function restoreDeferredImages(html: string): string {
+  if (!html.includes(DEFERRED_SRC)) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const image of doc.body.querySelectorAll(`img[${DEFERRED_SRC}]`)) {
+    const url = originalImageUrl(image.getAttribute(DEFERRED_SRC));
+    image.removeAttribute(DEFERRED_SRC);
+    if (url) image.setAttribute("src", url);
+    else image.remove();
+  }
+  return doc.body.innerHTML;
 }
 
 // ---------------------------------------------------------------------------
@@ -1044,7 +1184,8 @@ export function draftBody(
     return { text: (draft.text ?? "").trim(), html: null };
   }
   const html = sanitizeHtml(editorHtml ?? draft.html, { rich: true });
-  return { text: htmlToText(html), html };
+  // 作成画面で読み込まずにおいた引用の画像は、相手が読み込める形に戻して送る。
+  return { text: htmlToText(html), html: restoreDeferredImages(html) };
 }
 
 /**
