@@ -44,6 +44,7 @@ const result = (overrides: Partial<OAuthLoginResult>): OAuthLoginResult => ({
   calendarGranted: true,
   calendarDisabled: false,
   returnTo: "/settings/accounts",
+  sharedMailbox: null,
   ...overrides,
 });
 
@@ -95,6 +96,28 @@ describe("OAuthCallback", () => {
 
   it("カレンダーを求めていなければ、そのまま戻り先へ進む", async () => {
     mocks.result = result({ calendarGranted: false });
+    await render();
+    expect(mocks.replace).toHaveBeenCalledWith("/settings/accounts");
+  });
+
+  it("頼んでいた共有メールボックスを足せなかったら、理由を知らせる", async () => {
+    mocks.result = result({
+      sharedMailbox: { error: "mailbox_inaccessible" },
+    });
+    await render();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      "共有メールボックスを追加できませんでした",
+    );
+    expect(document.body.textContent).toContain("フル アクセス");
+  });
+
+  it("共有メールボックスを足せたら、そのまま戻り先へ進む", async () => {
+    mocks.result = result({
+      sharedMailbox: {
+        account: { id: "shared-1" } as OAuthLoginResult["account"],
+      },
+    });
     await render();
     expect(mocks.replace).toHaveBeenCalledWith("/settings/accounts");
   });

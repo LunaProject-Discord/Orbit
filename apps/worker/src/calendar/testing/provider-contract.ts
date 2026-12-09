@@ -75,6 +75,8 @@ export function makeProviderContext(
       photoHash: null,
       photoSource: null,
       composeFormat: null,
+      sharedParentId: null,
+      sharedSentTo: null,
       createdAt: now,
       updatedAt: now,
     },

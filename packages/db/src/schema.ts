@@ -672,10 +672,24 @@ export const accounts = pgTable(
      * null なら利用者の既定 (user_settings.compose_format) に従う。
      */
     composeFormat: text().$type<ComposeFormat>(),
+    /**
+     * 共有メールボックスなら、権限を持つ Microsoft (Graph) のアカウント。そのアカウントの
+     * トークンで /users/{email}/ を読み書きする。ふつうのアカウントは null。
+     * 親のアカウントを消すと、共有メールボックスも消える。
+     */
+    sharedParentId: uuid().references((): AnyPgColumn => accounts.id, {
+      onDelete: "cascade",
+    }),
+    /**
+     * 共有メールボックスから送ったメールの控えを残す場所 (SharedSentTo)。shared は共有メールボックスの
+     * 送信済み、parent は親のアカウントの送信済み。共有メールボックスでなければ null。
+     */
+    sharedSentTo: text().$type<"shared" | "parent">(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("accounts_shared_parent_idx").on(t.sharedParentId),
     // 同じアドレスでも、受信サーバーかユーザー名が違えば別のアカウントとして追加できる
     // (例: ドコモメールを IMAP で、同じアドレスのメッセージR/S を POP3 で)。
     // Microsoft Graph のアカウントは受信サーバーが無い (null) ので、空文字として比べる。

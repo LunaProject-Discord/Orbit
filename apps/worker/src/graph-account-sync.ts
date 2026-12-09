@@ -6,6 +6,7 @@ import {
   type GraphLifecycleEvent,
   graphClientState,
   graphWebhookUrl,
+  MICROSOFT_SHARED_SYNC_SCOPES,
   type MicrosoftOAuthConfig,
   MicrosoftOAuthError,
   refreshMicrosoftToken,
@@ -164,6 +165,7 @@ export class GraphAccountSync {
     const onDemand = new GraphClient({
       getToken: (force) => this.getToken(force),
       fetchFn: this.fetchFn,
+      mailbox: this.sharedMailbox,
     });
     this.attachmentRequests = new AttachmentRequests(
       db,
@@ -194,6 +196,14 @@ export class GraphAccountSync {
   /** メール全体の原文 (MIME) を取得してほしい。 */
   notifySource(messageId: string) {
     if (!this.stopped) this.attachmentRequests.requestSource(messageId);
+  }
+
+  /**
+   * 共有メールボックスならそのアドレス (Graph の呼び出しを /users/{アドレス}/ に向ける)。
+   * ふつうのアカウントは null (/me/ のまま)。
+   */
+  private get sharedMailbox(): string | null {
+    return this.account.sharedParentId ? this.account.email : null;
   }
 
   private log(message: string) {
@@ -273,9 +283,13 @@ export class GraphAccountSync {
     this.sending = this.sending
       .then(async () => {
         if (this.stopped) return;
+        // 共有メールボックスで控えを自分 (親) の送信済みに残すなら、自分のメールボックスから
+        // 差出人を共有メールボックスにして送る (/me/sendMail)。
         const client = new GraphClient({
           getToken: (force) => this.getToken(force),
           fetchFn: this.fetchFn,
+          mailbox:
+            this.account.sharedSentTo === "parent" ? null : this.sharedMailbox,
         });
         const result = await processSends(
           this.db,
@@ -299,6 +313,10 @@ export class GraphAccountSync {
    */
   private async maintainPush(client: GraphClient, signal: AbortSignal) {
     if (!this.webhookBaseUrl) return;
+    // 共有メールボックスの変更通知は、ログインした人の権限 (委任) では購読できない
+    // (アプリの権限が要る)。定期的な確認だけで同期する。
+    // https://learn.microsoft.com/graph/outlook-change-notifications-overview
+    if (this.sharedMailbox) return;
     const now = Date.now();
     if (now < this.pushRetryAt) return;
     if (this.pushRecreate) {
@@ -400,6 +418,7 @@ export class GraphAccountSync {
         "MICROSOFT_CLIENT_ID と MICROSOFT_CLIENT_SECRET が同期ワーカーに設定されていません。",
       );
     }
+    if (this.account.sharedParentId) return this.refreshShared();
     if (this.refreshToken === null) {
       const credentials = decryptCredentials(
         this.account.credentialsEncrypted,
@@ -447,6 +466,84 @@ export class GraphAccountSync {
     return tokens.accessToken;
   }
 
+  /**
+   * 共有メールボックスのトークンを、親のアカウントのリフレッシュトークンで取り直す。
+   * 親の同期も同じトークンを更新するので、毎回 DB から最新のものを読む。
+   */
+  private async refreshShared(): Promise<string> {
+    const oauth = this.oauth;
+    const parentId = this.account.sharedParentId;
+    if (!oauth || !parentId)
+      throw new Error("共有メールボックスではありません。");
+    const [parent] = await this.db
+      .select({
+        email: accounts.email,
+        credentialsEncrypted: accounts.credentialsEncrypted,
+      })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.id, parentId),
+          eq(accounts.userId, this.account.userId),
+        ),
+      );
+    if (!parent) {
+      throw new Error("共有メールボックスの親のアカウントが見つかりません。");
+    }
+    const credentials = decryptCredentials(
+      parent.credentialsEncrypted,
+      this.encryptionKey,
+      this.account.userId,
+    );
+    if (credentials.type !== "oauth2") {
+      throw new Error("親のアカウントに OAuth2 の認証情報がありません。");
+    }
+    let tokens: Awaited<ReturnType<typeof refreshMicrosoftToken>>;
+    try {
+      tokens = await refreshMicrosoftToken(
+        oauth,
+        credentials.refreshToken,
+        this.fetchFn,
+        MICROSOFT_SHARED_SYNC_SCOPES,
+      );
+    } catch (error) {
+      if (error instanceof MicrosoftOAuthError && error.needsReauth) {
+        throw new MicrosoftOAuthError(
+          error.code,
+          `${parent.email} で Microsoft にログインし直してください (${error.message})`,
+          error.status,
+        );
+      }
+      throw error;
+    }
+    this.accessToken = {
+      value: tokens.accessToken,
+      expiresAt: tokens.expiresAt,
+    };
+    if (
+      tokens.refreshToken &&
+      tokens.refreshToken !== credentials.refreshToken
+    ) {
+      // 新しいリフレッシュトークンは親に保存する (親の同期が先に入れ替えていたら上書きしない)。
+      await this.db
+        .update(accounts)
+        .set({
+          credentialsEncrypted: encryptCredentials(
+            { type: "oauth2", refreshToken: tokens.refreshToken },
+            this.encryptionKey,
+            this.account.userId,
+          ),
+        })
+        .where(
+          and(
+            eq(accounts.id, parentId),
+            eq(accounts.credentialsEncrypted, parent.credentialsEncrypted),
+          ),
+        );
+    }
+    return tokens.accessToken;
+  }
+
   /** 同期 1 回分。エラーが起きると投げ、run() が間隔を空けてやり直す。 */
   private async session() {
     const signal = this.abort.signal;
@@ -457,6 +554,7 @@ export class GraphAccountSync {
         this.slowdown = Math.min(this.slowdown * 2, MAX_SLOWDOWN);
         this.slowdownAt = Date.now();
       },
+      mailbox: this.sharedMailbox,
     });
     let healthy = false;
     let foldersSyncedAt = 0;
@@ -486,7 +584,8 @@ export class GraphAccountSync {
           signal,
         ));
         foldersSyncedAt = Date.now();
-        void this.photo.maybeRefresh();
+        // 共有メールボックスの写真は、ログインした本人の権限 (User.Read) では取れない。
+        if (!this.sharedMailbox) void this.photo.maybeRefresh();
       }
       const folders = await this.db
         .select({

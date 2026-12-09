@@ -512,6 +512,13 @@
       "when": 1796663757342,
       "tag": "0072_account_photo_source",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796833999954,
+      "tag": "0073_shared_mailbox",
+      "breakpoints": true
     }
   ]
 }

@@ -54,6 +54,8 @@ function connectionKey(row: typeof accounts.$inferSelect) {
     row.popDeleteAfterDays,
     row.username,
     row.credentialsEncrypted,
+    row.sharedParentId,
+    row.sharedSentTo,
   ].join("\n");
 }
 

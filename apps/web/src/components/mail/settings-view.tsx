@@ -42,6 +42,7 @@ import {
   Trash2Icon,
   TypeIcon,
   UserPlusIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -61,6 +62,10 @@ import { IconPicker } from "@/components/mail/icon-picker";
 import { LinkProfilesSettings } from "@/components/mail/link-profiles-settings";
 import { SecuritySettings } from "@/components/mail/security-settings";
 import { PopNotice, popDeleteOptions } from "@/components/mail/server-settings";
+import {
+  SharedMailboxDialog,
+  sharedSentToOptions,
+} from "@/components/mail/shared-mailbox-dialog";
 import { SyncIndicator } from "@/components/mail/sync-indicator";
 import { showNotice } from "@/components/mail/toasts";
 import { useTheme } from "@/components/theme-provider";
@@ -108,6 +113,7 @@ import {
   type NotificationAction,
   oauthProviderOf,
   removeAccountPhoto,
+  type SharedSentTo,
   type SwipeSettings,
   saveDesktopQuietMinutes,
   type User,
@@ -2513,7 +2519,13 @@ function AccountCard({
   const problem = accountProblems[account.status];
   const provider = oauthProviderOf(account);
   const [editingServer, setEditingServer] = useState(false);
+  const [addingShared, setAddingShared] = useState(false);
   const color = accountColorHex(accounts, account.id);
+  /** 共有メールボックスなら、権限を持つ親のアカウント (一覧に無ければ undefined)。 */
+  const shared = Boolean(account.sharedParentId);
+  const sharedParent = shared
+    ? accounts.find((item) => item.id === account.sharedParentId)
+    : undefined;
 
   const save = (patch: Parameters<typeof updateAccount>[1]) => {
     setError(null);
@@ -2588,7 +2600,8 @@ function AccountCard({
       | { allowLegacyTls: boolean }
       | { pushConnections: number | null }
       | { popLeaveOnServer: boolean }
-      | { popDeleteAfterDays: number | null },
+      | { popDeleteAfterDays: number | null }
+      | { sharedSentTo: SharedSentTo },
   ) => {
     // 押してすぐ画面に反映し、保存できなければ元に戻す。
     onUpdated({ ...account, ...patch });
@@ -2613,9 +2626,15 @@ function AccountCard({
             {account.email}
           </p>
           <p className="truncate text-muted-foreground text-xs">
-            受信: {RECEIVING_LABELS[account.protocol]}
-            {/* 送信サーバーを設定していないアカウントは、受信だけに使う。 */}
-            {isReceiveOnly(account) && " ・ 受信専用"}
+            {shared ? (
+              `共有メールボックス${sharedParent ? ` ・ ${sharedParent.email} の権限で使用` : ""}`
+            ) : (
+              <>
+                受信: {RECEIVING_LABELS[account.protocol]}
+                {/* 送信サーバーを設定していないアカウントは、受信だけに使う。 */}
+                {isReceiveOnly(account) && " ・ 受信専用"}
+              </>
+            )}
           </p>
           {problem && (
             <p className="mt-1 flex items-start gap-1 text-destructive text-xs">
@@ -2702,7 +2721,49 @@ function AccountCard({
         </div>
       </div>
 
-      <AccountFeaturesSetting account={account} onUpdated={onUpdated} />
+      {/* 共有メールボックスはメールだけ (カレンダーは扱わない)。 */}
+      {!shared && (
+        <AccountFeaturesSetting account={account} onUpdated={onUpdated} />
+      )}
+
+      {shared && (
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-1 basis-48">
+            <p id={`${id}-shared-sent`} className="font-medium text-sm">
+              送ったメールの控え
+            </p>
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              この共有メールボックスから送ったメールを、どちらの送信済みに残すかを選びます。
+            </p>
+          </div>
+          <Select
+            items={sharedSentToOptions(sharedParent?.email ?? "自分")}
+            value={account.sharedSentTo ?? "shared"}
+            onValueChange={(next) => {
+              if (next === "shared" || next === "parent") {
+                saveNow({ sharedSentTo: next });
+              }
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-labelledby={`${id}-shared-sent`}
+              className="max-w-full shrink-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end" className="w-auto">
+              {sharedSentToOptions(sharedParent?.email ?? "自分").map(
+                (option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ),
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       {/* 接続先を手で設定したアカウントだけ。Gmail や iCloud は新しい TLS に対応している。 */}
       {(account.protocol === "imap" || account.protocol === "pop3") &&
@@ -2852,7 +2913,8 @@ function AccountCard({
             ? "署名を編集"
             : "署名を設定"}
         </Button>
-        {
+        {/* 共有メールボックスは、親のアカウントの接続を使う。 */}
+        {!shared && (
           <Button
             variant={problem && canEditServer(account) ? "default" : "outline"}
             size="sm"
@@ -2863,7 +2925,19 @@ function AccountCard({
               ? "サーバー設定を確認"
               : "サーバー設定"}
           </Button>
-        }
+        )}
+        {account.protocol === "graph" &&
+          !shared &&
+          account.mailEnabled !== false && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setAddingShared(true)}
+            >
+              <UsersIcon />
+              共有メールボックスを追加
+            </Button>
+          )}
         {account.status === "auth_required" && provider && (
           <Button variant="outline" size="sm" onClick={() => onReauth(account)}>
             {provider === "google"
@@ -2888,6 +2962,11 @@ function AccountCard({
         onOpenChange={setEditingServer}
         onUpdated={onUpdated}
         onReauth={onReauth}
+      />
+      <SharedMailboxDialog
+        parent={addingShared ? account : null}
+        onOpenChange={setAddingShared}
+        onAdded={onUpdated}
       />
     </li>
   );
