@@ -35,6 +35,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { EmojiPickerButton } from "@/components/emoji-picker";
 import { Hint } from "@/components/hint";
 import { Button } from "@/components/ui/button";
@@ -282,6 +283,11 @@ const STATEFUL: FormatCommand[] = [
  * children は入力欄とツールバーの間に置くもの (添付ファイルの一覧など)。
  * 書式のボタンは、入力欄とツールバーの間の 1 行 (書式バー) に並べ、ツールバーの「書式」で出し入れする。
  */
+/** ツールバーを target の中に出す (無ければその場に)。React のイベントは作成画面の form へ伝わる。 */
+function pinToolbar(target: HTMLElement | null, node: ReactNode) {
+  return target ? createPortal(node, target) : node;
+}
+
 export function Editor({
   editorRef,
   initialHtml,
@@ -293,6 +299,7 @@ export function Editor({
   children,
   flow = false,
   collapseQuote = false,
+  toolbarTarget = null,
 }: {
   editorRef: React.RefObject<HTMLDivElement | null>;
   initialHtml: string;
@@ -312,6 +319,11 @@ export function Editor({
    * 隠しても引用は本文に残り、送信される。
    */
   collapseQuote?: boolean;
+  /**
+   * 書式バー・リンクの入力・ツールバーを出す場所。メールを表示する部分の下端に留めた枠
+   * (mail-app の renderDockedCompose) を渡すと、会話を読み進めても下に出し続ける。
+   */
+  toolbarTarget?: HTMLElement | null;
 }) {
   /** 隠している引用を出したか。引用が無い本文では使わない。 */
   const [quoteShown, setQuoteShown] = useState(false);
@@ -961,136 +973,135 @@ export function Editor({
         </PopoverPrimitive.Portal>
       </PopoverPrimitive.Root>
       {children}
-      {/* 下に会話を続けるとき (flow) は、書式と送信のツールバーを画面の下に留める。 */}
-      <div
-        className={
-          flow ? "sticky bottom-0 z-10 flex flex-col bg-background" : "contents"
-        }
-      >
-        {linkOpen && (
-          <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">
-            <Input
-              ref={linkRef}
-              type="url"
-              aria-label="リンク先の URL"
-              placeholder="https://example.com"
-              value={linkUrl}
-              onChange={(event) => setLinkUrl(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  applyLink();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setLinkOpen(false);
-                  // 選んでいた範囲を選び直して本文へ戻る。
-                  focusEditor();
-                }
-              }}
-              className="h-8"
-            />
-            <Button type="button" size="sm" onClick={applyLink}>
-              リンクを付ける
-            </Button>
-          </div>
-        )}
-        {formatBar && (
-          <div
-            role="toolbar"
-            aria-label="書式"
-            className="flex [scrollbar-width:none] shrink-0 items-center gap-0.5 overflow-x-auto border-t px-2 py-1"
-          >
-            {sizeMenu()}
-            {separator}
-            {inlineFormats.map(formatButton)}
-            {colorMenu("bar")}
-            {separator}
-            <DropdownMenu>
-              <Hint label="配置" side="top">
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label="配置"
-                      disabled={disabled}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        saveRange();
-                      }}
-                      className="shrink-0 gap-0.5 px-1.5"
-                    />
+      {/* toolbarTarget があれば、書式と送信のツールバーをそこ (メールを表示する部分の下端) に出す。 */}
+      {pinToolbar(
+        toolbarTarget,
+        <div className={flow ? "flex flex-col bg-background" : "contents"}>
+          {linkOpen && (
+            <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">
+              <Input
+                ref={linkRef}
+                type="url"
+                aria-label="リンク先の URL"
+                placeholder="https://example.com"
+                value={linkUrl}
+                onChange={(event) => setLinkUrl(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    applyLink();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setLinkOpen(false);
+                    // 選んでいた範囲を選び直して本文へ戻る。
+                    focusEditor();
                   }
-                >
-                  {alignIcon}
-                  <ChevronDownIcon className="size-3 text-muted-foreground" />
-                </DropdownMenuTrigger>
-              </Hint>
-              <DropdownMenuContent
-                align="start"
-                side="top"
-                finalFocus={editorRef}
-                className="w-auto min-w-32"
-              >
-                {aligns.map((align) => (
-                  <DropdownMenuItem
-                    key={align.command}
-                    onClick={() => run(align.command)}
+                }}
+                className="h-8"
+              />
+              <Button type="button" size="sm" onClick={applyLink}>
+                リンクを付ける
+              </Button>
+            </div>
+          )}
+          {formatBar && (
+            <div
+              role="toolbar"
+              aria-label="書式"
+              className="flex [scrollbar-width:none] shrink-0 items-center gap-0.5 overflow-x-auto border-t px-2 py-1"
+            >
+              {sizeMenu()}
+              {separator}
+              {inlineFormats.map(formatButton)}
+              {colorMenu("bar")}
+              {separator}
+              <DropdownMenu>
+                <Hint label="配置" side="top">
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="配置"
+                        disabled={disabled}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          saveRange();
+                        }}
+                        className="shrink-0 gap-0.5 px-1.5"
+                      />
+                    }
                   >
-                    {align.icon}
-                    {align.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {blockFormats.map(formatButton)}
-            {separator}
-            {formatButton(clearFormat)}
-          </div>
-        )}
-        {toolbar(
-          <>
-            <Hint label={formatBar ? "書式を隠す" : "書式"} side="top">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="書式"
-                aria-pressed={formatBar}
+                    {alignIcon}
+                    <ChevronDownIcon className="size-3 text-muted-foreground" />
+                  </DropdownMenuTrigger>
+                </Hint>
+                <DropdownMenuContent
+                  align="start"
+                  side="top"
+                  finalFocus={editorRef}
+                  className="w-auto min-w-32"
+                >
+                  {aligns.map((align) => (
+                    <DropdownMenuItem
+                      key={align.command}
+                      onClick={() => run(align.command)}
+                    >
+                      {align.icon}
+                      {align.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {blockFormats.map(formatButton)}
+              {separator}
+              {formatButton(clearFormat)}
+            </div>
+          )}
+          {toolbar(
+            <>
+              <Hint label={formatBar ? "書式を隠す" : "書式"} side="top">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="書式"
+                  aria-pressed={formatBar}
+                  disabled={disabled}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={toggleFormatBar}
+                  className="aria-pressed:bg-muted"
+                >
+                  <TypeIcon />
+                </Button>
+              </Hint>
+              <Hint label="リンク" shortcut={keys("mod", "K")} side="top">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="リンク"
+                  aria-expanded={linkOpen}
+                  disabled={disabled}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => (linkOpen ? setLinkOpen(false) : openLink())}
+                >
+                  <LinkIcon />
+                </Button>
+              </Hint>
+              <EmojiPickerButton
                 disabled={disabled}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={toggleFormatBar}
-                className="aria-pressed:bg-muted"
-              >
-                <TypeIcon />
-              </Button>
-            </Hint>
-            <Hint label="リンク" shortcut={keys("mod", "K")} side="top">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="リンク"
-                aria-expanded={linkOpen}
-                disabled={disabled}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => (linkOpen ? setLinkOpen(false) : openLink())}
-              >
-                <LinkIcon />
-              </Button>
-            </Hint>
-            <EmojiPickerButton
-              disabled={disabled}
-              onOpen={saveRange}
-              onSelect={insertText}
-            />
-          </>,
-        )}
-      </div>
+                onOpen={saveRange}
+                onSelect={insertText}
+              />
+            </>,
+          )}
+        </div>,
+      )}
     </>
   );
 }
@@ -1175,6 +1186,7 @@ export function TextEditor({
   toolbar,
   children,
   flow = false,
+  toolbarTarget = null,
 }: {
   textRef: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -1187,6 +1199,8 @@ export function TextEditor({
   children?: ReactNode;
   /** 入力欄の中ではスクロールせず、内容に合わせて伸ばす (Editor の flow と同じ)。 */
   flow?: boolean;
+  /** ツールバーを出す場所 (Editor の toolbarTarget と同じ)。 */
+  toolbarTarget?: HTMLElement | null;
 }) {
   return (
     <>
@@ -1208,20 +1222,19 @@ export function TextEditor({
         )}
       />
       {children}
-      <div
-        className={
-          flow ? "sticky bottom-0 z-10 flex flex-col bg-background" : "contents"
-        }
-      >
-        {toolbar(
-          <EmojiPickerButton
-            disabled={disabled}
-            onSelect={(emoji) =>
-              insertIntoField(textRef.current, value, emoji, onChange)
-            }
-          />,
-        )}
-      </div>
+      {pinToolbar(
+        toolbarTarget,
+        <div className={flow ? "flex flex-col bg-background" : "contents"}>
+          {toolbar(
+            <EmojiPickerButton
+              disabled={disabled}
+              onSelect={(emoji) =>
+                insertIntoField(textRef.current, value, emoji, onChange)
+              }
+            />,
+          )}
+        </div>,
+      )}
     </>
   );
 }
