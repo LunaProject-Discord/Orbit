@@ -1,4 +1,4 @@
-import { isLegacyTlsError, legacyTlsOptions } from "@orbit/core";
+import { isLegacyTlsError, legacyTlsOptions, pinMailHost } from "@orbit/core";
 import { ImapFlow } from "imapflow";
 
 export type ImapSettings = {
@@ -23,8 +23,19 @@ export type ImapVerifyResult =
 export async function verifyImap(
   settings: ImapSettings,
 ): Promise<ImapVerifyResult> {
+  let pinned: Awaited<ReturnType<typeof pinMailHost>>;
+  try {
+    // 接続の直前に名前解決を確かめ、確かめた IP へ接続する (内部ネットワークへの接続を防ぐ)。
+    pinned = await pinMailHost(settings.host);
+  } catch (error) {
+    return {
+      ok: false,
+      reason: "connection_failed",
+      detail: (error as Error).message,
+    };
+  }
   const client = new ImapFlow({
-    host: settings.host,
+    ...pinned,
     port: settings.port,
     secure: settings.secure,
     auth:

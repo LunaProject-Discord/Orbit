@@ -1,3 +1,4 @@
+import { pinnedDispatcher } from "./caldav.js";
 import { resolvesToPrivateAddress } from "./host-check.js";
 import {
   ICalendarError,
@@ -117,7 +118,9 @@ export async function fetchIcs(
         headers,
         redirect: "manual",
         signal,
-      });
+        // 確かめたあとで名前の指す先を変えられないよう、接続時にも確かめる。
+        ...(allowPrivate ? {} : { dispatcher: pinnedDispatcher() }),
+      } as RequestInit);
       if (
         response.status >= 300 &&
         response.status < 400 &&

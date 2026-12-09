@@ -6,6 +6,7 @@ import {
   GoogleOAuthError,
   hasGoogleProfileScope,
   legacyTlsOptions,
+  pinMailHost,
 } from "@orbit/core";
 import { accounts, type Database, mailboxes } from "@orbit/db";
 import { and, eq } from "drizzle-orm";
@@ -549,8 +550,10 @@ export class AccountSync {
     }
     // サーバーに拒否された命令の応答だけを覚える (失敗の理由として利用者に見せる)。
     const rejections = createRejectionLogger();
+    // 接続の直前に名前解決を確かめ、確かめた IP へ接続する (内部ネットワークへの接続を防ぐ)。
+    const pinned = await pinMailHost(this.account.imapHost);
     const client = new ImapFlow({
-      host: this.account.imapHost,
+      ...pinned,
       port: this.account.imapPort,
       secure: this.account.imapSecure,
       tls: legacyTlsOptions(this.account.allowLegacyTls),

@@ -3,6 +3,7 @@ import { resolveTxt } from "node:dns/promises";
 import {
   addressDomain,
   organizationalDomain,
+  pinnedDispatcher,
   resolvesToPrivateAddress,
 } from "@orbit/core";
 import { type Database, senderIcons } from "@orbit/db";
@@ -202,7 +203,9 @@ export function createFetchBytes({
         headers: { accept, "user-agent": "Orbit-Mail-IconFetcher/1.0" },
         redirect: "manual",
         signal,
-      });
+        // 確かめたあとで名前の指す先を変えられないよう、接続時にも確かめる。
+        ...(allowPrivate ? {} : { dispatcher: pinnedDispatcher() }),
+      } as RequestInit);
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         await response.body?.cancel();

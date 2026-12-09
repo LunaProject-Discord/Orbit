@@ -503,8 +503,12 @@ export function createPinnedLookup(resolver: Resolver = systemResolver) {
 
 let pinnedAgent: Agent | null = null;
 
-/** 接続のときに名前解決を確かめる dispatcher (プロセスで 1 つを使い回す)。 */
-function pinnedDispatcher(): Agent {
+/**
+ * 接続のときに名前解決を確かめる dispatcher (プロセスで 1 つを使い回す)。
+ * fetch の前に別に名前解決して確かめるだけだと、確かめたあとで名前の指す先を変えられる
+ * (DNS リバインディング) ので、利用者やメールが決めた URL を取りに行く fetch にはこれを渡す。
+ */
+export function pinnedDispatcher(): Agent {
   pinnedAgent ??= new Agent({ connect: { lookup: createPinnedLookup() } });
   return pinnedAgent;
 }

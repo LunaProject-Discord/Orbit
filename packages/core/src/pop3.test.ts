@@ -116,6 +116,7 @@ const settings = (port: number, password = "secret") => ({
   username: "user",
   password,
   allowInsecure: true,
+  allowPrivateHosts: true,
 });
 
 describe("unstuff", () => {
@@ -185,5 +186,17 @@ describe("Pop3Client", () => {
     client.destroy();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(server.committed).toEqual([]);
+  });
+
+  it("内部ネットワークのホストには、許可が無ければ接続しない", async () => {
+    const { server, port } = await start([]);
+    const client = new Pop3Client({
+      ...settings(port),
+      allowPrivateHosts: false,
+    });
+    const error = await client.connect().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Pop3Error);
+    expect((error as Pop3Error).kind).toBe("connection");
+    expect(server.commands).toHaveLength(0);
   });
 });

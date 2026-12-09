@@ -1,4 +1,9 @@
-import { legacyTlsOptions, type OutgoingMessage } from "@orbit/core";
+import {
+  legacyTlsOptions,
+  MailHostError,
+  type OutgoingMessage,
+  pinMailHost,
+} from "@orbit/core";
 import nodemailer from "nodemailer";
 import { buildMime, envelopeOf } from "./mime.js";
 import type { SendOutcome } from "./send.js";
@@ -71,8 +76,19 @@ export async function sendViaSmtp(
   settings: SmtpSettings,
   message: OutgoingMessage,
 ): Promise<SendOutcome> {
+  // 接続の直前に名前解決を確かめ、確かめた IP へ接続する (内部ネットワークへの接続を防ぐ)。
+  let pinned: Awaited<ReturnType<typeof pinMailHost>>;
+  try {
+    pinned = await pinMailHost(settings.host);
+  } catch (error) {
+    if (error instanceof MailHostError) {
+      return { status: "failed", reason: error.message };
+    }
+    // 名前が引けないのは一時的なことが多いので、やり直す。
+    return { status: "retry", reason: (error as Error).message };
+  }
   const transport = nodemailer.createTransport({
-    host: settings.host,
+    ...pinned,
     port: settings.port,
     secure: settings.secure,
     // STARTTLS に対応していないサーバーへ、パスワードを平文で送らない。
