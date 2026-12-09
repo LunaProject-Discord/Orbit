@@ -380,7 +380,7 @@ type Props = {
   sourceRequest?: number;
   /**
    * メールを表示する部分で返信を書いているときに、作成画面の下に元の会話として出す
-   * (Outlook と同じ)。操作用のツールバーと簡易返信欄は出さない。
+   * (Outlook と同じ)。操作用のツールバーと簡易返信欄は出さず、会話は新しい順に並べる。
    */
   beneathCompose?: boolean;
 };
@@ -1058,7 +1058,11 @@ export function MessageView({
                     {meta}
                   </header>
                   <ol>
-                    {state.thread.map((message) => (
+                    {/* 作成画面の下に出すときは、返信のもとになる新しいメールが上に来るよう新しい順に並べる。 */}
+                    {(beneathCompose
+                      ? [...state.thread].reverse()
+                      : state.thread
+                    ).map((message) => (
                       <ThreadItem
                         key={message.id}
                         message={message}
