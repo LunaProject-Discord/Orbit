@@ -88,7 +88,9 @@ mod tests {
     fn compose_windows_are_found_by_query() {
         assert!(is_compose_path("/mail/compose/new?window=compose&fresh=1"));
         assert!(is_compose_path("/mail/compose/new?fresh=1&window=compose"));
-        assert!(!is_compose_path("/mail/accounts/a/messages/b?window=message"));
+        assert!(!is_compose_path(
+            "/mail/accounts/a/messages/b?window=message"
+        ));
         assert!(!is_compose_path("/mail/compose/new"));
         assert!(!is_compose_path("/mail/window=compose"));
         assert!(!is_compose_path("/mail?window=composer"));
