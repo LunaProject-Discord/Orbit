@@ -141,6 +141,14 @@ export type AppOptions = {
   mapTiles?: MapTileService;
 };
 
+/** ログの 1 行から、URL のクエリに入った合言葉の値を伏せる。 */
+export function redactSecrets(message: string): string {
+  return message.replace(
+    /([?&](?:token|code|state|secret|password)=)[^&\s]+/gi,
+    "$1***",
+  );
+}
+
 /** 要求の本文の大きさの上限 (全体)。添付 1 件の上限 (25 MB) より少し大きくする。 */
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 /** ログイン前に呼べる受け口の本文の上限。 */
@@ -183,7 +191,8 @@ export function createApp({
 }: AppOptions) {
   const app = new Hono();
 
-  app.use(logger());
+  // 合言葉 (招待、メールの確認、OAuth の code など) をログに残さない。
+  app.use(logger((message) => console.log(redactSecrets(message))));
   app.use(
     cors({
       origin: allowedOrigins,
@@ -241,6 +250,10 @@ export function createApp({
   // ログイン、ログアウト、セッション取得は Better Auth が処理する。
   // メールアドレスの変更は、パスワードを確かめる /v1/security/email からだけ受け付ける。
   v1.all("/auth/change-email", (c) => c.json({ error: "not_found" }, 404));
+  // 確認メールの送り直しは使っていない。ログインなしで他人のアドレスへ確認メールを送れてしまうので閉じる。
+  v1.all("/auth/send-verification-email", (c) =>
+    c.json({ error: "not_found" }, 404),
+  );
   // ログインの方法 (パスワード、IdP の結び付け) を外すのは、最後の 1 つを残す /v1/security/sso からだけ。
   v1.all("/auth/unlink-account", (c) => c.json({ error: "not_found" }, 404));
   // アカウントの削除は、本人を確かめて添付ファイルなども片付ける /v1/security/delete-account からだけ。

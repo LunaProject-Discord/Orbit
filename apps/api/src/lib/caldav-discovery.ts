@@ -1,5 +1,5 @@
 import { resolveSrv } from "node:dns/promises";
-import { resolvesToPrivateAddress } from "@orbit/core";
+import { pinnedDispatcher, resolvesToPrivateAddress } from "@orbit/core";
 import type { SrvRecord } from "./autoconfig.js";
 
 /**
@@ -86,7 +86,9 @@ export function createCaldavProbe({
         headers: { depth: "0" },
         redirect: "manual",
         signal,
-      });
+        // 確かめたあとで名前の指す先を変えられないよう、接続時にも確かめる。
+        ...(allowPrivate ? {} : { dispatcher: pinnedDispatcher() }),
+      } as RequestInit);
       await response.body?.cancel();
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");

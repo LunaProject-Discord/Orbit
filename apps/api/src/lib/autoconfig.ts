@@ -1,6 +1,6 @@
 import { resolveMx, resolveSrv } from "node:dns/promises";
 import { isIP } from "node:net";
-import { resolvesToPrivateAddress } from "@orbit/core";
+import { pinnedDispatcher, resolvesToPrivateAddress } from "@orbit/core";
 import { XMLParser } from "fast-xml-parser";
 
 /**
@@ -722,7 +722,9 @@ export function createFetchText({
         body: init?.body,
         redirect: "manual",
         signal,
-      });
+        // 確かめたあとで名前の指す先を変えられないよう、接続時にも確かめる。
+        ...(allowPrivate ? {} : { dispatcher: pinnedDispatcher() }),
+      } as RequestInit);
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         await response.body?.cancel();

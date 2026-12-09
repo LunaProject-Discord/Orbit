@@ -60,6 +60,10 @@
 		root * /srv
 		encode zstd gzip
 
+		# 画面を、ほかのサイトの枠 (iframe) の中に表示させない (クリックジャッキングの対策)。
+		header X-Frame-Options "SAMEORIGIN"
+		header Content-Security-Policy "frame-ancestors 'self'"
+
 		@immutable path /_next/static/*
 		header @immutable Cache-Control "public, max-age=31536000, immutable"
 

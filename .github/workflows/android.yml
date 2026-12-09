@@ -40,7 +40,8 @@ jobs:
     env:
       # アプリが最初に接続するサーバー。アプリの「接続先サーバー」の画面で後から変えられる。
       NEXT_PUBLIC_API_URL: ${{ vars.MOBILE_SERVER_URL || 'https://orbit.lunaproject.jp' }}
-      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # 配布用の署名鍵は、プルリクエストのビルドには渡さない (確認用のアプリだけを作る)。
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && github.event_name != 'pull_request' }}
       HAS_FIREBASE: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON != '' }}
       RELEASE_VERSION: ${{ inputs.version || '' }}
       # Google Play は、出すたびに大きい番号を求める。リリース以外は実行番号をそのまま使う

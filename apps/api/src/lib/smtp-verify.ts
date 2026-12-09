@@ -1,4 +1,4 @@
-import { isLegacyTlsError, legacyTlsOptions } from "@orbit/core";
+import { isLegacyTlsError, legacyTlsOptions, pinMailHost } from "@orbit/core";
 import { createTransport } from "nodemailer";
 
 export type SmtpVerifySettings = {
@@ -24,8 +24,19 @@ export type SmtpVerifyResult =
 export async function verifySmtp(
   settings: SmtpVerifySettings,
 ): Promise<SmtpVerifyResult> {
+  let pinned: Awaited<ReturnType<typeof pinMailHost>>;
+  try {
+    // 接続の直前に名前解決を確かめ、確かめた IP へ接続する (内部ネットワークへの接続を防ぐ)。
+    pinned = await pinMailHost(settings.host);
+  } catch (error) {
+    return {
+      ok: false,
+      reason: "connection_failed",
+      detail: (error as Error).message,
+    };
+  }
   const transport = createTransport({
-    host: settings.host,
+    ...pinned,
     port: settings.port,
     secure: settings.secure,
     // 送信時 (apps/worker の send-smtp.ts) と同じく、STARTTLS の無いサーバーには平文で送らない。

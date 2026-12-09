@@ -1,5 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
+import { pinMailHost, privateMailHostsAllowed } from "./host-check.js";
 import { legacyTlsOptions } from "./legacy-tls.js";
 
 /**
@@ -19,6 +20,8 @@ export type Pop3Settings = {
   allowLegacyTls?: boolean;
   /** STLS に対応していないサーバーへ、パスワードを平文で送ってよい (開発用)。 */
   allowInsecure?: boolean;
+  /** 内部ネットワークのホストへの接続を許す (開発用・テスト用)。省くと ALLOW_PRIVATE_MAIL_HOSTS に従う。 */
+  allowPrivateHosts?: boolean;
   /** 接続してから最初の応答までの上限 (ミリ秒)。 */
   connectionTimeout?: number;
   /** 応答を待つ上限 (ミリ秒)。大きなメールの受け取り中も、データが届いていれば延びる。 */
@@ -211,18 +214,28 @@ export class Pop3Client {
   }
 
   /** 接続して、挨拶の行を返す。 */
-  private open(): Promise<string> {
+  private async open(): Promise<string> {
     const { settings } = this;
     const timeout = settings.connectionTimeout ?? 15_000;
+    // 接続の直前に名前解決を確かめ、確かめた IP へ接続する (内部ネットワークへの接続を防ぐ)。
+    let host: string;
+    try {
+      ({ host } = await pinMailHost(
+        settings.host,
+        settings.allowPrivateHosts ?? privateMailHostsAllowed(),
+      ));
+    } catch (error) {
+      throw new Pop3Error((error as Error).message, "connection");
+    }
     return new Promise<string>((resolve, reject) => {
       const socket = settings.secure
         ? tls.connect({
-            host: settings.host,
+            host,
             port: settings.port,
             servername: net.isIP(settings.host) ? undefined : settings.host,
             ...legacyTlsOptions(settings.allowLegacyTls === true),
           })
-        : net.connect({ host: settings.host, port: settings.port });
+        : net.connect({ host, port: settings.port });
       this.attach(socket);
       const timer = setTimeout(() => {
         reject(
