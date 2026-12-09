@@ -2,6 +2,7 @@ import { notifyNavigation } from "@/lib/app-navigation";
 
 /**
  * 設定のダイアログの URL。/settings/<分類>/<ページ> (例 /settings/mail/list)。
+ * アカウントのページだけは、その下に 1 つのアカウントの詳細がある (/settings/common/accounts/<ID>)。
  * /settings だけなら、ページを選んでいない状態 (広い画面では共通の最初のページ、
  * 狭い画面では分類とページの一覧)。
  *
@@ -52,8 +53,22 @@ export type SettingsPageRef = {
   };
 }[SettingsGroup];
 
-/** 設定のダイアログの状態。page が null なら、ページを選んでいない。 */
-export type SettingsRoute = { page: SettingsPageRef | null };
+/**
+ * 設定のダイアログの状態。page が null なら、ページを選んでいない。
+ * account は、アカウントのページで詳細を開いているアカウントの ID (一覧なら null)。
+ */
+export type SettingsRoute = {
+  page: SettingsPageRef | null;
+  account: string | null;
+};
+
+/** 詳細を開けるページ (アカウントのページ) か。 */
+export function hasSettingsDetail(page: SettingsPageRef | null): boolean {
+  return page?.group === "common" && page.page === "accounts";
+}
+
+/** URL に置くアカウントの ID の形 (UUID など)。形の合わないものは一覧として扱う。 */
+const DETAIL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** 広い画面で、ページを選んでいないときに出すページ (共通の最初のページ)。 */
 export const DEFAULT_SETTINGS_PAGE: SettingsPageRef = {
@@ -114,14 +129,36 @@ export function parseSettingsRoute(url: string): SettingsRoute | null {
   const path = pathOf(url);
   if (!isSettingsPath(path)) return null;
   const segments = path.split("/").filter(Boolean).slice(1);
-  const page =
-    settingsPageOf(segments[0], segments[1]) ??
-    (segments[0] ? (LEGACY_SETTINGS_CATEGORIES[segments[0]] ?? null) : null);
-  return { page };
+  const current = settingsPageOf(segments[0], segments[1]);
+  if (current) {
+    const detail = segments[2];
+    const account =
+      hasSettingsDetail(current) &&
+      segments.length === 3 &&
+      detail &&
+      DETAIL_ID.test(detail)
+        ? detail
+        : null;
+    return { page: current, account };
+  }
+  const page = segments[0]
+    ? (LEGACY_SETTINGS_CATEGORIES[segments[0]] ?? null)
+    : null;
+  return { page, account: null };
 }
 
-export function buildSettingsRoute(page: SettingsPageRef | null): string {
-  return page ? `${SETTINGS_PATH}/${page.group}/${page.page}` : SETTINGS_PATH;
+export function buildSettingsRoute(
+  page: SettingsPageRef | null,
+  account: string | null = null,
+): string {
+  if (!page) return SETTINGS_PATH;
+  const base = `${SETTINGS_PATH}/${page.group}/${page.page}`;
+  return account && hasSettingsDetail(page) ? `${base}/${account}` : base;
+}
+
+/** アカウントの詳細のページの URL。 */
+export function accountSettingsPath(accountId: string): string {
+  return buildSettingsRoute({ group: "common", page: "accounts" }, accountId);
 }
 
 export function sameSettingsPage(
@@ -139,13 +176,18 @@ export function sameSettingsPage(
  * 設定の履歴に覚えておくこと。from は開いた元のアプリの URL (直接開いたときは null)、
  * depth は開いた元から数えて何番目の履歴か (設定を開いた履歴が 1。一覧からページへ入ると 2)。
  */
-type SettingsHistory = { from: string | null; depth: number };
+type SettingsHistory = {
+  from: string | null;
+  depth: number;
+  /** 一覧から詳細へ入ったときに積んだ履歴か (戻ると一覧になる)。 */
+  detail?: boolean;
+};
 const STATE_KEY = "orbitSettings";
 
 /** history.state から、設定の履歴を読む。 */
 export function readSettingsHistory(state: unknown): SettingsHistory | null {
   const value = (state as Record<string, unknown> | null)?.[STATE_KEY] as
-    | { from?: unknown; depth?: unknown }
+    | { from?: unknown; depth?: unknown; detail?: unknown }
     | undefined;
   if (!value || typeof value !== "object") return null;
   const from =
@@ -159,7 +201,9 @@ export function readSettingsHistory(state: unknown): SettingsHistory | null {
     typeof value.depth === "number" && Number.isInteger(value.depth)
       ? Math.max(1, Math.min(value.depth, 50))
       : 1;
-  return { from, depth };
+  return value.detail === true
+    ? { from, depth, detail: true }
+    : { from, depth };
 }
 
 function stateOf(history: SettingsHistory) {
@@ -228,7 +272,11 @@ export function changeSettingsPage(page: SettingsPageRef | null): void {
     openSettings(page);
     return;
   }
-  if (sameSettingsPage(current.page, page)) return;
+  // 詳細を開いているときに同じページを選んだら、そのページの一覧へ戻る。
+  if (sameSettingsPage(current.page, page)) {
+    if (current.account) changeSettingsDetail(null);
+    return;
+  }
   const history = readSettingsHistory(window.history.state) ?? {
     from: null,
     depth: 1,
@@ -240,7 +288,7 @@ export function changeSettingsPage(page: SettingsPageRef | null): void {
       "",
       path,
     );
-  } else if (page === null && history.depth > 1) {
+  } else if (page === null && history.depth > 1 && !current.account) {
     goBack(1, () => {
       window.history.replaceState(
         stateOf({ ...history, depth: history.depth - 1 }),
@@ -251,7 +299,69 @@ export function changeSettingsPage(page: SettingsPageRef | null): void {
     });
     return;
   } else {
-    window.history.replaceState(stateOf(history), "", path);
+    window.history.replaceState(
+      stateOf({ from: history.from, depth: history.depth }),
+      "",
+      path,
+    );
+  }
+  notifyNavigation();
+}
+
+/**
+ * アカウントのページで、詳細を開く (account) か一覧へ戻る (null)。一覧から詳細へ入るときは
+ * 履歴に積み、詳細どうしの移動は書き換える。詳細から一覧へ戻るときは、詳細を履歴に積んで
+ * 開いていればそこへ戻る (直接開いたときは書き換える)。
+ */
+export function changeSettingsDetail(account: string | null): void {
+  const current = parseSettingsRoute(window.location.pathname);
+  const page =
+    current?.page && hasSettingsDetail(current.page)
+      ? current.page
+      : DEFAULT_SETTINGS_PAGE;
+  const path = buildSettingsRoute(page, account);
+  if (!current) {
+    window.history.pushState(
+      stateOf({ from: currentUrl(), depth: 1 }),
+      "",
+      path,
+    );
+    notifyNavigation();
+    return;
+  }
+  if (current.account === account && sameSettingsPage(current.page, page)) {
+    return;
+  }
+  const history = readSettingsHistory(window.history.state) ?? {
+    from: null,
+    depth: 1,
+  };
+  if (account !== null && current.account === null) {
+    window.history.pushState(
+      stateOf({ from: history.from, depth: history.depth + 1, detail: true }),
+      "",
+      path,
+    );
+  } else if (account === null && history.detail && history.depth > 1) {
+    goBack(1, () => {
+      window.history.replaceState(
+        stateOf({ from: history.from, depth: history.depth - 1 }),
+        "",
+        path,
+      );
+      notifyNavigation();
+    });
+    return;
+  } else {
+    window.history.replaceState(
+      stateOf({
+        from: history.from,
+        depth: history.depth,
+        ...(account !== null && history.detail ? { detail: true } : {}),
+      }),
+      "",
+      path,
+    );
   }
   notifyNavigation();
 }

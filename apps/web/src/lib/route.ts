@@ -195,8 +195,10 @@ export function canonicalAppUrl(url: string): string | null {
     return `${MAIL_PATH}${joined}${query === "" ? "" : `?${query}`}`;
   }
   if (isSettingsPath(joined)) {
+    const settings = parseSettingsRoute(joined);
     const canonical = buildSettingsRoute(
-      parseSettingsRoute(joined)?.page ?? null,
+      settings?.page ?? null,
+      settings?.account ?? null,
     );
     return canonical === path ? null : canonical;
   }
