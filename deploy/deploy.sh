@@ -34,6 +34,9 @@ main() {
   fi
   export ORBIT_BUILD_VERSION
   export ORBIT_BUILD_COMMIT="$commit"
+  # 画面に埋め込むコミット (40 桁)。アプリに同梱した画面と同じコミットなら、アプリは画面を取り直さない。
+  ORBIT_BUILD_COMMIT_FULL="$(git rev-parse HEAD)"
+  export ORBIT_BUILD_COMMIT_FULL
   echo "サーバーの版: $ORBIT_BUILD_VERSION"
 
   cd deploy

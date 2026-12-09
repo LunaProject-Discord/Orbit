@@ -18,6 +18,7 @@ import {
   type ServerInfo,
 } from "./body";
 import {
+  BUILD_COMMIT,
   BUILD_VERSION,
   isNewerVersion,
   MIN_NATIVE_API,
@@ -185,7 +186,15 @@ async function runCheck(): Promise<void> {
     const { manifest } = result;
     // いま動いている画面の版と比べる (取得済みの版があれば、それより新しいときだけ取り直す)。
     const current = native.pending ?? BUILD_VERSION;
-    if (!isNewerVersion(manifest.version, current)) {
+    // 同じコミットから作った画面なら、版 (ビルドした日時) が新しくても中身は同じなので取得しない。
+    // アプリ本体に同梱した画面 (リリースのビルド) と、サーバーが配る画面 (デプロイのビルド) は
+    // 同じコミットでも別々にビルドするので、本体を更新した直後に同じ画面を取り直していた。
+    // 取得済みの版があるときは、次に起動したらそちらに切り替わるので、これまでどおり版で比べる。
+    const sameAsRunning =
+      !native.pending &&
+      manifest.commit !== null &&
+      manifest.commit === BUILD_COMMIT;
+    if (sameAsRunning || !isNewerVersion(manifest.version, current)) {
       setState({
         status: native.pending
           ? { kind: "ready", version: native.pending }

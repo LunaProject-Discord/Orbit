@@ -15,10 +15,26 @@ export const BUILD_VERSION: string | null = isBuildVersion(
   ? (process.env.NEXT_PUBLIC_BUILD_VERSION as string)
   : null;
 
+/**
+ * この画面を作ったコミット (40 桁の SHA)。分からないビルドでは null。
+ * 同じコミットから作った画面は、ビルドした日時 (版) が違っても中身は同じとみなす。
+ */
+export const BUILD_COMMIT: string | null = isCommit(
+  process.env.NEXT_PUBLIC_BUILD_COMMIT,
+)
+  ? (process.env.NEXT_PUBLIC_BUILD_COMMIT as string)
+  : null;
+
+export function isCommit(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
+}
+
 export type ManifestFile = { path: string; sha256: string; size: number };
 
 export type Manifest = {
   version: string;
+  /** 画面を作ったコミット。この仕組みより前の一覧には無い (null)。 */
+  commit: string | null;
   builtAt: string;
   minNativeApi: number;
   files: ManifestFile[];
@@ -107,6 +123,7 @@ function parseManifest(payload: string): Manifest | null {
   if (!seen.has("/index.html")) return null;
   return {
     version: v.version,
+    commit: isCommit(v.commit) ? v.commit : null,
     builtAt: v.builtAt,
     minNativeApi: v.minNativeApi,
     files,

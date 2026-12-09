@@ -26,6 +26,9 @@ if (!/^\d{14}$/.test(version)) {
   );
 }
 
+// 画面を作ったコミット (scripts/build.mjs が決める)。分からなければ載せない。
+const commit = process.env.NEXT_PUBLIC_BUILD_COMMIT ?? "";
+
 const keyText = process.env.APP_UPDATE_SIGNING_KEY?.trim();
 if (!keyText) {
   console.log(
@@ -64,6 +67,7 @@ for (const path of walk(out).sort()) {
 const payload = JSON.stringify({
   format: 1,
   version,
+  ...(/^[0-9a-f]{40}$/.test(commit) ? { commit } : {}),
   builtAt: new Date().toISOString(),
   minNativeApi,
   files,
