@@ -475,6 +475,11 @@ export type SenderCheck = {
    * (名前の無いヘッダーなら空文字)。ヘッダー自体が無ければ null。理由を記録する前の結果には無い。
    */
   ignoredAuthservId?: string | null;
+  /**
+   * 組織内のメール (同じ Microsoft 365 の組織の中で送られたメール) か。調べる対象
+   * (Microsoft のアカウントで、差出人のドメインがアカウントと同じ) のメールにだけある。
+   */
+  internal?: boolean;
 };
 
 /**
@@ -492,6 +497,20 @@ export function isVerifiedSender(
 ): boolean {
   return (
     check?.verified === true &&
+    check.warnings.length === 0 &&
+    check.version === SENDER_CHECK_VERSION
+  );
+}
+
+/**
+ * 組織内のメール (同じ Microsoft 365 の組織の中で、認証して送られたメール) で、注意が無いか。
+ * 外向けの認証 (DMARC) は通っていないが、差出人は Exchange が確かめている。
+ */
+export function isInternalSender(
+  check: SenderCheck | null | undefined,
+): boolean {
+  return (
+    check?.internal === true &&
     check.warnings.length === 0 &&
     check.version === SENDER_CHECK_VERSION
   );

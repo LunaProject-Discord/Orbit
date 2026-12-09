@@ -70,6 +70,13 @@ export type SenderCheck = {
    * (authExplanationMissing)。
    */
   ignoredAuthservId?: string | null;
+  /**
+   * 組織内のメールか (isInternalSender)。同じ Microsoft 365 の組織の中で送られたメールは、
+   * 外から届くメール向けの認証 (SPF・DKIM・DMARC) を通らないので、認証が無くても注意
+   * (no_auth) を付けない。調べる対象 (internalCheckApplies) のメールにだけ true / false を
+   * 記録する。対象でないメールと、これを記録する前に判定したメールには無い。
+   */
+  internal?: boolean;
 };
 
 /**
@@ -117,8 +124,10 @@ export function authRecheckNeeded(
   check: SenderCheck | null | undefined,
   auth: AuthResults | null | undefined,
   trust: AuthTrust | null | undefined,
+  from?: { address: string } | null,
 ): boolean {
   if (authExplanationMissing(check, auth)) return true;
+  if (internalRecheckNeeded(check, trust, from)) return true;
   return (
     isCurrentSenderCheck(check) &&
     !auth &&
@@ -454,29 +463,39 @@ function anyAuthPass(auth: AuthResults): boolean {
   );
 }
 
-/** 差出人 (From の先頭) と認証結果から、画面に出す確認結果を決める。 */
+/**
+ * 差出人 (From の先頭) と認証結果から、画面に出す確認結果を決める。
+ * internal は、組織内のメールかを調べた結果 (isInternalSender)。調べる対象でなければ渡さない。
+ * 組織内のメールでも、認証に不合格 (dmarc_fail・auth_fail) なら組織内として扱わない。
+ */
 export function checkSender(
   from: { name?: string | null; address: string } | null | undefined,
   auth: AuthResults | null,
+  internal?: boolean,
 ): SenderCheck {
   const warnings: SenderWarning[] = [];
   const fromDomain = addressDomain(from?.address);
   let verified = false;
+  let trustedInternal = internal === true;
   if (auth && fromDomain) {
     const dmarc = auth.dmarc;
     if (dmarc?.result === "pass" && dmarcAligned(dmarc, fromDomain)) {
       verified = true;
     } else if (dmarc?.result === "fail") {
       warnings.push("dmarc_fail");
+      trustedInternal = false;
     } else if (auth.compauth?.result === "fail") {
       // Microsoft は DMARC の記録が無いドメインでも、独自の総合判定で失敗を付ける。
       warnings.push("auth_fail");
+      trustedInternal = false;
     } else if (
       auth.spf?.result === "fail" &&
       !auth.dkim.some((item) => item.result === "pass")
     ) {
       warnings.push("auth_fail");
-    } else if (!anyAuthPass(auth)) {
+      trustedInternal = false;
+    } else if (!anyAuthPass(auth) && !trustedInternal) {
+      // 組織内のメールは外向けの認証を通らないので、認証が無くても注意にしない。
       warnings.push("no_auth");
     }
   }
@@ -489,6 +508,7 @@ export function checkSender(
     // 会社やサービスの名前のときだけ、判定に使った公式のドメインを残す。
     ...(mismatch?.domains ? { claimedDomains: mismatch.domains } : {}),
     version: SENDER_CHECK_VERSION,
+    ...(internal === undefined ? {} : { internal: trustedInternal }),
   };
 }
 
@@ -529,6 +549,8 @@ export type AuthTrust = {
   provider: "gmail" | "microsoft" | "icloud" | "generic";
   /** 受信 (IMAP / POP3) のホスト名。Microsoft Graph など、無ければ null。 */
   host: string | null;
+  /** アカウントのメールアドレス。組織内のメールかを調べるのに使う。分からなければ省く。 */
+  address?: string | null;
 };
 
 type TrustRule =
@@ -674,4 +696,95 @@ export function selectAuthResults(
     dmarc: picked.find((item) => item.dmarc)?.dmarc ?? null,
     compauth: picked.find((item) => item.compauth)?.compauth ?? null,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 組織内のメール (同じ Microsoft 365 の組織の中で送られたメール)          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Exchange が、メールを受け付けたときの送り主の扱いを書くヘッダー (小文字)。
+ * 値は Internal (認証して送った = 組織内) か Anonymous (認証なし = 外から)。
+ */
+export const ORG_AUTH_AS_HEADER = "x-ms-exchange-organization-authas";
+
+/**
+ * 個人向けの Microsoft のメール (Outlook.com) のドメインの先頭の名前。outlook.jp や
+ * hotmail.co.jp など国ごとの末尾があるので、組織のドメインの先頭の名前で見分ける。
+ * 個人向けは全利用者が 1 つの組織に入っていて、Internal が「同じ会社の人」を意味しない。
+ */
+const MICROSOFT_CONSUMER_LABELS = new Set([
+  "outlook",
+  "hotmail",
+  "live",
+  "msn",
+  "windowslive",
+  "passport",
+]);
+
+function isMicrosoftConsumerDomain(domain: string): boolean {
+  const label = organizationalDomain(domain).split(".")[0] ?? "";
+  return MICROSOFT_CONSUMER_LABELS.has(label);
+}
+
+/**
+ * 組織内のメールかを調べる対象か。Microsoft のアカウント (Graph、Exchange Online の IMAP・POP3)
+ * で、差出人のアドレスのドメインがアカウントのアドレスのドメインと同じ (完全に一致) とき。
+ * 対象のメールには、調べた結果を sender_check.internal に記録する。
+ */
+export function internalCheckApplies(
+  from: { address: string } | null | undefined,
+  trust: AuthTrust | null | undefined,
+): boolean {
+  if (trustRule(trust).kind !== "microsoft") return false;
+  const fromDomain = addressDomain(from?.address);
+  const ownDomain = addressDomain(trust?.address);
+  return fromDomain !== null && fromDomain === ownDomain;
+}
+
+/**
+ * 組織内のメール (同じ Microsoft 365 の組織の中で、認証して送られたメール) か。
+ * 次のすべてを満たすときだけ:
+ * - Microsoft のアカウントで受け取った (ヘッダーを付けたのが Exchange Online だと言える)。
+ * - 差出人のドメインが、アカウントのアドレスのドメインと同じ。別のドメインを名乗るメールは、
+ *   組織内から送られていても「その差出人から」とは言えないので対象にしない。
+ * - アカウントが個人向け (Outlook.com) のドメインでない。
+ * - X-MS-Exchange-Organization-AuthAs があり、すべて Internal。
+ *
+ * このヘッダーは差出人も書けるが、Exchange は組織の外から届いたメールの
+ * X-MS-Exchange-Organization-* を取り除いてから自分で付け直す (ヘッダーファイアウォール) ので、
+ * Exchange Online の受信トレイにあるメールの Internal は Exchange が付けたものと言える。
+ * 外からなりすましたメールは Anonymous になる。詳しくは docs/sender-auth.md。
+ */
+export function isInternalSender(
+  from: { address: string } | null | undefined,
+  trust: AuthTrust | null | undefined,
+  authAs: readonly string[],
+): boolean {
+  if (!internalCheckApplies(from, trust)) return false;
+  const ownDomain = addressDomain(trust?.address);
+  if (!ownDomain || isMicrosoftConsumerDomain(ownDomain)) return false;
+  return (
+    authAs.length > 0 &&
+    authAs.every((value) => value.trim().toLowerCase() === "internal")
+  );
+}
+
+/**
+ * 組織内のメールかをまだ調べていないメールで、調べると表示が変わりうるもの
+ * (確認済みでも不合格でもない)。開いたときや一覧に見えたときに一度だけヘッダーを取り直す。
+ */
+export function internalRecheckNeeded(
+  check: SenderCheck | null | undefined,
+  trust: AuthTrust | null | undefined,
+  from: { address: string } | null | undefined,
+): boolean {
+  return (
+    isCurrentSenderCheck(check) &&
+    !("internal" in check) &&
+    !check.verified &&
+    !check.warnings.includes("dmarc_fail") &&
+    !check.warnings.includes("auth_fail") &&
+    internalCheckApplies(from, trust)
+  );
 }

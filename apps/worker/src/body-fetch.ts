@@ -78,7 +78,7 @@ export async function loadBodyTarget(
   // 判定結果が無いメールは、理由が未記録か、信頼しなかった判定サーバーをいまは信頼するときに取り直す。
   const senderCheckPending =
     !isCurrentSenderCheck(senderCheck) ||
-    authRecheckNeeded(senderCheck, authResults, trust);
+    authRecheckNeeded(senderCheck, authResults, trust, row.from[0]);
   if (!bodyPending && !senderCheckPending) return null;
   return {
     ...target,

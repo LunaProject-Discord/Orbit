@@ -244,3 +244,95 @@ describe("認証結果", () => {
     expect(info.senderCheck.warnings).toEqual(["dmarc_fail"]);
   });
 });
+
+describe("組織内のメール", () => {
+  const account = authTrustOf({
+    provider: "microsoft",
+    imapHost: null,
+    email: "yuto@corp.example.jp",
+  });
+  const from = [{ name: "丹波", address: "tanba@corp.example.jp" }];
+
+  it("Graph: 同じ組織の中で送られたメールは、認証が無くても注意を付けない", () => {
+    // 2026-12-09 あおいさんの実際のメールの形 (Authentication-Results も DKIM-Signature も無い)。
+    const info = listInfoFromGraph(
+      [
+        { name: "Received", value: "from TY4PR01MB14104 by TYYPR01MB12729" },
+        { name: "X-MS-Exchange-Organization-AuthAs", value: "Internal" },
+        { name: "X-MS-Exchange-Organization-AuthMechanism", value: "04" },
+      ],
+      from,
+      account,
+    );
+    expect(info.authResults).toBeNull();
+    expect(info.senderCheck).toMatchObject({
+      verified: false,
+      warnings: [],
+      internal: true,
+    });
+  });
+
+  it("Graph: 判定結果が「なし」でも、組織内なら注意を付けない", () => {
+    const info = listInfoFromGraph(
+      [
+        {
+          name: "Authentication-Results",
+          value:
+            "mx.microsoft.com 1; spf=none; dkim=none; dmarc=none header.from=corp.example.jp",
+        },
+        { name: "X-MS-Exchange-Organization-AuthAs", value: "Internal" },
+      ],
+      from,
+      account,
+    );
+    expect(info.senderCheck).toMatchObject({ warnings: [], internal: true });
+  });
+
+  it("外から届いた、同じドメインを名乗るメールには注意を付ける", () => {
+    const info = listInfoFromGraph(
+      [
+        {
+          name: "Authentication-Results",
+          value:
+            "spf=none smtp.mailfrom=corp.example.jp; dkim=none; dmarc=none header.from=corp.example.jp",
+        },
+        { name: "X-MS-Exchange-Organization-AuthAs", value: "Anonymous" },
+      ],
+      from,
+      account,
+    );
+    expect(info.senderCheck).toMatchObject({
+      warnings: ["no_auth"],
+      internal: false,
+    });
+  });
+
+  it("IMAP: 折り返したヘッダーからも読み、Microsoft 以外では使わない", () => {
+    const raw = Buffer.from(
+      "X-MS-Exchange-Organization-AuthAs:\r\n Internal\r\nList-Id: <a.example.com>\r\n",
+    );
+    const office = authTrustOf({
+      provider: "generic",
+      imapHost: "outlook.office365.com",
+      email: "yuto@corp.example.jp",
+    });
+    expect(parseListHeaders(raw, from, office).senderCheck.internal).toBe(true);
+    const other = authTrustOf({
+      provider: "generic",
+      imapHost: "imap.corp.example.jp",
+      email: "yuto@corp.example.jp",
+    });
+    expect(parseListHeaders(raw, from, other).senderCheck).not.toHaveProperty(
+      "internal",
+    );
+  });
+
+  it("ほかのドメインの差出人には記録しない", () => {
+    const info = listInfoFromGraph(
+      [{ name: "X-MS-Exchange-Organization-AuthAs", value: "Internal" }],
+      [{ name: "CEO", address: "ceo@other.example.com" }],
+      account,
+    );
+    expect(info.senderCheck).not.toHaveProperty("internal");
+  });
+});
