@@ -101,7 +101,7 @@ type StatePayload = {
   /** 共有メールボックスの権限 (MICROSOFT_SHARED_SCOPES) も求めた。 */
   shared?: boolean;
   /** ログインが済んだら足す共有メールボックス。 */
-  sharedMailbox?: { email: string; sentTo: SharedSentTo };
+  sharedMailbox?: { email: string; sentTo: SharedSentTo; displayName?: string };
 };
 
 /**
@@ -122,7 +122,9 @@ export function createMicrosoftAuthorizeUrl(options: {
   /** true なら、共有メールボックスの権限 (MICROSOFT_SHARED_SCOPES) も求める。 */
   shared?: boolean;
   /** ログインが済んだら足す共有メールボックス (shared を true にして渡す)。 */
-  sharedMailbox?: { email: string; sentTo: SharedSentTo } | undefined;
+  sharedMailbox?:
+    | { email: string; sentTo: SharedSentTo; displayName?: string }
+    | undefined;
   now?: number;
 }): string {
   const verifier = randomBytes(32).toString("base64url");
@@ -178,7 +180,11 @@ export function openMicrosoftState(options: {
   calendar: boolean;
   mail: boolean;
   shared: boolean;
-  sharedMailbox: { email: string; sentTo: SharedSentTo } | null;
+  sharedMailbox: {
+    email: string;
+    sentTo: SharedSentTo;
+    displayName?: string;
+  } | null;
 } | null {
   try {
     const payload = JSON.parse(

@@ -158,11 +158,15 @@ const microsoftAuthorizeBody = z.object({
    * 足しているアカウントだけ求める (使っている権限を失わないように)。
    */
   shared: z.boolean().optional(),
-  /** ログインが済んだら足す共有メールボックス (Microsoft の再ログインだけ)。 */
+  /**
+   * ログインが済んだら足す共有メールボックス (Microsoft だけ)。再ログインなら accountId の
+   * アカウントの下に、新しく追加するならそのアカウントの下に足す。
+   */
   sharedMailbox: z
     .object({
       email: z.email().max(320),
       sentTo: z.enum(["shared", "parent"]),
+      displayName: z.string().trim().max(200).optional(),
     })
     .optional(),
 });
@@ -1193,10 +1197,6 @@ export function accountRoutes(
       let withCalendar = calendar === true;
       let withMail = mail !== false;
       let withShared = shared === true || sharedMailbox !== undefined;
-      // 共有メールボックスは再ログインのときだけ足せる (親のアカウントが要る)。
-      if (sharedMailbox && !accountId) {
-        return c.json({ error: "account_required" }, 400);
-      }
       if (accountId) {
         const select = (id: string) =>
           db
@@ -1254,6 +1254,9 @@ export function accountRoutes(
           ? {
               email: sharedMailbox.email.trim(),
               sentTo: sharedMailbox.sentTo,
+              ...(sharedMailbox.displayName
+                ? { displayName: sharedMailbox.displayName }
+                : {}),
             }
           : undefined,
       });
