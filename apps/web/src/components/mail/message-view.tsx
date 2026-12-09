@@ -124,6 +124,7 @@ import {
   splitAttachments,
   withoutInvitePart,
 } from "@/lib/attachments";
+import { hardenBodyDocument, isInsideLink } from "@/lib/body-document";
 import {
   bindPinch,
   bodyZoom,
@@ -2316,6 +2317,8 @@ function BodyFrame({
     let request = 0;
     const tick = () => {
       const doc = element.contentDocument;
+      // 文書のプロパティを置き換える要素を、プロパティを読む前に外す (lib/body-document.ts)。
+      if (doc) hardenBodyDocument(doc);
       if (
         doc &&
         doc !== measured.current &&
@@ -2342,15 +2345,25 @@ function BodyFrame({
     const element = frame.current;
     const doc = element?.contentDocument;
     if (!element || !doc) return;
+    hardenBodyDocument(doc);
     doc.documentElement.toggleAttribute(LINKS_OFF_ATTRIBUTE, linksDisabled);
     // 無効にしたリンク (迷惑メール) を押したら、開かずに URL を知らせる。
     if (disabledLinked.current !== doc) {
       disabledLinked.current = doc;
       doc.addEventListener("click", (event) => {
         const url = disabledLinkOf(event.target);
-        if (!url) return;
-        event.preventDefault();
-        showDisabledLink(url);
+        if (url) {
+          event.preventDefault();
+          showDisabledLink(url);
+          return;
+        }
+        // 無効にする処理をすり抜けたリンクが残っていても、迷惑メールでは開かない。
+        if (
+          doc.documentElement.hasAttribute(LINKS_OFF_ATTRIBUTE) &&
+          isInsideLink(event.target)
+        ) {
+          event.preventDefault();
+        }
       });
     }
     // アプリの中では、本文のリンクを既定のブラウザーで開く (枠の中からは新しいウィンドウを開けない)。
