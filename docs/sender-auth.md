@@ -60,7 +60,7 @@
   ```json
   {
     "format": 1,
-    "revision": 2,
+    "revision": 3,
     "brands": [
       { "label": "Amazon", "names": ["amazon", "アマゾン"], "domains": ["amazon.co.jp", "amazon.com"] }
     ]

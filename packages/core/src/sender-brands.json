@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 2,
+  "revision": 3,
   "brands": [
     {
       "label": "Amazon",
@@ -238,6 +238,58 @@
       "names": ["sbi証券"],
       "domains": ["sbisec.co.jp"],
       "sources": ["https://faq.sbisec.co.jp/answer/5ef997254a6766001122d105/"]
+    },
+    {
+      "label": "えきねっと",
+      "names": ["えきねっと", "eki-net"],
+      "domains": ["eki-net.com"],
+      "sources": ["https://www.eki-net.com/top/oshirase/security/"]
+    },
+    {
+      "label": "エポスカード",
+      "names": ["エポスカード", "eposcard"],
+      "domains": ["01epos.jp", "eposcard.co.jp"],
+      "sources": [
+        "https://faq.eposcard.co.jp/faq/show/2444?site_domain=default"
+      ]
+    },
+    {
+      "label": "オリコ",
+      "names": ["オリコカード", "orico"],
+      "domains": ["orico.co.jp"],
+      "sources": [
+        "https://www.orico.co.jp/support/careful/trouble_online/countermeasures/",
+        "https://www.orico.co.jp/information/important/20210115_1.html"
+      ]
+    },
+    {
+      "label": "ビューカード",
+      "names": ["ビューカード", "viewcard"],
+      "domains": [
+        "viewsnet.jp",
+        "jreast.co.jp",
+        "jrebank.jp",
+        "viewcard.co.jp"
+      ],
+      "sources": [
+        "https://faq.viewcard.co.jp/faq/show/2736?site_domain=default",
+        "https://www.jreast.co.jp/card/security/scam/defense.html"
+      ]
+    },
+    {
+      "label": "住信SBIネット銀行",
+      "names": ["住信sbiネット銀行"],
+      "domains": ["netbk.co.jp"],
+      "sources": [
+        "https://www.netbk.co.jp/contents/company/info/2026/0302_005156.html",
+        "https://www.netbk.co.jp/contents/company/info/2025/0818_004270.html"
+      ]
+    },
+    {
+      "label": "野村證券",
+      "names": ["野村證券", "野村証券"],
+      "domains": ["nomura.co.jp", "nomura.com"],
+      "sources": ["https://www.nomura.co.jp/introduc/news/2025/20250820_1.html"]
     }
   ]
 }
