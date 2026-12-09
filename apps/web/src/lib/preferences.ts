@@ -84,6 +84,8 @@ export type Preferences = {
   bodyAutoFit: boolean;
   /** メールの下に簡易返信欄を出す。 */
   quickReply: boolean;
+  /** 一覧でメールを開くとき、いつも新しいウィンドウで開く (デスクトップ版だけ。ほかでは無視する)。 */
+  messageInNewWindow: boolean;
   /** 画面の切り替えなどの動き。system は端末の設定に従う。 */
   motion: "system" | "off";
   /** 1 文字のショートカットキーを使う。 */
@@ -133,6 +135,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   messageHeader: "collapsed",
   bodyAutoFit: true,
   quickReply: true,
+  messageInNewWindow: false,
   motion: "system",
   shortcuts: true,
   trackpadSwipe: true,
@@ -382,4 +385,27 @@ export function resetPreferences() {
     // 消せなくても、このページを開いている間は標準の値になる。
   }
   emit();
+}
+
+/**
+ * メールを表示する場所。window はデスクトップ版だけの「新しいウィンドウ」
+ * (messageInNewWindow。一覧と並べる位置は readingPane のまま覚えておく)。
+ */
+export type MessagePlace = Preferences["readingPane"] | "window";
+
+/** いまの「メールを表示する場所」。window を選べない環境 (desktop が false) では right / bottom だけ。 */
+export function messagePlace(
+  preferences: Pick<Preferences, "readingPane" | "messageInNewWindow">,
+  desktop: boolean,
+): MessagePlace {
+  return desktop && preferences.messageInNewWindow
+    ? "window"
+    : preferences.readingPane;
+}
+
+/** 「メールを表示する場所」を選んだときに保存する値。 */
+export function messagePlacePatch(place: MessagePlace): Partial<Preferences> {
+  return place === "window"
+    ? { messageInNewWindow: true }
+    : { readingPane: place, messageInNewWindow: false };
 }

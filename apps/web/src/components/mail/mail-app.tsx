@@ -1781,6 +1781,28 @@ const MailView = memo(function MailView({
     if (search) rememberSearch(search.text);
   }
 
+  /**
+   * デスクトップ版で「メールをいつも新しいウィンドウで開く」をオンにしているか。
+   * 一覧の行を押したときだけ使う (キーでの前後の移動は、いままでどおりこの画面の中で開く)。
+   */
+  const messageInNewWindow =
+    isDesktopApp() && !standaloneWindow && preferences.messageInNewWindow;
+
+  /** 一覧の行を押した。設定によっては新しいウィンドウで開く。 */
+  function handleClickMessage(id: string) {
+    const draftId = messages?.find((item) => item.id === id)?.draftId;
+    const ownDraft = draftId && drafts?.some((item) => item.id === draftId);
+    // このアプリの下書きは、作成画面で続きを書く (作成画面はもともと新しいウィンドウで開く)。
+    if (messageInNewWindow && !ownDraft) openMessageIdWindow(id, false);
+    else handleSelectMessage(id);
+  }
+
+  /** 一覧で広げた会話の中の 1 通を押した。設定によっては新しいウィンドウで開く。 */
+  function handleClickChild(rowId: string, childId: string) {
+    if (messageInNewWindow) openMessageIdWindow(childId, true);
+    else handleSelectChild(rowId, childId);
+  }
+
   /** 一覧で広げた会話の中の 1 通だけを開く。 */
   function handleSelectChild(rowId: string, childId: string) {
     setSelectedMessageId(childId);
@@ -2571,6 +2593,11 @@ const MailView = memo(function MailView({
 
   /** 一覧のメールを、新しいウィンドウで開く (いまの表示と同じフォルダの中で開く)。 */
   function openMessageWindow(message: MessageSummary) {
+    openMessageIdWindow(message.id, false);
+  }
+
+  /** messageId のメールを新しいウィンドウで開く。single は会話の中の 1 通だけ。 */
+  function openMessageIdWindow(messageId: string, single: boolean) {
     void openWindow(
       windowModePath(
         buildRoute({
@@ -2579,7 +2606,8 @@ const MailView = memo(function MailView({
           mailboxId: selectedMailboxId,
           unifiedId,
           special: special === "starred" ? special : null,
-          messageId: message.id,
+          messageId,
+          single,
         }),
         "message",
       ),
@@ -4540,6 +4568,7 @@ const MailView = memo(function MailView({
                         <ListLayoutMenu
                           listLayout={preferences.listLayout}
                           readingPane={preferences.readingPane}
+                          messageInNewWindow={preferences.messageInNewWindow}
                           showReadingPane={wide}
                           className={cn(
                             !headerSearch && "-mr-2 pointer-coarse:-mr-2.5",
@@ -4694,7 +4723,7 @@ const MailView = memo(function MailView({
                         expandedIds={expandedIds}
                         threadRows={threadRows}
                         onToggleExpand={handleToggleExpand}
-                        onSelectChild={handleSelectChild}
+                        onSelectChild={handleClickChild}
                         checkedIds={checkedIds}
                         selecting={selecting}
                         onToggleCheck={handleToggleCheck}
@@ -4743,7 +4772,7 @@ const MailView = memo(function MailView({
                                       "このフォルダにメールはありません。",
                                   }
                                 : {})}
-                        onSelect={handleSelectMessage}
+                        onSelect={handleClickMessage}
                         onAction={requestAction}
                         onSelectionAction={handleSelectionMenuAction}
                         onOpenWindow={

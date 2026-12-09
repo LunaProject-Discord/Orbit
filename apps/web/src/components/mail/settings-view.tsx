@@ -187,6 +187,9 @@ import {
   cleanFontName,
   FONT_SIZES,
   MARK_READ_DELAYS,
+  type MessagePlace,
+  messagePlace,
+  messagePlacePatch,
   resetPreferences,
   updatePreferences,
   usePreferences,
@@ -932,14 +935,21 @@ function ListPage() {
     <>
       <Section title="画面の配置">
         <SettingGroup>
-          <SelectRow
+          <SelectRow<MessagePlace>
             label="メールを表示する場所"
-            description="開いたメールを一覧の右と下のどちらに表示するかです。幅の広い画面 (1024px 以上) で使われ、境目をドラッグして一覧の大きさを変えられます。"
-            value={preferences.readingPane}
-            onChange={(readingPane) => set({ readingPane })}
+            description={
+              isDesktopApp()
+                ? "開いたメールを一覧の右と下のどちらに表示するか、新しいウィンドウで開くかです。右と下は幅の広い画面 (1024px 以上) で使われ、境目をドラッグして一覧の大きさを変えられます。新しいウィンドウでは、一覧でメールを押すと新しいウィンドウで開きます (キーで前後のメールへ移るときは、このウィンドウの中で開きます)。"
+                : "開いたメールを一覧の右と下のどちらに表示するかです。幅の広い画面 (1024px 以上) で使われ、境目をドラッグして一覧の大きさを変えられます。"
+            }
+            value={messagePlace(preferences, isDesktopApp())}
+            onChange={(place) => set(messagePlacePatch(place))}
             options={[
               ["right", "右 (標準)"],
               ["bottom", "下"],
+              ...(isDesktopApp()
+                ? ([["window", "新しいウィンドウ"]] as const)
+                : []),
             ]}
           />
         </SettingGroup>
