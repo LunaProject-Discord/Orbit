@@ -95,6 +95,7 @@ import type { SidebarView } from "@/lib/route";
 import {
   groupSidebar,
   orderSections,
+  sidebarAccountOrder,
   toggleCategoryFolded,
   useFoldedCategories,
 } from "@/lib/sidebar-categories";
@@ -480,6 +481,11 @@ export function AccountSidebar({
     [groups, unified.sectionOrder],
   );
   const sectionKeys = sections.map((section) => section.key);
+  /** 差出人の候補は、サイドバーに見えている順に並べる。 */
+  const senderOrder = useMemo(
+    () => sidebarAccountOrder(accounts ?? [], unified),
+    [accounts, unified],
+  );
   const [dropHint, setDropHint] = useState<DropHint>(null);
   const byAccount = useMemo(() => {
     const result = new Map<string, MailboxSummary[]>();
@@ -867,7 +873,7 @@ export function AccountSidebar({
       {onCompose && (
         // 左右の端は、下の項目の行 (選択中の背景) と同じ位置にする。
         <div className="shrink-0 px-2 pb-2">
-          <ComposeButton accounts={accounts ?? []} onCompose={onCompose} />
+          <ComposeButton accounts={senderOrder} onCompose={onCompose} />
         </div>
       )}
 

@@ -67,6 +67,7 @@ import type { SidebarView } from "@/lib/route";
 import {
   groupSidebar,
   orderSections,
+  sidebarAccountOrder,
   toggleCategoryFolded,
   useFoldedCategories,
 } from "@/lib/sidebar-categories";
@@ -608,7 +609,7 @@ export function SidebarRail({
         {onCompose && (
           <div className="shrink-0 pb-2">
             <RailComposeButton
-              accounts={accounts ?? []}
+              accounts={sidebarAccountOrder(accounts ?? [], unified)}
               onCompose={onCompose}
             />
           </div>

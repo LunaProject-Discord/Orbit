@@ -309,6 +309,7 @@ import {
   removeCategory,
   renameCategory,
   reorderCategories,
+  sidebarAccountOrder,
 } from "@/lib/sidebar-categories";
 import { loadSidebarFolded, storeSidebarFolded } from "@/lib/sidebar-fold";
 import {
@@ -590,7 +591,7 @@ const MailView = memo(function MailView({
    * メールの画面に出すアカウント。メールをオフにしたもの (カレンダーだけのアカウントなど) は出さない。
    * 設定のアカウントの一覧には、すべてのアカウントを出す。
    */
-  const accounts = useMemo(
+  const sidebarAccounts = useMemo(
     () =>
       allAccounts?.filter((account) => account.mailEnabled !== false) ?? null,
     [allAccounts],
@@ -810,6 +811,23 @@ const MailView = memo(function MailView({
   const [unified, setUnified] = useState<UnifiedState>(emptyUnifiedState);
   const unifiedRef = useRef(unified);
   unifiedRef.current = unified;
+  /**
+   * アカウントを、サイドバーに見えている順 (カテゴリに入れたアカウントはカテゴリの位置) に
+   * 並べたもの。差出人の候補・設定の一覧など、サイドバーの外でアカウントを並べるところで使う。
+   * サイドバー (と帯・カテゴリの設定) は並び替えの保存にアカウントの並び順 (sortOrder) を
+   * 使うので、sidebarAccounts を渡す。
+   */
+  const orderedAllAccounts = useMemo(
+    () => allAccounts && sidebarAccountOrder(allAccounts, unified),
+    [allAccounts, unified],
+  );
+  /** メールの画面に出すアカウント (サイドバーと同じ順)。 */
+  const accounts = useMemo(
+    () =>
+      orderedAllAccounts?.filter((account) => account.mailEnabled !== false) ??
+      null,
+    [orderedAllAccounts],
+  );
   /**
    * 取得した一覧に、まだサーバーへ届いていない操作を重ねる。既読やスター、移動元から
    * 外す分に加えて、移動先の一覧には移動したメールを入れる (「元に戻す」を待つ間も含む)。
@@ -4152,7 +4170,7 @@ const MailView = memo(function MailView({
   const settingsDialog = settings && (
     <SettingsView
       user={user}
-      accounts={allAccounts}
+      accounts={orderedAllAccounts}
       page={settings.page}
       onPageChange={changeSettingsPage}
       detail={settings.account}
@@ -4238,7 +4256,7 @@ const MailView = memo(function MailView({
           />
           <CategorySettings
             unified={unified}
-            accounts={accounts ?? []}
+            accounts={sidebarAccounts ?? []}
             onCreate={categoryActions.onCreate}
             onRename={categoryActions.onRename}
             onDelete={categoryActions.onDelete}
@@ -4484,7 +4502,7 @@ const MailView = memo(function MailView({
         {!standaloneWindow && sidebarFolded && (
           <SidebarRail
             className="hidden md:flex"
-            accounts={accounts}
+            accounts={sidebarAccounts}
             mailboxes={countedMailboxes}
             selectedAccountId={selectedAccountId}
             selectedMailboxId={selectedMailboxId}
@@ -4536,7 +4554,7 @@ const MailView = memo(function MailView({
                 />
               }
               user={user}
-              accounts={accounts}
+              accounts={sidebarAccounts}
               mailboxes={countedMailboxes}
               selectedAccountId={selectedAccountId}
               selectedMailboxId={selectedMailboxId}

@@ -209,6 +209,7 @@ import { usePreferences } from "@/lib/preferences";
 import { completeQuery } from "@/lib/search-input";
 import { openSettings } from "@/lib/settings-route";
 import { isTypingTarget, resolveShortcut } from "@/lib/shortcuts";
+import { sidebarAccountOrder, useSidebarOrder } from "@/lib/sidebar-categories";
 import {
   loadSidebarFolded,
   SIDEBAR_FOLD_KEY_LABEL,
@@ -310,7 +311,15 @@ export function CalendarApp({ user }: { user: User }) {
   );
   /** アカウントの一覧を取得できなかった (端末にも保存が無い)。 */
   const [accountsFailed, setAccountsFailed] = useState(false);
-  const accounts = loadedAccounts ?? NO_ACCOUNTS;
+  /** メールのサイドバーの並び。アカウントはどこでもサイドバーに見えている順に並べる。 */
+  const sidebarOrder = useSidebarOrder();
+  const accounts = useMemo(
+    () =>
+      loadedAccounts
+        ? sidebarAccountOrder(loadedAccounts, sidebarOrder)
+        : NO_ACCOUNTS,
+    [loadedAccounts, sidebarOrder],
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarShown, setSidebarShown] = useState(true);
   const [selected, setSelected] = useState<{
@@ -747,8 +756,9 @@ export function CalendarApp({ user }: { user: User }) {
       groupCalendars(shownCalendars ?? [], accounts, {
         // 一覧を取得できなかったときだけ、名前の分からないアカウントのまとまりを出す。
         unknownAccounts: accountsFailed,
+        order: sidebarOrder,
       }),
-    [shownCalendars, accounts, accountsFailed],
+    [shownCalendars, accounts, accountsFailed, sidebarOrder],
   );
   /** 検索欄の calendar: の候補 (サイドバーと同じまとまりのカレンダーの名前)。 */
   const calendarNameOptions = useCallback(

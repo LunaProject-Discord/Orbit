@@ -11,6 +11,7 @@ import {
   removeCategory,
   renameCategory,
   reorderCategories,
+  sidebarAccountOrder,
 } from "@/lib/sidebar-categories";
 import { emptyUnifiedFilters, emptyUnifiedScope } from "@/lib/unified";
 
@@ -149,5 +150,88 @@ describe("orderSections", () => {
 
   it("載っていない分は後ろに足し、無くなった ID は無視する", () => {
     expect(keys(["c1", "gone"])).toEqual(["c1", "a1", "a3", "c2"]);
+  });
+});
+
+describe("sidebarAccountOrder", () => {
+  const ordered = (
+    id: string,
+    sortOrder: number | null,
+    mailEnabled = true,
+  ): Account =>
+    ({
+      id,
+      sortOrder,
+      mailEnabled,
+      createdAt: `2026-12-0${sortOrder ?? 9}T00:00:00Z`,
+    }) as Account;
+  const all = [
+    ordered("a3", 2),
+    ordered("a1", 0),
+    ordered("a4", 3),
+    ordered("a2", 1),
+  ];
+  const ids = (list: Account[]) => list.map((item) => item.id);
+  const inWork: SidebarCategory = {
+    id: "c1",
+    name: "仕事",
+    items: ["a1", "a3"],
+  };
+
+  it("カテゴリが無ければ、アカウントの並び順", () => {
+    expect(ids(sidebarAccountOrder(all, null))).toEqual([
+      "a1",
+      "a2",
+      "a3",
+      "a4",
+    ]);
+    expect(
+      ids(sidebarAccountOrder(all, { categories: [], sectionOrder: [] })),
+    ).toEqual(["a1", "a2", "a3", "a4"]);
+  });
+
+  it("カテゴリに入れたアカウントは、サイドバーのカテゴリの位置に並ぶ", () => {
+    // 並びが無ければ、カテゴリなしのアカウントの下にカテゴリ。
+    expect(
+      ids(sidebarAccountOrder(all, { categories: [inWork], sectionOrder: [] })),
+    ).toEqual(["a2", "a4", "a1", "a3"]);
+    // カテゴリをアカウントの間に置いたとき。
+    expect(
+      ids(
+        sidebarAccountOrder(all, {
+          categories: [inWork],
+          sectionOrder: ["a2", "c1", "a4"],
+        }),
+      ),
+    ).toEqual(["a2", "a1", "a3", "a4"]);
+  });
+
+  it("サイドバーに出ないアカウントは、並び順の位置に残す", () => {
+    const withHidden = [...all, ordered("x", 1.5, false)];
+    expect(
+      ids(
+        sidebarAccountOrder(withHidden, {
+          categories: [inWork],
+          sectionOrder: ["a2", "c1", "a4"],
+        }),
+      ),
+    ).toEqual(["a2", "a1", "x", "a3", "a4"]);
+  });
+
+  it("サイドバーの組み立てと同じ順になる", () => {
+    const order = { categories: [inWork], sectionOrder: ["c1", "a4", "a2"] };
+    const groups = groupSidebar(
+      { folders: [], layout: { order: [], hidden: [] }, ...order },
+      ids(sidebarAccountOrder(all, null)).map(
+        (id) => all.find((item) => item.id === id) as Account,
+      ),
+    );
+    const shown = orderSections(groups, order.sectionOrder).flatMap(
+      (section) =>
+        section.kind === "account"
+          ? [section.account.id]
+          : section.group.accounts.map((item) => item.id),
+    );
+    expect(ids(sidebarAccountOrder(all, order))).toEqual(shown);
   });
 });

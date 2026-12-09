@@ -1,8 +1,20 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { Account, SidebarCategory, UnifiedState } from "@/lib/api";
-import { type SidebarEntry, sidebarEntries } from "@/lib/unified";
+import {
+  type Account,
+  listUnified,
+  type SidebarCategory,
+  type UnifiedState,
+} from "@/lib/api";
+import { sortAccounts } from "@/lib/mailboxes";
+import {
+  loadCachedUnified,
+  type SidebarEntry,
+  sidebarEntries,
+  subscribeCachedUnified,
+  UNIFIED_CACHE_KEY,
+} from "@/lib/unified";
 
 /**
  * サイドバーのカテゴリ (利用者が作る、アカウントや統合フォルダのまとまり)。
@@ -80,6 +92,116 @@ export function orderSections(
   while (accounts.length > 0) pushAccount();
   while (categories.length > 0) pushCategory();
   return result;
+}
+
+/** アカウントの並びを決める、サイドバーのカテゴリと混ぜた並び。 */
+export type SidebarOrder = Pick<UnifiedState, "categories" | "sectionOrder">;
+
+/**
+ * アカウントを、メールのサイドバーに見えている順 (カテゴリの中のアカウントは、そのカテゴリの
+ * 位置) に並べる。差出人の候補や設定の一覧など、アカウントを並べるところはすべてこれを使い、
+ * サイドバーと順をそろえる。
+ *
+ * サイドバーに出ないアカウント (メールをオフにしたもの) は、アカウントの並び順 (sortOrder)
+ * での位置に残し、サイドバーに出るアカウントだけを見えている順に入れ替える。
+ * order が無ければ (まだ読めていなければ) アカウントの並び順だけで並べる。
+ */
+export function sidebarAccountOrder<T extends Account>(
+  accounts: readonly T[],
+  order: SidebarOrder | null | undefined,
+): T[] {
+  const sorted = sortAccounts([...accounts]);
+  if (!order || order.categories.length === 0) return sorted;
+  const index = categoryIndex(order.categories);
+  const loose: T[] = [];
+  const members = new Map<string, T[]>(
+    order.categories.map((category) => [category.id, []]),
+  );
+  for (const account of sorted) {
+    if (account.mailEnabled === false) continue;
+    const list = members.get(index.get(account.id) ?? "");
+    (list ?? loose).push(account);
+  }
+  const shown = orderSections(
+    {
+      accounts: loose,
+      categories: order.categories.map((category) => ({
+        category,
+        views: [],
+        accounts: members.get(category.id) ?? [],
+      })),
+    },
+    order.sectionOrder,
+  ).flatMap((section) =>
+    section.kind === "account"
+      ? [section.account.id]
+      : section.group.accounts.map((account) => account.id),
+  );
+  const byId = new Map(sorted.map((account) => [account.id, account]));
+  return mergeSubsetOrder(
+    sorted.map((account) => account.id),
+    shown,
+  ).flatMap((id) => {
+    const account = byId.get(id);
+    return account ? [account] : [];
+  });
+}
+
+/** 端末に控えたサイドバーの並び (メールの画面の外で使う)。 */
+let orderMemo: SidebarOrder | null | undefined;
+let orderFetched = false;
+const orderListeners = new Set<() => void>();
+
+function readCachedOrder(): SidebarOrder | null {
+  if (orderMemo === undefined) {
+    const cached = typeof window === "undefined" ? null : loadCachedUnified();
+    orderMemo = cached
+      ? { categories: cached.categories, sectionOrder: cached.sectionOrder }
+      : null;
+  }
+  return orderMemo;
+}
+
+function refreshOrder() {
+  orderMemo = undefined;
+  for (const listener of orderListeners) listener();
+}
+
+function subscribeOrder(listener: () => void) {
+  orderListeners.add(listener);
+  const stop = subscribeCachedUnified(refreshOrder);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === UNIFIED_CACHE_KEY || event.key === null) refreshOrder();
+  };
+  window.addEventListener("storage", onStorage);
+  // 端末に控えが無い (この端末でメールを開いていない) こともあるので、開いてから 1 度は取得する。
+  if (!orderFetched) {
+    orderFetched = true;
+    listUnified()
+      .then((state) => {
+        orderMemo = {
+          categories: state.categories,
+          sectionOrder: state.sectionOrder,
+        };
+        for (const item of orderListeners) item();
+      })
+      .catch(() => {
+        orderFetched = false;
+      });
+  }
+  return () => {
+    orderListeners.delete(listener);
+    stop();
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/**
+ * メールのサイドバーの並び (カテゴリと混ぜた並び)。サイドバーを持たない画面 (カレンダーなど) で、
+ * sidebarAccountOrder にアカウントの並びを合わせるために使う。
+ */
+export function useSidebarOrder(): SidebarOrder | null {
+  return useSyncExternalStore(subscribeOrder, readCachedOrder, () => null);
 }
 
 /** 項目がどのカテゴリに入っているか (key → カテゴリの ID)。先に載っているカテゴリが優先。 */

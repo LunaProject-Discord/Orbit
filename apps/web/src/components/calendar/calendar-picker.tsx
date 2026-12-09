@@ -17,6 +17,7 @@ import type { Account } from "@/lib/api";
 import type { Calendar } from "@/lib/calendar/api";
 import { type CalendarGroup, groupCalendars } from "@/lib/calendar/groups";
 import { listAccounts } from "@/lib/offline";
+import { useSidebarOrder } from "@/lib/sidebar-categories";
 
 /** 渡されなければ、アカウントの一覧を読む (メールの招待の画面など)。 */
 function usePickerAccounts(
@@ -101,13 +102,15 @@ export function CalendarPicker({
   className?: string;
 }) {
   const accounts = usePickerAccounts(givenAccounts);
+  const order = useSidebarOrder();
   const groups = useMemo(
     () =>
       // 選べなくならないよう、アカウントの一覧に無いアカウントのカレンダーも出す。
-      groupCalendars(calendars, accounts, { unknownAccounts: true }).filter(
-        (group) => group.calendars.length > 0,
-      ),
-    [calendars, accounts],
+      groupCalendars(calendars, accounts, {
+        unknownAccounts: true,
+        order,
+      }).filter((group) => group.calendars.length > 0),
+    [calendars, accounts, order],
   );
   const groupOf = (calendarId: string) =>
     groups.find((group) =>
