@@ -30,6 +30,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { EmojiPickerButton } from "@/components/emoji-picker";
 import { Hint } from "@/components/hint";
 import { Editor, TextEditor } from "@/components/mail/editor";
@@ -189,6 +190,8 @@ type Props = {
   flow?: boolean;
   /** flow のとき、書式バーと送信のツールバーを出す場所 (メールを表示する部分の下端に留めた枠)。 */
   toolbarTarget?: HTMLElement | null;
+  /** flow のとき、見出し (題名・保存の状態・閉じるなど) を出す場所 (メールを表示する部分の上端に留めた枠)。 */
+  headerTarget?: HTMLElement | null;
   onChange: (draft: ComposeDraft) => void;
   /** 送信を始める前に呼ぶ。下書きの保存を止めるのを待ってから送信する。 */
   onBeforeSend: () => Promise<void>;
@@ -224,6 +227,11 @@ function storeMaximized(maximized: boolean): void {
  * メールの作成画面 (新規、返信、転送)。
  * 広い画面では右下に浮かぶ窓で、開いたままほかのメールを読める。狭い画面では全画面になる。
  */
+/** node を target の中に出す (無ければその場に)。 */
+function pinTo(target: HTMLElement | null, node: ReactNode) {
+  return target ? createPortal(node, target) : node;
+}
+
 export function ComposeWindow({
   draft,
   open,
@@ -239,6 +247,7 @@ export function ComposeWindow({
   docked = false,
   flow = false,
   toolbarTarget = null,
+  headerTarget = null,
   onChange,
   onBeforeSend,
   onSendFailed,
@@ -1041,71 +1050,74 @@ export function ComposeWindow({
         </header>
 
         {/* 広い画面: 窓の見出し。作成専用のウィンドウでは、題名はタイトルバーに出すので置かない。 */}
-        <header
-          // メールを表示する部分に置いたときは、一覧の見出しと高さを揃え、デスクトップ版のタイトルバーにもする。
-          data-titlebar={docked ? "" : undefined}
-          className={cn(
-            "hidden shrink-0 items-center gap-2 border-b pr-2 pl-4",
-            docked ? "h-14" : "h-12",
-            // 会話ごとスクロールしても、閉じるなどのボタンが見えるよう上に留める。
-            flow && "sticky top-0 z-10 bg-background",
-            !standalone && "sm:flex",
-          )}
-        >
-          <h2 className="shrink-0 font-semibold text-sm">
-            {titles[draft.mode]}
-          </h2>
-          <span className="min-w-0 flex-1 truncate">{saved}</span>
-          {!standalone && !docked && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="作成画面を折りたたむ"
-              onClick={() => setMinimized(true)}
-            >
-              <MinusIcon />
-            </Button>
-          )}
-          {onPopOut && (
-            <Hint label="新しいウィンドウで開く">
+        {pinTo(
+          flow ? headerTarget : null,
+          <header
+            // メールを表示する部分に置いたときは、一覧の見出しと高さを揃え、デスクトップ版のタイトルバーにもする。
+            data-titlebar={docked ? "" : undefined}
+            className={cn(
+              "hidden shrink-0 items-center gap-2 border-b pr-2 pl-4",
+              docked ? "h-14" : "h-12",
+              // 会話ごとスクロールしても見えるよう、headerTarget (表示部分の上端に留めた枠) に出す。
+              flow && "bg-background",
+              !standalone && "sm:flex",
+            )}
+          >
+            <h2 className="shrink-0 font-semibold text-sm">
+              {titles[draft.mode]}
+            </h2>
+            <span className="min-w-0 flex-1 truncate">{saved}</span>
+            {!standalone && !docked && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="新しいウィンドウで開く"
-                onClick={onPopOut}
+                aria-label="作成画面を折りたたむ"
+                onClick={() => setMinimized(true)}
               >
-                <AppWindowIcon />
+                <MinusIcon />
               </Button>
-            </Hint>
-          )}
-          {!standalone && !docked && (
-            <Hint label={maximized ? "元の大きさに戻す" : "最大化"}>
+            )}
+            {onPopOut && (
+              <Hint label="新しいウィンドウで開く">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="新しいウィンドウで開く"
+                  onClick={onPopOut}
+                >
+                  <AppWindowIcon />
+                </Button>
+              </Hint>
+            )}
+            {!standalone && !docked && (
+              <Hint label={maximized ? "元の大きさに戻す" : "最大化"}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={maximized ? "元の大きさに戻す" : "最大化"}
+                  aria-pressed={maximized}
+                  onClick={toggleMaximized}
+                >
+                  {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+                </Button>
+              </Hint>
+            )}
+            {!standalone && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={maximized ? "元の大きさに戻す" : "最大化"}
-                aria-pressed={maximized}
-                onClick={toggleMaximized}
+                aria-label="閉じる (下書きは残ります)"
+                onClick={() => onOpenChange(false)}
               >
-                {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+                <XIcon />
               </Button>
-            </Hint>
-          )}
-          {!standalone && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="閉じる (下書きは残ります)"
-              onClick={() => onOpenChange(false)}
-            >
-              <XIcon />
-            </Button>
-          )}
-        </header>
+            )}
+          </header>,
+        )}
 
         {notice && (
           <p className="shrink-0 border-b bg-muted/50 px-4 py-2 text-muted-foreground text-xs">

@@ -50,6 +50,7 @@ function Harness({
   docked = false,
   flow = false,
   toolbarTarget = null,
+  headerTarget = null,
 }: {
   onDraft: (draft: ComposeDraft) => void;
   accounts?: Account[];
@@ -57,6 +58,7 @@ function Harness({
   docked?: boolean;
   flow?: boolean;
   toolbarTarget?: HTMLElement | null;
+  headerTarget?: HTMLElement | null;
 }) {
   const [draft, setDraft] = useState<ComposeDraft>(initial);
   onDraft(draft);
@@ -72,6 +74,7 @@ function Harness({
       docked={docked}
       flow={flow}
       toolbarTarget={toolbarTarget}
+      headerTarget={headerTarget}
       onOpenChange={() => {}}
       onChange={setDraft}
       onBeforeSend={async () => {}}
@@ -389,6 +392,7 @@ describe("ComposeWindow をメールを表示する部分に置く (docked)", ()
 describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
   let container: HTMLDivElement;
   let slot: HTMLDivElement;
+  let top: HTMLDivElement;
   let root: Root;
 
   beforeEach(async () => {
@@ -397,7 +401,8 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
     ).IS_REACT_ACT_ENVIRONMENT = true;
     container = document.createElement("div");
     slot = document.createElement("div");
-    document.body.append(container, slot);
+    top = document.createElement("div");
+    document.body.append(top, container, slot);
     root = createRoot(container);
     await act(async () => {
       root.render(
@@ -405,6 +410,7 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
           docked
           flow
           toolbarTarget={slot}
+          headerTarget={top}
           onDraft={() => {}}
           initial={() => ({
             ...newDraft(account.id),
@@ -420,6 +426,7 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
     await act(async () => root.unmount());
     container.remove();
     slot.remove();
+    top.remove();
   });
 
   it("引用を隠し、「…」で出し入れする。入力欄は中でスクロールしない", async () => {
@@ -436,6 +443,12 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
     expect(editor?.className).not.toContain("[&_[data-quote]]:hidden");
     expect(
       container.querySelector('button[aria-label="引用を隠す"]'),
+    ).not.toBeNull();
+  });
+
+  it("見出し (閉じるボタンなど) は、渡した枠 (表示部分の上端) に出す", () => {
+    expect(
+      top.querySelector('[aria-label="閉じる (下書きは残ります)"]'),
     ).not.toBeNull();
   });
 
