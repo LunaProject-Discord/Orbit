@@ -26,7 +26,7 @@ import { saveBlob } from "@/lib/save-blob";
 type Content =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; blob: Blob; text: string };
+  | { status: "ready"; blob: Blob; text: string; converted: boolean };
 
 /** 取得できなかった理由ごとの説明。 */
 export function sourceErrorMessage(code: string | null): string {
@@ -65,9 +65,11 @@ export function MessageSourceHost() {
     void (async () => {
       try {
         const blob = await fetchMessageSource(targetId, controller.signal);
-        const text = decodeSource(new Uint8Array(await blob.arrayBuffer()));
+        const { text, converted } = decodeSource(
+          new Uint8Array(await blob.arrayBuffer()),
+        );
         if (!controller.signal.aborted) {
-          setContent({ status: "ready", blob, text });
+          setContent({ status: "ready", blob, text, converted });
         }
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -152,6 +154,12 @@ export function MessageSourceHost() {
               </Button>
             </DialogDescription>
           </DialogHeader>
+          {ready?.converted && (
+            <p className="text-muted-foreground text-xs">
+              ISO-2022-JP や Shift_JIS
+              などの本文は、読める文字に直して表示しています。元のデータのままのソースが必要なときは保存してください。
+            </p>
+          )}
           {truncated && (
             <p className="text-muted-foreground text-xs">
               長いため、先頭の一部だけを表示しています。すべてを見るには、コピーするか保存してください。
