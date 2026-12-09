@@ -1,7 +1,10 @@
 import type { Account } from "@/lib/api";
 import type { Calendar } from "@/lib/calendar/api";
 import { mergeCalendars, mergeKindOf } from "@/lib/calendar/merged-calendars";
-import { sortAccounts } from "@/lib/mailboxes";
+import {
+  type SidebarOrder,
+  sidebarAccountOrder,
+} from "@/lib/sidebar-categories";
 
 /** サイドバーのカレンダーのまとまり (アカウントごと、Orbit 内、購読、その他)。 */
 export type CalendarGroup = {
@@ -30,7 +33,7 @@ function sortCalendars(calendars: Calendar[]): Calendar[] {
 
 /**
  * カレンダーをサイドバーのまとまりに分ける。アカウントの並び順は Orbit 全体で共通
- * (メールのサイドバーと同じ sortOrder)。
+ * (メールのサイドバーに見えている順。order を渡さなければアカウントの並び順 sortOrder)。
  */
 export function groupCalendars(
   calendars: readonly Calendar[],
@@ -42,6 +45,8 @@ export function groupCalendars(
      * 仮の名前から後で変わるのを見せない)。一覧を取得できなかったときに true にする。
      */
     unknownAccounts?: boolean;
+    /** メールのサイドバーの並び (カテゴリに入れたアカウントの位置)。useSidebarOrder で得る。 */
+    order?: SidebarOrder | null;
   } = {},
 ): CalendarGroup[] {
   const groups: CalendarGroup[] = [];
@@ -62,7 +67,7 @@ export function groupCalendars(
     else if (calendar.source === "ics") subscribed.push(calendar);
     else other.push(calendar);
   }
-  for (const account of sortAccounts([...accounts])) {
+  for (const account of sidebarAccountOrder(accounts, options.order)) {
     const list = byAccount.get(account.id);
     const error = account.calendarEnabled
       ? (account.calendarError ?? null)

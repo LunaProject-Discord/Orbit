@@ -205,7 +205,20 @@ export function describeUnified(
   return conditions ? `${place} / ${conditions}` : place;
 }
 
-const CACHE_KEY = "mail.unified.v1";
+export const UNIFIED_CACHE_KEY = "mail.unified.v1";
+const CACHE_KEY = UNIFIED_CACHE_KEY;
+const cacheListeners = new Set<() => void>();
+
+/**
+ * 端末に控えた内容が、このウィンドウで書き換わったら知らせる (ほかのウィンドウでの書き換えは
+ * storage イベントで分かる)。サイドバーの並びをほかの画面でも使うため。
+ */
+export function subscribeCachedUnified(listener: () => void): () => void {
+  cacheListeners.add(listener);
+  return () => {
+    cacheListeners.delete(listener);
+  };
+}
 
 /** 前回取得した内容。サーバーの応答を待つ間や、オフラインで開いたときにサイドバーへ出す。 */
 export function loadCachedUnified(): UnifiedState | null {
@@ -246,5 +259,11 @@ export function storeCachedUnified(state: UnifiedState): void {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(state));
   } catch {
     // 保存できなくても、このページを開いている間は使える。
+  }
+  // 呼ぶ側は setState の中で保存することがあるので、知らせるのはその後にする。
+  if (cacheListeners.size > 0) {
+    queueMicrotask(() => {
+      for (const listener of cacheListeners) listener();
+    });
   }
 }
