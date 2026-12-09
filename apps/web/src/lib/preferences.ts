@@ -8,6 +8,12 @@ import { useSyncExternalStore } from "react";
  * 表示や動作の設定。端末 (ブラウザー) ごとに localStorage へ保存する。
  * 画面の大きさや好みは端末によって違うので、サーバーには保存しない。
  */
+/** 作成画面を開く場所 (Preferences の composePlace*)。 */
+export const COMPOSE_PLACES = ["pane", "popup", "window"] as const;
+export type ComposePlace = (typeof COMPOSE_PLACES)[number];
+/** 作成画面で開くもの。new は新規作成、reply は返信・転送、draft は下書き (送信待ちから戻したものも) の続き。 */
+export type ComposeKind = "new" | "reply" | "draft";
+
 export type Preferences = {
   /**
    * 画面の既定のフォント。default は Gen Interface JP、system は端末の画面のフォント、
@@ -87,6 +93,15 @@ export type Preferences = {
   /** 一覧でメールを開くとき、いつも新しいウィンドウで開く (デスクトップ版だけ。ほかでは無視する)。 */
   messageInNewWindow: boolean;
   /**
+   * デスクトップ版で作成画面を開く場所。新規作成 (composePlaceNew)、返信・転送 (composePlaceReply)、
+   * 下書きの続き (composePlaceDraft) で別々に選ぶ (2026-12-09 あおいさんの指定)。pane はメールを表示する
+   * 部分の中 (Outlook と同じ。幅の広い画面 1024px 以上で使い、狭い画面では popup と同じ)、
+   * popup は右下に浮かぶ窓、window は新しいウィンドウ。Web 版とスマホアプリでは使わず、いつも popup。
+   */
+  composePlaceNew: ComposePlace;
+  composePlaceReply: ComposePlace;
+  composePlaceDraft: ComposePlace;
+  /**
    * 返信・転送で、元のメールを見た目のまま (画像・色・背景色・表のレイアウトを保って) 引用する。
    * オフなら文字と簡単な書式だけを引用する。
    */
@@ -141,6 +156,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   bodyAutoFit: true,
   quickReply: true,
   messageInNewWindow: false,
+  composePlaceNew: "window",
+  composePlaceReply: "pane",
+  composePlaceDraft: "pane",
   quoteOriginal: true,
   motion: "system",
   shortcuts: true,
@@ -174,6 +192,9 @@ const choices: {
   bodyLineHeight: BODY_LINE_HEIGHTS,
   remoteImages: REMOTE_IMAGE_MODES,
   messageHeader: ["collapsed", "expanded"],
+  composePlaceNew: COMPOSE_PLACES,
+  composePlaceReply: COMPOSE_PLACES,
+  composePlaceDraft: COMPOSE_PLACES,
   motion: ["system", "off"],
   messageSwipe: ["navigate", "actions", "off"],
   calendarStartWide: ["last", "day", "week", "month", "year", "agenda"],
@@ -414,4 +435,20 @@ export function messagePlacePatch(place: MessagePlace): Partial<Preferences> {
   return place === "window"
     ? { messageInNewWindow: true }
     : { readingPane: place, messageInNewWindow: false };
+}
+
+/** 作成画面で開くものごとの設定の項目。 */
+export const COMPOSE_PLACE_KEYS = {
+  new: "composePlaceNew",
+  reply: "composePlaceReply",
+  draft: "composePlaceDraft",
+} as const satisfies Record<ComposeKind, keyof Preferences>;
+
+/** 作成画面を実際に開く場所。設定はデスクトップ版だけで、ほか (desktop が false) ではいつも popup (浮かぶ窓、スマホ幅は全画面)。 */
+export function composePlaceFor(
+  preferences: Pick<Preferences, (typeof COMPOSE_PLACE_KEYS)[ComposeKind]>,
+  kind: ComposeKind,
+  desktop: boolean,
+): ComposePlace {
+  return desktop ? preferences[COMPOSE_PLACE_KEYS[kind]] : "popup";
 }

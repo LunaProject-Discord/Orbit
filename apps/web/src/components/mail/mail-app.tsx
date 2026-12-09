@@ -259,7 +259,12 @@ import {
   skipsDeleteConfirm,
   splitForDelete,
 } from "@/lib/permanent-delete";
-import { usePreferences } from "@/lib/preferences";
+import {
+  type ComposeKind,
+  type ComposePlace,
+  composePlaceFor,
+  usePreferences,
+} from "@/lib/preferences";
 import { quoteLoadsImages } from "@/lib/quote-image-level";
 import { RefreshGate } from "@/lib/refresh-gate";
 import {
@@ -576,8 +581,6 @@ const MailView = memo(function MailView({
    * (描くと、ウィンドウを開くたびにフォルダと一覧の行のぶんだけ表示が遅れる)。
    */
   const standaloneWindow = standaloneCompose || standaloneMessage;
-  /** デスクトップ版では、作成画面をいつも新しいウィンドウで開く (あおいさんの指定)。 */
-  const composeInNewWindow = isDesktopApp() && !standaloneCompose;
   // 前に取得したアカウント (名前・アイコン・色) があれば、サーバーを待たずに出す。
   const [allAccounts, setAccounts] = useState<Account[] | null>(
     () => peekSidebar()?.accounts ?? null,
@@ -868,6 +871,15 @@ const MailView = memo(function MailView({
   /** 開いてから内容を変えたか。変えていない新規のメールは、閉じたら残さない。 */
   const [draftDirty, setDraftDirty] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
+  /** このウィンドウの中で開いた作成画面の場所 (設定の「作成画面を開く場所」)。 */
+  const [composeAt, setComposeAt] = useState<ComposePlace>("popup");
+  /**
+   * 作成画面を、メールを表示する部分の中に置くか (Outlook と同じ)。メールを表示する部分を
+   * 一覧と並べて出せる広い画面と、メールだけのウィンドウ (幅を問わない) で。
+   * ほかの狭い画面では、これまでどおり浮かぶ窓 (スマホ幅は全画面) にする。
+   */
+  const composeDocked =
+    composeAt === "pane" && (wide || standaloneMessage) && !standaloneCompose;
   // スマホ幅で引き出したサイドバー: 左端からのスワイプで開閉、Esc と戻る操作で閉じる。
   useSidebarDrawer({
     asideRef,
@@ -2249,16 +2261,27 @@ const MailView = memo(function MailView({
    * 作成画面でメールを開く。それまで開いていたメールは、下書きとしてサーバーに残る。
    * dirty は、開いた時点でまだ保存していない内容があること。
    */
-  function showInCompose(next: ComposeDraft, dirty: boolean) {
-    if (composeInNewWindow) {
+  function showInCompose(
+    next: ComposeDraft,
+    dirty: boolean,
+    kind: ComposeKind,
+  ) {
+    // 開く場所は、新規作成・返信と転送・下書きの続きで別々に選べる (あおいさんの指定)。
+    // 以前は、デスクトップ版ではいつも新しいウィンドウで開いていた。
+    const place = composePlaceFor(preferences, kind, isDesktopApp());
+    if (place === "window" && !standaloneCompose) {
       void openComposeWindow(next, dirty);
       return;
     }
-    showComposeHere(next, dirty);
+    showComposeHere(next, dirty, place);
   }
 
-  /** 作成画面を、このウィンドウの中で開く。 */
-  function showComposeHere(next: ComposeDraft, dirty: boolean) {
+  /** 作成画面を、このウィンドウの中で開く。place は、メールを表示する部分 (pane) か浮かぶ窓か。 */
+  function showComposeHere(
+    next: ComposeDraft,
+    dirty: boolean,
+    place: ComposePlace = "popup",
+  ) {
     // 入力が止まるのを待たずに、開いていたメールを保存する。
     if (draft && draftDirty) void saverRef.current?.flush();
     setDraft(next);
@@ -2267,6 +2290,7 @@ const MailView = memo(function MailView({
     setDraftSavedAt(null);
     setDraftSaveProblem(null);
     setComposeNotice(null);
+    setComposeAt(place);
     setComposeOpen(true);
     if (dirty) saverRef.current?.schedule(next);
   }
@@ -2389,6 +2413,7 @@ const MailView = memo(function MailView({
         composeFormatFor(account),
       ),
       false,
+      "new",
     );
   }
 
@@ -2414,6 +2439,7 @@ const MailView = memo(function MailView({
       { ...next, to },
       // 宛先を入れてあるので、下書きとして保存する。
       true,
+      "new",
     );
   }
 
@@ -2470,7 +2496,7 @@ const MailView = memo(function MailView({
     const pending = saver?.pendingDraft(item.id);
     if (!pending && !saver?.isBusy(item.id))
       saver?.track(item.id, item.revision);
-    showInCompose(pending ?? draftFromServer(item), false);
+    showInCompose(pending ?? draftFromServer(item), false, "draft");
     setDraftSavedAt(new Date(item.updatedAt));
   }
 
@@ -2491,7 +2517,7 @@ const MailView = memo(function MailView({
     const format = composeFormatFor(
       accounts?.find((item) => item.id === built.accountId),
     );
-    showInCompose(draftAsFormat(built, format), text.trim() !== "");
+    showInCompose(draftAsFormat(built, format), text.trim() !== "", "reply");
   };
 
   /** 本文の下の返信欄から、差出人へそのまま返信する。署名と引用は、作成画面と同じように付く。 */
@@ -2601,6 +2627,17 @@ const MailView = memo(function MailView({
     );
   }, []);
 
+  // メールを表示する部分で書いている間に、ほかのメールを開いたら (一覧で押す、キーで前後へ移るなど)、
+  // Outlook と同じく、書きかけを下書きに残して作成画面を閉じ、そのメールを表示する。
+  const lastOpenedMessageRef = useRef(selectedMessageId);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 開いたメールが変わったときだけ閉じる
+  useEffect(() => {
+    const before = lastOpenedMessageRef.current;
+    lastOpenedMessageRef.current = selectedMessageId;
+    if (selectedMessageId === null || selectedMessageId === before) return;
+    if (composeDocked && composeOpen) void closeCompose();
+  }, [selectedMessageId]);
+
   /** 一覧のメールを、新しいウィンドウで開く (いまの表示と同じフォルダの中で開く)。 */
   function openMessageWindow(message: MessageSummary) {
     openMessageIdWindow(message.id, false);
@@ -2694,7 +2731,7 @@ const MailView = memo(function MailView({
 
   function handleEditOutgoing(mail: OutgoingMail) {
     // 内容は下書きに移すので、すぐに保存の対象にする。
-    showInCompose(draftFromOutgoing(mail), true);
+    showInCompose(draftFromOutgoing(mail), true, "draft");
     handleRemoveOutgoing(mail);
   }
 
@@ -2762,7 +2799,7 @@ const MailView = memo(function MailView({
       };
       const remote = drafts?.find((draft) => draft.id === item.id);
       if (remote) saverRef.current?.track(item.id, remote.revision);
-      showInCompose(restored, true);
+      showInCompose(restored, true, "draft");
     });
   }
 
@@ -3166,7 +3203,7 @@ const MailView = memo(function MailView({
     // 渡された内容に何も書かないまま読み込み直したとき (サーバーには保存していない)。
     const kept = keptComposeHandoff(composeTarget);
     if (saved) handleOpenDraft(saved);
-    else if (unsaved) showInCompose(unsaved, true);
+    else if (unsaved) showInCompose(unsaved, true, "draft");
     else if (kept) openHandoff(kept);
     else replaceNextRef.current = true;
   }, [composeTarget, accounts, drafts]);
@@ -3601,7 +3638,9 @@ const MailView = memo(function MailView({
     // ダイアログやメニューを開いている間は、後ろの画面を操作しない。
     if (document.querySelector('[role="dialog"], [role="menu"]')) return;
     /** メールを表示しているか (メールだけのウィンドウを含む)。 */
-    const showingMessage = standaloneMessage || selectedMessageId !== null;
+    const showingMessage =
+      standaloneMessage ||
+      (selectedMessageId !== null && !(composeDocked && composeOpen));
     const findInMessage = () => {
       if (!showingMessage) return;
       setFindRequest((current) => ({
@@ -3640,6 +3679,146 @@ const MailView = memo(function MailView({
         break;
     }
   };
+
+  /**
+   * メールを表示する部分に置いた作成画面。返信・転送では、Outlook と同じく下に元の会話を続けて出す
+   * (あおいさんの指定)。作成画面と会話は上下に分け、それぞれの中でスクロールする。
+   */
+  function renderDockedCompose() {
+    const sourceId = draft?.mode !== "new" ? draft?.sourceMessageId : null;
+    if (!sourceId) return renderCompose(true);
+    const summary =
+      sourceId === selectedMessageId
+        ? selectedMessage
+        : (messages?.find((item) => item.id === sourceId) ?? null);
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex h-[60%] min-h-80 shrink-0 flex-col">
+          {renderCompose(true)}
+        </div>
+        <section
+          aria-label="返信する元のメール"
+          className="flex min-h-0 flex-1 flex-col border-t"
+        >
+          <MessageView
+            key={sourceId}
+            beneathCompose
+            messageId={sourceId}
+            refreshKey={refreshKey}
+            summary={summary}
+            accounts={accounts ?? []}
+            mailboxes={mailboxes ?? []}
+            onAction={requestAction}
+            moveRequest={0}
+            composeRequest={null}
+            onCompose={handleCompose}
+            onQuickReply={handleQuickReply}
+            onSearchAddress={handleSearchAddress}
+            onComposeTo={handleComposeTo}
+            signatureRules={signatureRules}
+            onContactSignature={(address, accountId) =>
+              setSignatureTarget({
+                kind: "contact",
+                address,
+                rule: findContactRule(signatureRules, address.address),
+                fallbackHtml: accountSignature(accountId),
+              })
+            }
+            onThreadSignature={(thread) =>
+              setSignatureTarget({
+                kind: "thread",
+                ...thread,
+                rule: findThreadRule(
+                  signatureRules,
+                  thread.accountId,
+                  thread.threadKey,
+                ),
+                fallbackHtml: accountSignature(thread.accountId),
+              })
+            }
+            onBack={() => {}}
+            onStep={() => {}}
+            canStep={{ previous: false, next: false }}
+            // 元のメールが消えていても、書いている返信は閉じない。
+            onMissing={() => {}}
+          />
+        </section>
+      </div>
+    );
+  }
+
+  /** 作成画面。docked は、メールを表示する部分の中に置くとき (composeDocked)。 */
+  function renderCompose(docked: boolean) {
+    return (
+      <ComposeWindow
+        draft={draft}
+        open={composeOpen}
+        accounts={accounts ?? []}
+        signatureRules={signatureRules}
+        notice={composeNotice}
+        savedAt={draftSavedAt}
+        saveProblem={draftSaveProblem}
+        contentVersion={draftVersion}
+        standalone={standaloneCompose}
+        docked={docked}
+        onOpenChange={(open) => {
+          if (open) {
+            setComposeOpen(true);
+            return;
+          }
+          if (!standaloneCompose) {
+            void closeCompose();
+            return;
+          }
+          // 移すためだけに保存した下書きを、何も書かずに閉じたら消す。
+          if (composeWindow.fresh && !draftDirty && draft) {
+            void closeStandaloneWindow(
+              handleDiscardDraft(draft.idempotencyKey),
+            );
+            return;
+          }
+          void closeStandaloneWindow(closeCompose());
+        }}
+        onPopOut={
+          canOpenWindows() && !standaloneCompose
+            ? () => void popOutCompose()
+            : undefined
+        }
+        onChange={(next) => {
+          setDraft(next);
+          setDraftDirty(true);
+          saverRef.current?.schedule(next);
+        }}
+        onBeforeSend={async () => {
+          if (draft) await saverRef.current?.cancel(draft.idempotencyKey);
+        }}
+        onSendFailed={() => {
+          // 送信の前に止めた保存をやり直す。
+          if (draftRef.current) saverRef.current?.schedule(draftRef.current);
+        }}
+        onSent={(scheduledAt) => {
+          if (scheduledAt) {
+            setNotice({
+              message: `${formatScheduledDate(scheduledAt, new Date(), currentDateStyle())} に送信するよう予約しました。送信待ちから変更・取り消しができます。`,
+              tone: "info",
+            });
+          }
+          // 送信したメールの下書きは、サーバーが消している。
+          if (draft) {
+            void saverRef.current?.forget(draft.idempotencyKey);
+            dropDraft(draft.idempotencyKey);
+          }
+          void loadOutgoing();
+          if (standaloneCompose) void closeStandaloneWindow();
+        }}
+        onDiscard={() => {
+          if (!draft) return;
+          const discarded = handleDiscardDraft(draft.idempotencyKey);
+          if (standaloneCompose) void closeStandaloneWindow(discarded);
+        }}
+      />
+    );
+  }
 
   // ショートカットキー。処理は毎回の描画で作り直し、最新の一覧と選択を使う。
   const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -4816,7 +4995,9 @@ const MailView = memo(function MailView({
               selectedMessageId ? "flex" : "hidden",
             )}
           >
-            {selectedMessageId ? (
+            {composeDocked && composeOpen && draft ? (
+              renderDockedCompose()
+            ) : selectedMessageId ? (
               <MessageView
                 standalone={standaloneMessage}
                 messageId={selectedMessageId}
@@ -4898,72 +5079,7 @@ const MailView = memo(function MailView({
         </div>
       </main>
 
-      <ComposeWindow
-        draft={draft}
-        open={composeOpen}
-        accounts={accounts ?? []}
-        signatureRules={signatureRules}
-        notice={composeNotice}
-        savedAt={draftSavedAt}
-        saveProblem={draftSaveProblem}
-        contentVersion={draftVersion}
-        standalone={standaloneCompose}
-        onOpenChange={(open) => {
-          if (open) {
-            setComposeOpen(true);
-            return;
-          }
-          if (!standaloneCompose) {
-            void closeCompose();
-            return;
-          }
-          // 移すためだけに保存した下書きを、何も書かずに閉じたら消す。
-          if (composeWindow.fresh && !draftDirty && draft) {
-            void closeStandaloneWindow(
-              handleDiscardDraft(draft.idempotencyKey),
-            );
-            return;
-          }
-          void closeStandaloneWindow(closeCompose());
-        }}
-        onPopOut={
-          canOpenWindows() && !standaloneCompose
-            ? () => void popOutCompose()
-            : undefined
-        }
-        onChange={(next) => {
-          setDraft(next);
-          setDraftDirty(true);
-          saverRef.current?.schedule(next);
-        }}
-        onBeforeSend={async () => {
-          if (draft) await saverRef.current?.cancel(draft.idempotencyKey);
-        }}
-        onSendFailed={() => {
-          // 送信の前に止めた保存をやり直す。
-          if (draftRef.current) saverRef.current?.schedule(draftRef.current);
-        }}
-        onSent={(scheduledAt) => {
-          if (scheduledAt) {
-            setNotice({
-              message: `${formatScheduledDate(scheduledAt, new Date(), currentDateStyle())} に送信するよう予約しました。送信待ちから変更・取り消しができます。`,
-              tone: "info",
-            });
-          }
-          // 送信したメールの下書きは、サーバーが消している。
-          if (draft) {
-            void saverRef.current?.forget(draft.idempotencyKey);
-            dropDraft(draft.idempotencyKey);
-          }
-          void loadOutgoing();
-          if (standaloneCompose) void closeStandaloneWindow();
-        }}
-        onDiscard={() => {
-          if (!draft) return;
-          const discarded = handleDiscardDraft(draft.idempotencyKey);
-          if (standaloneCompose) void closeStandaloneWindow(discarded);
-        }}
-      />
+      {!composeDocked && renderCompose(false)}
       <FailureToast
         failures={failures}
         accounts={accounts ?? []}

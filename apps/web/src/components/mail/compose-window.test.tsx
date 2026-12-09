@@ -47,10 +47,12 @@ function Harness({
   onDraft,
   accounts = [account],
   initial = () => newDraft(account.id),
+  docked = false,
 }: {
   onDraft: (draft: ComposeDraft) => void;
   accounts?: Account[];
   initial?: () => ComposeDraft;
+  docked?: boolean;
 }) {
   const [draft, setDraft] = useState<ComposeDraft>(initial);
   onDraft(draft);
@@ -63,6 +65,7 @@ function Harness({
       savedAt={null}
       saveProblem={null}
       contentVersion={0}
+      docked={docked}
       onOpenChange={() => {}}
       onChange={setDraft}
       onBeforeSend={async () => {}}
@@ -307,5 +310,72 @@ describe("ComposeWindow のテキストのみで書くモード", () => {
     const input = mocks.sent[0] as { text: string; html?: string };
     expect(input.text).toBe("こんにちは\n> 引用");
     expect(input.html).toBeUndefined();
+  });
+});
+
+describe("ComposeWindow をメールを表示する部分に置く (docked)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  async function render(docked: boolean) {
+    await act(async () => {
+      root.render(<Harness docked={docked} onDraft={() => {}} />);
+    });
+    const section = container.querySelector<HTMLElement>(
+      'section[aria-label="メールの作成"]',
+    );
+    if (!section) throw new Error("作成画面が無い");
+    return section;
+  }
+
+  it("枠の中に広げ、折りたたみと最大化のボタンは出さない", async () => {
+    const section = await render(true);
+    expect(section.className).not.toContain("fixed");
+    expect(
+      container.querySelector('[aria-label="作成画面を折りたたむ"]'),
+    ).toBeNull();
+    expect(container.querySelector('[aria-label="最大化"]')).toBeNull();
+    expect(
+      container.querySelectorAll('[aria-label="閉じる (下書きは残ります)"]')
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("Esc では畳まない", async () => {
+    await render(true);
+    const form = container.querySelector("form");
+    await act(async () => {
+      form?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(
+      container.querySelector('section[aria-label="作成中のメール"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('section[aria-label="メールの作成"]'),
+    ).not.toBeNull();
+  });
+
+  it("浮かぶ窓では、これまでどおり折りたたみのボタンを出す", async () => {
+    const section = await render(false);
+    expect(section.className).toContain("fixed");
+    expect(
+      container.querySelector('[aria-label="作成画面を折りたたむ"]'),
+    ).not.toBeNull();
   });
 });

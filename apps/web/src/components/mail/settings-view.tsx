@@ -184,7 +184,11 @@ import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
 import {
   BODY_FONT_SIZES,
   BODY_LINE_HEIGHTS,
+  COMPOSE_PLACE_KEYS,
+  type ComposeKind,
+  type ComposePlace,
   cleanFontName,
+  DEFAULT_PREFERENCES,
   FONT_SIZES,
   MARK_READ_DELAYS,
   type MessagePlace,
@@ -928,6 +932,50 @@ function FontsPage() {
   );
 }
 
+/** デスクトップ版の「作成画面を開く場所」。新規作成・返信と転送・下書きの続きで別々に選ぶ。 */
+function ComposePlaceRows() {
+  const preferences = usePreferences();
+  const options: [ComposePlace, string][] = [
+    ["pane", "メールを表示する部分"],
+    ["popup", "浮かぶ窓"],
+    ["window", "新しいウィンドウ"],
+  ];
+  const rows: {
+    kind: ComposeKind;
+    label: string;
+    description?: string;
+  }[] = [
+    { kind: "new", label: "新規作成を開く場所" },
+    {
+      kind: "reply",
+      label: "返信・転送を開く場所",
+      description:
+        "メールを表示する部分では、Outlook と同じく、作成画面の下に元の会話を表示します。",
+    },
+    { kind: "draft", label: "下書きの続きを開く場所" },
+  ];
+  return (
+    <>
+      {rows.map(({ kind, label, description }) => {
+        const key = COMPOSE_PLACE_KEYS[kind];
+        return (
+          <SelectRow<ComposePlace>
+            key={kind}
+            label={label}
+            description={description}
+            value={preferences[key]}
+            onChange={(place) => updatePreferences({ [key]: place })}
+            options={options.map(([value, name]) => [
+              value,
+              value === DEFAULT_PREFERENCES[key] ? `${name} (標準)` : name,
+            ])}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 function ListPage() {
   const preferences = usePreferences();
   const set = updatePreferences;
@@ -952,6 +1000,7 @@ function ListPage() {
                 : []),
             ]}
           />
+          {isDesktopApp() && <ComposePlaceRows />}
         </SettingGroup>
       </Section>
       <Section title="行の表示">
