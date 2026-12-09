@@ -70,12 +70,13 @@ jobs:
       RELEASE_VERSION: ${{ inputs.version || '' }}
       # 本体の自動更新: 更新ファイルの署名に使う鍵の公開鍵 (秘密鍵はシークレットで、下のステップで渡す)。
       # 更新は接続先のサーバーから受け取る (docs/updates.md)。
-      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      # 署名の鍵と証明書は、プルリクエストのビルドには渡さない (署名の無いインストーラーを作る)。
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && github.event_name != 'pull_request' }}
       TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
       # 画面の自動更新の一覧の署名を確かめる公開鍵 (docs/app-update.md)。無ければ画面を更新しないアプリになる。
       ORBIT_APP_UPDATE_PUBLIC_KEY: ${{ vars.APP_UPDATE_PUBLIC_KEY }}
-      HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
-      HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' && github.event_name != 'pull_request' }}
+      HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' && github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
         with:

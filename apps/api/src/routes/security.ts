@@ -8,6 +8,7 @@ import type { Auth } from "../auth.js";
 import { type AppEnv, withoutCookies } from "../context.js";
 import { deleteUser } from "../lib/delete-user.js";
 import { canSelfRegister, passwordLoginEnabled } from "../lib/login-policy.js";
+import { createRateWindow } from "../lib/rate-window.js";
 import { listEnabledSsoProviders } from "../lib/sso-providers.js";
 import type { SystemMailer } from "../lib/system-mail.js";
 import { hasPassword, isFreshSession } from "./security-sso.js";
@@ -115,6 +116,13 @@ export function securityRoutes({
    * すでにあれば PASSWORD_ALREADY_SET (変更は /v1/auth/change-password)。
    * 最近ログインした端末だけ (漏れた古いトークンで、持ち主の知らないパスワードを足されないように)。
    */
+  // パスワードの確認の回数の制限 (利用者ごと)。Better Auth の回数制限は HTTP の受け口にしか
+  // 掛からないので、ここで確かめる分は自前で数える (盗まれたセッションでの総当たりを防ぐ)。
+  const passwordChecks = createRateWindow({
+    limit: 10,
+    windowMs: 15 * 60_000,
+  });
+
   app.post("/password", zValidator("json", setPasswordBody), async (c) => {
     if (!(await isFreshSession(auth, c.req.raw.headers))) {
       return c.json({ error: "SESSION_NOT_FRESH" }, 403);
@@ -163,6 +171,9 @@ export function securityRoutes({
       const { password } = c.req.valid("json");
       if (await hasPassword(db, user.id)) {
         if (!password) return c.json({ error: "invalid_password" }, 400);
+        if (!passwordChecks.take(user.id)) {
+          return c.json({ error: "too_many_attempts" }, 429);
+        }
         try {
           await auth.api.verifyPassword({
             body: { password },
@@ -222,7 +233,11 @@ export function securityRoutes({
     if (newEmail === c.var.user.email.toLowerCase()) {
       return c.json({ error: "same_email" }, 400);
     }
-    const headers = c.req.raw.headers;
+    // セッションは Bearer で確かめてあるので、Cookie は Better Auth へ渡さない。
+    const headers = withoutCookies(c.req.raw.headers);
+    if (!passwordChecks.take(c.var.user.id)) {
+      return c.json({ error: "too_many_attempts" }, 429);
+    }
     try {
       await auth.api.verifyPassword({ body: { password }, headers });
     } catch (error) {
