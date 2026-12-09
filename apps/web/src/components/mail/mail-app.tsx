@@ -876,6 +876,9 @@ const MailView = memo(function MailView({
   /** メールを表示する部分の下端に留めた、作成画面のツールバーを出す枠 (renderDockedCompose)。 */
   const [composeToolbarSlot, setComposeToolbarSlot] =
     useState<HTMLDivElement | null>(null);
+  /** メールを表示する部分の上端に留めた、作成画面の見出しを出す枠。 */
+  const [composeHeaderSlot, setComposeHeaderSlot] =
+    useState<HTMLDivElement | null>(null);
   /**
    * 作成画面を、メールを表示する部分の中に置くか (Outlook と同じ)。メールを表示する部分を
    * 一覧と並べて出せる広い画面と、メールだけのウィンドウ (幅を問わない) で。
@@ -3698,6 +3701,11 @@ const MailView = memo(function MailView({
       // 作成画面と会話を縦に続け、メールを表示する部分 (外側の section) ごとスクロールする。
       // 作成画面は内容に合わせて伸び、引用は隠す (あおいさんの指定)。
       <>
+        {/* 作成画面の見出し。会話を読み進めても、メールを表示する部分の上端に出し続ける。 */}
+        <div
+          ref={setComposeHeaderSlot}
+          className="sticky top-0 z-10 shrink-0 bg-background"
+        />
         <div className="shrink-0">
           {renderCompose(true, true)}
           <section aria-label="返信する元のメール" className="border-t">
@@ -3770,6 +3778,7 @@ const MailView = memo(function MailView({
         docked={docked}
         flow={flow}
         toolbarTarget={flow ? composeToolbarSlot : null}
+        headerTarget={flow ? composeHeaderSlot : null}
         onOpenChange={(open) => {
           if (open) {
             setComposeOpen(true);
