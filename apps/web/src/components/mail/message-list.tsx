@@ -99,6 +99,13 @@ const chevronTop = {
   standard: "mt-4",
   comfortable: "mt-5",
 } as const;
+/** 本文が短くても設定した行数ぶんの高さを確保する (text-xs の行の高さは 1rem)。 */
+export const previewMinHeight = {
+  0: "",
+  1: "min-h-4",
+  2: "min-h-8",
+  3: "min-h-12",
+} as const;
 export const previewClamp = {
   0: "hidden",
   1: "line-clamp-1",
@@ -706,14 +713,17 @@ const MessageRow = memo(function MessageRow({
                     "(件名なし)"
                   )}
                 </span>
-                {preview && preferences.previewLines > 0 && (
+                {preferences.previewLines > 0 && (
                   <span
                     className={cn(
                       "text-muted-foreground text-xs",
                       previewClamp[preferences.previewLines],
+                      previewMinHeight[preferences.previewLines],
                     )}
                   >
-                    <Highlighted text={preview} terms={highlightTerms} />
+                    {preview ? (
+                      <Highlighted text={preview} terms={highlightTerms} />
+                    ) : null}
                   </span>
                 )}
                 {location && (
