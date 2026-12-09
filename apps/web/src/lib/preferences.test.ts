@@ -5,6 +5,7 @@ import {
   bodyFontFamily,
   bodyStyle,
   cleanFontName,
+  composePlaceFor,
   DEFAULT_PREFERENCES,
   genericFontFamily,
   messagePlace,
@@ -231,5 +232,35 @@ describe("メールを表示する場所", () => {
       messageInNewWindow: false,
     });
     expect(messagePlacePatch("window")).toEqual({ messageInNewWindow: true });
+  });
+});
+
+describe("作成画面を開く場所", () => {
+  const places = {
+    composePlaceNew: "window",
+    composePlaceReply: "pane",
+    composePlaceDraft: "popup",
+  } as const;
+  it("標準は新規作成が新しいウィンドウ、返信・転送と下書きがメールを表示する部分", () => {
+    const prefs = parsePreferences(null);
+    expect(prefs.composePlaceNew).toBe("window");
+    expect(prefs.composePlaceReply).toBe("pane");
+    expect(prefs.composePlaceDraft).toBe("pane");
+  });
+  it("知らない値は標準にする", () => {
+    const prefs = parsePreferences(
+      '{"composePlaceNew":"popup","composePlaceReply":"tab"}',
+    );
+    expect(prefs.composePlaceNew).toBe("popup");
+    expect(prefs.composePlaceReply).toBe("pane");
+  });
+  it("新規作成・返信と転送・下書きで別々に選べる", () => {
+    expect(composePlaceFor(places, "new", true)).toBe("window");
+    expect(composePlaceFor(places, "reply", true)).toBe("pane");
+    expect(composePlaceFor(places, "draft", true)).toBe("popup");
+  });
+  it("デスクトップ版のほかでは、いつも浮かぶ窓", () => {
+    expect(composePlaceFor(places, "new", false)).toBe("popup");
+    expect(composePlaceFor(places, "reply", false)).toBe("popup");
   });
 });

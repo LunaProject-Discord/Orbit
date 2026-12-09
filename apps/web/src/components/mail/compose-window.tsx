@@ -177,6 +177,11 @@ type Props = {
    * 折りたたみ・最大化・新しいウィンドウで開くボタンは出さない。閉じるとウィンドウも閉じる。
    */
   standalone?: boolean;
+  /**
+   * メールを表示する部分の中に置く (Outlook と同じ。設定の「作成画面を開く場所」)。
+   * 置かれた枠いっぱいに広げ、折りたたみ・最大化のボタンは出さない。
+   */
+  docked?: boolean;
   onChange: (draft: ComposeDraft) => void;
   /** 送信を始める前に呼ぶ。下書きの保存を止めるのを待ってから送信する。 */
   onBeforeSend: () => Promise<void>;
@@ -224,6 +229,7 @@ export function ComposeWindow({
   onOpenChange,
   onPopOut,
   standalone = false,
+  docked = false,
   onChange,
   onBeforeSend,
   onSendFailed,
@@ -615,7 +621,7 @@ export function ComposeWindow({
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       void handleSubmit();
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && !docked) {
       // 入力中に Esc を押しても内容は消さず、窓を畳むだけにする。
       event.preventDefault();
       event.stopPropagation();
@@ -652,7 +658,7 @@ export function ComposeWindow({
     )
   );
 
-  if (minimized && !standalone) {
+  if (minimized && !standalone && !docked) {
     return (
       <section
         aria-label="作成中のメール"
@@ -949,13 +955,17 @@ export function ComposeWindow({
           : undefined
       }
       className={cn(
-        "fixed inset-0 top-(--titlebar-height) z-40 max-sm:bottom-(--keyboard-inset,0px) flex flex-col bg-popover text-popover-foreground sm:shadow-2xl",
-        standalone
-          ? "sm:shadow-none"
-          : maximized
-            ? // デスクトップ版では、右上のキャプションボタン (左上の信号機) の下から始める。
-              "sm:inset-4 sm:top-[calc(var(--desktop-caption-height)+1rem)] sm:rounded-xl sm:border"
-            : "sm:inset-auto sm:right-4 sm:bottom-0 sm:h-[min(44rem,calc(100dvh-5rem))] sm:w-[min(40rem,calc(100vw-2rem))] sm:rounded-t-xl sm:border sm:border-b-0",
+        docked
+          ? "flex min-h-0 flex-1 flex-col bg-background"
+          : "fixed inset-0 top-(--titlebar-height) z-40 max-sm:bottom-(--keyboard-inset,0px) flex flex-col bg-popover text-popover-foreground sm:shadow-2xl",
+        docked
+          ? null
+          : standalone
+            ? "sm:shadow-none"
+            : maximized
+              ? // デスクトップ版では、右上のキャプションボタン (左上の信号機) の下から始める。
+                "sm:inset-4 sm:top-[calc(var(--desktop-caption-height)+1rem)] sm:rounded-xl sm:border"
+              : "sm:inset-auto sm:right-4 sm:bottom-0 sm:h-[min(44rem,calc(100dvh-5rem))] sm:w-[min(40rem,calc(100vw-2rem))] sm:rounded-t-xl sm:border sm:border-b-0",
       )}
     >
       <form
@@ -1014,8 +1024,11 @@ export function ComposeWindow({
 
         {/* 広い画面: 窓の見出し。作成専用のウィンドウでは、題名はタイトルバーに出すので置かない。 */}
         <header
+          // メールを表示する部分に置いたときは、一覧の見出しと高さを揃え、デスクトップ版のタイトルバーにもする。
+          data-titlebar={docked ? "" : undefined}
           className={cn(
-            "hidden h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4",
+            "hidden shrink-0 items-center gap-2 border-b pr-2 pl-4",
+            docked ? "h-14" : "h-12",
             !standalone && "sm:flex",
           )}
         >
@@ -1023,7 +1036,7 @@ export function ComposeWindow({
             {titles[draft.mode]}
           </h2>
           <span className="min-w-0 flex-1 truncate">{saved}</span>
-          {!standalone && (
+          {!standalone && !docked && (
             <Button
               type="button"
               variant="ghost"
@@ -1047,7 +1060,7 @@ export function ComposeWindow({
               </Button>
             </Hint>
           )}
-          {!standalone && (
+          {!standalone && !docked && (
             <Hint label={maximized ? "元の大きさに戻す" : "最大化"}>
               <Button
                 type="button"
@@ -1263,7 +1276,12 @@ export function ComposeWindow({
           }}
         />
         {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-t-xl border-2 border-primary border-dashed bg-background/80 font-medium text-sm">
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-primary border-dashed bg-background/80 font-medium text-sm",
+              !docked && "rounded-t-xl",
+            )}
+          >
             ここにファイルをドロップすると添付できます
           </div>
         )}

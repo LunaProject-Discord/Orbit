@@ -376,6 +376,11 @@ type Props = {
   printRequest?: number;
   /** 値が増えると、表示しているメールのソースを開く (デスクトップ版の Ctrl+U)。 */
   sourceRequest?: number;
+  /**
+   * メールを表示する部分で返信を書いているときに、作成画面の下に元の会話として出す
+   * (Outlook と同じ)。操作用のツールバーと簡易返信欄は出さない。
+   */
+  beneathCompose?: boolean;
 };
 
 /** 一覧で、開いているメールの前や次にあるメール。 */
@@ -437,6 +442,7 @@ export function MessageView({
   findRequest,
   printRequest = 0,
   sourceRequest = 0,
+  beneathCompose = false,
 }: Props) {
   /** メールの中の検索。開いていなければ null。 */
   const [find, setFind] = useState<{ text: string; request: number } | null>(
@@ -798,6 +804,7 @@ export function MessageView({
   );
   const quickReplyBox =
     preferences.quickReply &&
+    !beneathCompose &&
     last &&
     quickReplyFor(last, accounts, own, {
       onSend: quickReply,
@@ -915,7 +922,8 @@ export function MessageView({
         <div className="flex min-h-0 flex-1 flex-col">
           {/* 一覧の見出しと高さを揃えた、操作用のツールバー。 */}
           <div
-            data-titlebar=""
+            data-titlebar={beneathCompose ? undefined : ""}
+            hidden={beneathCompose}
             className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:px-4"
           >
             {/* デスクトップ版のメールだけのウィンドウでは、この行がタイトルバーになるので、左端にアプリのアイコンを出す。 */}
