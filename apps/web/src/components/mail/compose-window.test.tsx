@@ -431,4 +431,14 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
       container.querySelector('button[aria-label="引用を隠す"]'),
     ).not.toBeNull();
   });
+
+  it("送信のツールバーは下に留める", () => {
+    // 広い画面の送信ボタン (狭い画面のものは見出しにある)。
+    const sends = [
+      ...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]'),
+    ];
+    expect(sends.some((button) => button.closest(".sticky.bottom-0"))).toBe(
+      true,
+    );
+  });
 });
