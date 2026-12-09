@@ -9,6 +9,7 @@ import {
   InfoIcon,
   MailIcon,
   PencilIcon,
+  UsersIcon,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
@@ -31,6 +32,7 @@ import {
   switchIncomingServerForm,
   toServerSettings,
 } from "@/components/mail/server-settings";
+import { SharedMailboxAddStep } from "@/components/mail/shared-mailbox-dialog";
 import { showNotice } from "@/components/mail/toasts";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,7 +68,7 @@ import { usesAppOAuth } from "@/lib/native/oauth";
  * - password: パスワード (iCloud ならアプリ用パスワード) と、見つかった設定。
  * - caldav: 1 画面目の「CalDAV サーバー」から。サーバーの URL、ユーザー名、パスワード。
  */
-type Step = "email" | "oauth" | "password" | "caldav";
+type Step = "email" | "oauth" | "password" | "caldav" | "shared";
 
 /**
  * 追加の画面を開いた場所。CalDAV サーバーはカレンダーだけの方式なので、Mail から開いたときは出さない。
@@ -316,6 +318,12 @@ export function AddAccountDialog({
   }
 
   /** 1 画面目の「CalDAV サーバー」。 */
+  /** 1 画面目の「共有メールボックス」。 */
+  function chooseShared() {
+    setError(null);
+    setStep("shared");
+  }
+
   function chooseCaldav() {
     if (busy) return;
     setError(null);
@@ -640,19 +648,23 @@ export function AddAccountDialog({
           ? "Gmail をアプリ パスワードで追加"
           : step === "caldav"
             ? "CalDAV サーバーを追加"
-            : "アカウントを追加";
+            : step === "shared"
+              ? "共有メールボックスを追加"
+              : "アカウントを追加";
   const description =
     step === "email"
       ? "名前とメールアドレスを入力してください。アドレスに合わせて、ログイン方法と、使えるもの (メール、カレンダー) を自動で選びます。"
-      : step === "caldav"
-        ? "カレンダーのサーバーの URL と、ログインに使うユーザー名、パスワードを入力してください。予定の変更はサーバーにも反映されます。"
-        : step === "oauth"
-          ? "このアドレスは、パスワードの代わりにサービスのログイン画面で追加します。"
-          : kind === "icloud"
-            ? "このアプリ専用に作ったアプリ用パスワードを入力してください。"
-            : form.receiveOnly
-              ? "パスワードを入力してください。受信サーバーへ接続できるかを確認してから、受信専用で追加します。"
-              : "パスワードを入力してください。受信と送信のサーバーへ接続できるかを確認してから追加します。";
+      : step === "shared"
+        ? "Microsoft 365 の共有メールボックスを、アクセス権のあるアカウントの権限で追加します。パスワードは要りません。"
+        : step === "caldav"
+          ? "カレンダーのサーバーの URL と、ログインに使うユーザー名、パスワードを入力してください。予定の変更はサーバーにも反映されます。"
+          : step === "oauth"
+            ? "このアドレスは、パスワードの代わりにサービスのログイン画面で追加します。"
+            : kind === "icloud"
+              ? "このアプリ専用に作ったアプリ用パスワードを入力してください。"
+              : form.receiveOnly
+                ? "パスワードを入力してください。受信サーバーへ接続できるかを確認してから、受信専用で追加します。"
+                : "パスワードを入力してください。受信と送信のサーバーへ接続できるかを確認してから追加します。";
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -667,7 +679,24 @@ export function AddAccountDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        {step === "shared" && (
+          <SharedMailboxAddStep
+            initialName={form.displayName.trim()}
+            returnTo={returnPathOf(origin)}
+            onBack={back}
+            onAdded={(account) => {
+              reset();
+              onCreated({ kind: "account", account });
+              onOpenChange(false);
+            }}
+            onRedirected={() => handleOpenChange(false)}
+          />
+        )}
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-5"
+          hidden={step === "shared"}
+        >
           {step === "email" && (
             <>
               <div className="flex flex-col gap-4">
@@ -719,8 +748,24 @@ export function AddAccountDialog({
                 onGoogle={() => void handleOAuth("google", false)}
                 onMicrosoft={() => void handleOAuth("microsoft", false)}
                 onIcloud={chooseIcloud}
-                more={
-                  showCaldav
+                more={[
+                  // 共有メールボックスはメールだけなので、カレンダーからは出さない。
+                  ...(origin !== "calendar"
+                    ? [
+                        {
+                          key: "shared",
+                          icon: (
+                            <UsersIcon
+                              className="size-5 text-muted-foreground sm:size-4"
+                              aria-hidden="true"
+                            />
+                          ),
+                          label: "Microsoft 365 の共有メールボックス",
+                          onClick: chooseShared,
+                        },
+                      ]
+                    : []),
+                  ...(showCaldav
                     ? [
                         {
                           key: "caldav",
@@ -734,8 +779,8 @@ export function AddAccountDialog({
                           onClick: chooseCaldav,
                         },
                       ]
-                    : []
-                }
+                    : []),
+                ]}
               />
             </>
           )}
