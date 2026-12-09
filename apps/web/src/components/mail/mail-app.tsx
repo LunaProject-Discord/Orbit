@@ -3682,7 +3682,7 @@ const MailView = memo(function MailView({
 
   /**
    * メールを表示する部分に置いた作成画面。返信・転送では、Outlook と同じく下に元の会話を続けて出す
-   * (あおいさんの指定)。作成画面と会話は上下に分け、それぞれの中でスクロールする。
+   * (あおいさんの指定)。
    */
   function renderDockedCompose() {
     const sourceId = draft?.mode !== "new" ? draft?.sourceMessageId : null;
@@ -3692,14 +3692,11 @@ const MailView = memo(function MailView({
         ? selectedMessage
         : (messages?.find((item) => item.id === sourceId) ?? null);
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-[60%] min-h-80 shrink-0 flex-col">
-          {renderCompose(true)}
-        </div>
-        <section
-          aria-label="返信する元のメール"
-          className="flex min-h-0 flex-1 flex-col border-t"
-        >
+      // 作成画面と会話を縦に続け、メールを表示する部分 (外側の section) ごとスクロールする。
+      // 作成画面は内容に合わせて伸び、引用は隠す (あおいさんの指定)。
+      <div className="shrink-0">
+        {renderCompose(true, true)}
+        <section aria-label="返信する元のメール" className="border-t">
           <MessageView
             key={sourceId}
             beneathCompose
@@ -3748,7 +3745,7 @@ const MailView = memo(function MailView({
   }
 
   /** 作成画面。docked は、メールを表示する部分の中に置くとき (composeDocked)。 */
-  function renderCompose(docked: boolean) {
+  function renderCompose(docked: boolean, flow = false) {
     return (
       <ComposeWindow
         draft={draft}
@@ -3761,6 +3758,7 @@ const MailView = memo(function MailView({
         contentVersion={draftVersion}
         standalone={standaloneCompose}
         docked={docked}
+        flow={flow}
         onOpenChange={(open) => {
           if (open) {
             setComposeOpen(true);

@@ -7,6 +7,7 @@ import {
   BaselineIcon,
   BoldIcon,
   ChevronDownIcon,
+  EllipsisIcon,
   ItalicIcon,
   LinkIcon,
   ListIcon,
@@ -290,6 +291,8 @@ export function Editor({
   onFiles,
   toolbar,
   children,
+  flow = false,
+  collapseQuote = false,
 }: {
   editorRef: React.RefObject<HTMLDivElement | null>;
   initialHtml: string;
@@ -302,7 +305,17 @@ export function Editor({
   /** format は「書式」の切り替え、リンク、絵文字のボタン。 */
   toolbar: (format: ReactNode) => ReactNode;
   children?: ReactNode;
+  /** 入力欄の中ではスクロールせず、内容に合わせて伸ばす (外側の枠ごとスクロールする)。 */
+  flow?: boolean;
+  /**
+   * 返信・転送の引用 (data-quote) を隠し、「…」のボタンで出せるようにする (Outlook と同じ)。
+   * 隠しても引用は本文に残り、送信される。
+   */
+  collapseQuote?: boolean;
 }) {
+  /** 隠している引用を出したか。引用が無い本文では使わない。 */
+  const [quoteShown, setQuoteShown] = useState(false);
+  const hasQuote = collapseQuote && initialHtml.includes("data-quote");
   const [active, setActive] = useState<Partial<Record<string, boolean>>>({});
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
@@ -868,8 +881,28 @@ export function Editor({
           if ((event.target as HTMLElement).closest("a"))
             event.preventDefault();
         }}
-        className="min-h-40 max-sm:min-h-0 flex-1 overflow-y-auto break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td:not([data-original]_td)]:pr-3 [&_td:not([data-original]_td)]:align-top [&_th:not([data-original]_th)]:pr-3 [&_th:not([data-original]_th)]:text-left [&_[data-original]]:max-w-full [&_[data-original]]:overflow-x-auto [&_[data-original]]:text-neutral-900 dark:[&_[data-original]]:rounded-md dark:[&_[data-original]]:bg-white dark:[&_[data-original]]:p-2 [&_[data-original]_img]:inline [&_img[data-orbit-src]]:bg-neutral-200 [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900"
+        className={cn(
+          "min-h-40 max-sm:min-h-0 break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td:not([data-original]_td)]:pr-3 [&_td:not([data-original]_td)]:align-top [&_th:not([data-original]_th)]:pr-3 [&_th:not([data-original]_th)]:text-left [&_[data-original]]:max-w-full [&_[data-original]]:overflow-x-auto [&_[data-original]]:text-neutral-900 dark:[&_[data-original]]:rounded-md dark:[&_[data-original]]:bg-white dark:[&_[data-original]]:p-2 [&_[data-original]_img]:inline [&_img[data-orbit-src]]:bg-neutral-200 [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900",
+          flow ? "flex-none" : "flex-1 overflow-y-auto",
+          hasQuote && !quoteShown && "[&_[data-quote]]:hidden",
+        )}
       />
+      {hasQuote && (
+        <div className="shrink-0 px-4 pb-2">
+          <Hint label={quoteShown ? "引用を隠す" : "引用を表示"}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              aria-label={quoteShown ? "引用を隠す" : "引用を表示"}
+              aria-expanded={quoteShown}
+              onClick={() => setQuoteShown((shown) => !shown)}
+            >
+              <EllipsisIcon />
+            </Button>
+          </Hint>
+        </div>
+      )}
       <PopoverPrimitive.Root
         open={miniOpen}
         modal={false}
@@ -1134,6 +1167,7 @@ export function TextEditor({
   onFiles,
   toolbar,
   children,
+  flow = false,
 }: {
   textRef: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -1144,6 +1178,8 @@ export function TextEditor({
   /** format は絵文字のボタン。 */
   toolbar: (format: ReactNode) => ReactNode;
   children?: ReactNode;
+  /** 入力欄の中ではスクロールせず、内容に合わせて伸ばす (Editor の flow と同じ)。 */
+  flow?: boolean;
 }) {
   return (
     <>
@@ -1159,7 +1195,10 @@ export function TextEditor({
           event.preventDefault();
           onFiles?.(files);
         }}
-        className="min-h-40 max-sm:min-h-0 flex-1 resize-none bg-transparent px-4 py-3 text-base leading-relaxed outline-none md:text-sm"
+        className={cn(
+          "min-h-40 max-sm:min-h-0 resize-none bg-transparent px-4 py-3 text-base leading-relaxed outline-none md:text-sm",
+          flow ? "field-sizing-content flex-none" : "flex-1",
+        )}
       />
       {children}
       {toolbar(

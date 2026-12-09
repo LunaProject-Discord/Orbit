@@ -48,11 +48,13 @@ function Harness({
   accounts = [account],
   initial = () => newDraft(account.id),
   docked = false,
+  flow = false,
 }: {
   onDraft: (draft: ComposeDraft) => void;
   accounts?: Account[];
   initial?: () => ComposeDraft;
   docked?: boolean;
+  flow?: boolean;
 }) {
   const [draft, setDraft] = useState<ComposeDraft>(initial);
   onDraft(draft);
@@ -66,6 +68,7 @@ function Harness({
       saveProblem={null}
       contentVersion={0}
       docked={docked}
+      flow={flow}
       onOpenChange={() => {}}
       onChange={setDraft}
       onBeforeSend={async () => {}}
@@ -376,6 +379,56 @@ describe("ComposeWindow をメールを表示する部分に置く (docked)", ()
     expect(section.className).toContain("fixed");
     expect(
       container.querySelector('[aria-label="作成画面を折りたたむ"]'),
+    ).not.toBeNull();
+  });
+});
+
+describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(async () => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <Harness
+          docked
+          flow
+          onDraft={() => {}}
+          initial={() => ({
+            ...newDraft(account.id),
+            mode: "reply",
+            html: '<div>本文</div><div data-quote=""><blockquote>引用</blockquote></div>',
+          })}
+        />,
+      );
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it("引用を隠し、「…」で出し入れする。入力欄は中でスクロールしない", async () => {
+    const editor = container.querySelector<HTMLElement>('[role="textbox"]');
+    expect(editor?.className).toContain("[&_[data-quote]]:hidden");
+    expect(editor?.className).not.toContain("overflow-y-auto");
+    // 隠しても本文には残る (送信される)。
+    expect(editor?.querySelector("[data-quote]")).not.toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="引用を表示"]',
+    );
+    expect(toggle).not.toBeNull();
+    await act(async () => toggle?.click());
+    expect(editor?.className).not.toContain("[&_[data-quote]]:hidden");
+    expect(
+      container.querySelector('button[aria-label="引用を隠す"]'),
     ).not.toBeNull();
   });
 });
