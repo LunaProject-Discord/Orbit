@@ -1196,6 +1196,14 @@ function ReadingPage() {
               set({ messageHeader: collapsed ? "collapsed" : "expanded" })
             }
           />
+          {isDesktopApp() && (
+            <SwitchRow
+              label="メールをいつも新しいウィンドウで開く"
+              description="メール一覧でメールを押すと、このウィンドウの中ではなく新しいウィンドウで開きます。キーで前後のメールへ移るときは、このウィンドウの中で開きます。"
+              checked={preferences.messageInNewWindow}
+              onChange={(messageInNewWindow) => set({ messageInNewWindow })}
+            />
+          )}
           <SwitchRow
             label="簡易返信欄"
             description="メールの下に、すぐに返信を書ける欄を表示します。"

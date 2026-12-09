@@ -84,6 +84,8 @@ export type Preferences = {
   bodyAutoFit: boolean;
   /** メールの下に簡易返信欄を出す。 */
   quickReply: boolean;
+  /** 一覧でメールを開くとき、いつも新しいウィンドウで開く (デスクトップ版だけ。ほかでは無視する)。 */
+  messageInNewWindow: boolean;
   /** 画面の切り替えなどの動き。system は端末の設定に従う。 */
   motion: "system" | "off";
   /** 1 文字のショートカットキーを使う。 */
@@ -133,6 +135,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   messageHeader: "collapsed",
   bodyAutoFit: true,
   quickReply: true,
+  messageInNewWindow: false,
   motion: "system",
   shortcuts: true,
   trackpadSwipe: true,
