@@ -295,9 +295,13 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
     expect(failedJson.account).toMatchObject({ calendarEnabled: false });
   });
 
-  it("テストは保存しない。パスワードを省くと保存済みのものを使う", async () => {
+  it("テストは保存しない。同じサーバーなら、パスワードを省くと保存済みのものを使う", async () => {
     const id = await addAccount(userId, "test@old.example");
-    const response = await request("POST", `/accounts/${id}/server/test`, body);
+    const response = await request("POST", `/accounts/${id}/server/test`, {
+      imap: { host: "imap.old.example", port: 993, secure: true },
+      smtp: { host: "smtp.old.example", port: 587, secure: false },
+      username: "me@new.example",
+    });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
@@ -305,10 +309,26 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
       smtp: { ok: true },
     });
     expect(seen.imap[0]).toMatchObject({
-      host: "imap.new.example",
+      host: "imap.old.example",
       username: "me@new.example",
       password: "old-password",
     });
+    const [row] = await db.select().from(accounts).where(eq(accounts.id, id));
+    expect(row?.imapPort).toBe(143);
+  });
+
+  it("サーバーを変えるときは、保存済みのパスワードを新しいサーバーへ送らない", async () => {
+    const id = await addAccount(userId, "moved@old.example");
+    for (const [method, path] of [
+      ["POST", `/accounts/${id}/server/test`],
+      ["PUT", `/accounts/${id}/server`],
+    ] as const) {
+      const response = await request(method, path, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "password_required" });
+    }
+    expect(seen.imap).toHaveLength(0);
+    expect(seen.smtp).toHaveLength(0);
     const [row] = await db.select().from(accounts).where(eq(accounts.id, id));
     expect(row?.imapHost).toBe("imap.old.example");
   });
@@ -513,6 +533,7 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
       ...body,
       incomingProtocol: "pop3",
       imap: { host: "pop.new.example", port: 995, secure: true },
+      password: "old-password",
       pop: { leaveOnServer: false, deleteAfterDays: 7 },
     });
     expect(response.status).toBe(200);
@@ -563,6 +584,7 @@ describe.skipIf(!adminUrl)("アカウントの接続先の変更", () => {
       ...body,
       incomingProtocol: "pop3",
       imap: { host: "pop.new.example", port: 995, secure: true },
+      password: "old-password",
       pop: { leaveOnServer: false, deleteAfterDays: 7 },
     });
     expect(response.status).toBe(200);

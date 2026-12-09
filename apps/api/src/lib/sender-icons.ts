@@ -316,12 +316,19 @@ function unsafeValue(value: string): boolean {
   const lower = value.toLowerCase().replace(/\s+/g, "");
   if (/(javascript|vbscript|data):/.test(lower)) return true;
   if (lower.includes("@import") || lower.includes("expression(")) return true;
-  // url(#id) だけを許す。
-  for (const match of lower.matchAll(/url\(([^)]*)\)/g)) {
-    const inner = (match[1] ?? "").replace(/^['"]|['"]$/g, "");
+  // url(#id) だけを許す。正規表現で探すと、閉じない "url(" が大量に並んだ値で
+  // 入力の長さの 2 乗の時間がかかるので、位置を順に進めながら読む。
+  let from = 0;
+  for (;;) {
+    const start = lower.indexOf("url(", from);
+    if (start === -1) return false;
+    const end = lower.indexOf(")", start + 4);
+    // 閉じていない url( は、以降もすべて閉じていない。外部を指すものとして扱う。
+    if (end === -1) return true;
+    const inner = lower.slice(start + 4, end).replace(/^['"]|['"]$/g, "");
     if (!inner.startsWith("#")) return true;
+    from = end + 1;
   }
-  return false;
 }
 
 type XmlNode = Record<string, unknown>;
@@ -634,12 +641,39 @@ export async function fetchGravatar(
 
 type IconLink = { href: string; score: number };
 
+/** <link> のタグ 1 つとして読む長さの上限。これより長いものは読まない。 */
+const MAX_LINK_TAG = 4096;
+/** 1 ページから読む <link> の数の上限。 */
+const MAX_LINK_TAGS = 200;
+
+/**
+ * HTML から <link ...> のタグを順に取り出す。
+ * 正規表現で探すと、閉じない "<link" が大量に並んだページで入力の長さの 2 乗の時間が
+ * かかるので、位置を順に進めながら読み、1 つの長さと数に上限を置く。
+ */
+function linkTags(html: string): string[] {
+  const lower = html.toLowerCase();
+  const tags: string[] = [];
+  let from = 0;
+  while (tags.length < MAX_LINK_TAGS) {
+    const start = lower.indexOf("<link", from);
+    if (start === -1) break;
+    from = start + 5;
+    // "<linker" のような別の名前は飛ばす。
+    if (/[a-z0-9_:-]/.test(lower.charAt(from))) continue;
+    const end = lower.indexOf(">", from);
+    if (end === -1) break;
+    if (end - start <= MAX_LINK_TAG) tags.push(html.slice(start, end + 1));
+    from = end + 1;
+  }
+  return tags;
+}
+
 /** HTML の <link rel="icon"> などから、アイコンの候補を良い順に並べる。 */
 export function findIconLinks(html: string, base: string): string[] {
   const head = html.slice(0, MAX_HTML_BYTES);
   const links: IconLink[] = [];
-  for (const match of head.matchAll(/<link\b[^>]*>/gi)) {
-    const tag = match[0];
+  for (const tag of linkTags(head)) {
     const attr = (name: string) =>
       new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i")
         .exec(tag)

@@ -272,6 +272,16 @@ describe("safeReturnPath", () => {
     expect(safeReturnPath("https://example.com/")).toBeNull();
     expect(safeReturnPath("/login?next=/")).toBeNull();
   });
+
+  it("URL の解釈で消える文字を挟んだ値は通さない", () => {
+    expect(safeReturnPath("/\t/example.com/x")).toBeNull();
+    expect(safeReturnPath("/\n/example.com/x")).toBeNull();
+    expect(safeReturnPath("/\r/example.com")).toBeNull();
+    expect(safeReturnPath("/ /example.com")).toBeNull();
+    expect(safeReturnPath("/calendar?date=2026-12-09#x")).toBe(
+      "/calendar?date=2026-12-09#x",
+    );
+  });
 });
 
 describe("フォルダ以外の表示", () => {

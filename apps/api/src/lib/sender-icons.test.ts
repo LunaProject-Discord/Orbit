@@ -285,6 +285,28 @@ describe("findIconLinks", () => {
       "https://www.example.com/favicon-16.png",
     ]);
   });
+
+  it("閉じないタグが大量に並んでいても、すぐに終わる", () => {
+    const html = `${"<link ".repeat(80_000)}<linker href="/no.png" rel="icon"><link rel="icon" href="/ok.png">`;
+    const started = performance.now();
+    expect(findIconLinks(html, "https://www.example.com/")).toEqual([
+      "https://www.example.com/ok.png",
+    ]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe("sanitizeSvg の url() の確認", () => {
+  it("閉じない url( が大量に並んでいても、すぐに終わり、受け付けない値として落とす", () => {
+    const value = "url(".repeat(60_000);
+    const started = performance.now();
+    const svg = sanitizeSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg"><rect fill="${value}" stroke="url(#a) url(#b)" width="1"/></svg>`,
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(svg).not.toContain("url(url(");
+    expect(svg).toContain('stroke="url(#a) url(#b)"');
+  });
 });
 
 describe("fetchFavicon", () => {

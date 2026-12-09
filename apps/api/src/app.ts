@@ -5,7 +5,8 @@ import {
 } from "@orbit/core";
 import type { Database } from "@orbit/db";
 import { sql } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import type { AdminAuth } from "./admin-auth.js";
@@ -140,6 +141,21 @@ export type AppOptions = {
   mapTiles?: MapTileService;
 };
 
+/** 要求の本文の大きさの上限 (全体)。添付 1 件の上限 (25 MB) より少し大きくする。 */
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
+/** ログイン前に呼べる受け口の本文の上限。 */
+const MAX_PUBLIC_BODY_BYTES = 1024 * 1024;
+/** ログイン前に呼べる受け口 (本文を受け取るもの)。 */
+const PUBLIC_BODY_PATHS = [
+  "/v1/auth/*",
+  "/v1/sign-up",
+  "/v1/invitations/*",
+  "/v1/notification-actions/*",
+  "/v1/webhooks/*",
+  "/v1/admin/auth/*",
+  "/v1/admin/setup/*",
+];
+
 export function createApp({
   db,
   auth,
@@ -189,6 +205,16 @@ export function createApp({
       ],
     }),
   );
+
+  // 要求の本文の大きさの上限。上限が無いと、巨大な本文を送るだけでメモリを使い切らせられる。
+  // 全体は添付 1 件 (25 MB) が通る大きさにし、ログイン前に呼べる受け口はずっと小さくする。
+  const tooLarge = (c: Context) => c.json({ error: "payload_too_large" }, 413);
+  app.use(bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
+  const publicBodyLimit = bodyLimit({
+    maxSize: MAX_PUBLIC_BODY_BYTES,
+    onError: tooLarge,
+  });
+  for (const path of PUBLIC_BODY_PATHS) app.use(path, publicBodyLimit);
 
   app.get("/healthz", async (c) => {
     try {
