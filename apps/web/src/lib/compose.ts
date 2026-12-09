@@ -643,16 +643,56 @@ function declarationsOf(element: Element): [string, string][] {
     .filter(([name]) => name !== "");
 }
 
-/** 受信者に見せないために隠してある要素 (プレビュー用の文など)。引用には入れない。 */
+const ZERO_LENGTH = /^0+(\.0+)?(px|pt|em|rem|%)?$/;
+
+/** style の項目の値 (同じ項目が何度もあれば、後のものが効く)。 */
+function lastValue(
+  declarations: [string, string][],
+  name: string,
+): string | undefined {
+  for (let i = declarations.length - 1; i >= 0; i--) {
+    const [key, value] = declarations[i] ?? ["", ""];
+    if (key === name) return value;
+  }
+  return undefined;
+}
+
+/**
+ * 受信者に見せないために隠してある要素 (プレビュー用の文など)。引用には入れない。
+ * font-size:0 は隠す目的とは限らない (段組みのメールは列のすき間を消すために、外側の td に
+ * font-size:0 を付けて中で大きさを付け直す) ので、ここでは見ない (zeroFontOf で文字だけ落とす)。
+ * max-height:0 も、overflow:hidden が無ければ中身ははみ出して見えるので、両方あるときだけ隠す。
+ */
 function isHidden(declarations: [string, string][]): boolean {
-  return declarations.some(
-    ([name, value]) =>
-      (name === "display" && value === "none") ||
-      (name === "visibility" && value === "hidden") ||
-      (name === "opacity" && /^0(\.0+)?$/.test(value)) ||
-      ((name === "font-size" || name === "max-height") &&
-        /^0+(\.0+)?(px|pt|em|rem|%)?$/.test(value)),
+  const value = (name: string) => lastValue(declarations, name);
+  const display = value("display");
+  const visibility = value("visibility");
+  const opacity = value("opacity");
+  const maxHeight = value("max-height");
+  const overflow = value("overflow") ?? value("overflow-y");
+  return (
+    display === "none" ||
+    visibility === "hidden" ||
+    (opacity !== undefined && /^0(\.0+)?$/.test(opacity)) ||
+    (maxHeight !== undefined &&
+      ZERO_LENGTH.test(maxHeight) &&
+      (overflow === "hidden" || overflow === "clip"))
   );
+}
+
+/**
+ * 文字の大きさが 0 か。親から受け継いだ値 (inherited) を、この要素の font-size で上書きする。
+ * 0 の間は文字を落とし、中で大きさを付け直した要素の文字は残す。
+ */
+function zeroFontOf(
+  declarations: [string, string][],
+  inherited: boolean,
+): boolean {
+  const size = lastValue(declarations, "font-size");
+  if (size === undefined || size === "inherit") return inherited;
+  // 相対的な大きさ (em、%、smaller など) は 0 に掛けても 0 のまま。
+  if (inherited && /^[\d.]+(em|%)$|^(smaller|larger)$/.test(size)) return true;
+  return ZERO_LENGTH.test(size);
 }
 
 function styleAttribute(
@@ -671,12 +711,17 @@ function spanAttribute(element: Element, name: string): string {
   return /^[1-9][0-9]{0,2}$/.test(value) ? ` ${name}="${value}"` : "";
 }
 
-function sanitizeNode(parent: Node, options: SanitizeOptions): string {
+function sanitizeNode(
+  parent: Node,
+  options: SanitizeOptions,
+  zeroFont = false,
+): string {
   const allowed = options.rich ? RICH_STYLE_VALUES : STYLE_VALUES;
   let html = "";
   for (const node of parent.childNodes) {
     if (node.nodeType === 3) {
-      html += escapeHtml(node.nodeValue ?? "");
+      // 大きさ 0 の文字は見えないので入れない (段組みの列のすき間の空白など)。
+      if (!zeroFont) html += escapeHtml(node.nodeValue ?? "");
       continue;
     }
     if (node.nodeType !== 1) continue;
@@ -691,7 +736,11 @@ function sanitizeNode(parent: Node, options: SanitizeOptions): string {
       if (alt) html += escapeHtml(`[画像: ${alt}]`);
       continue;
     }
-    const inner = sanitizeNode(element, options);
+    const inner = sanitizeNode(
+      element,
+      options,
+      zeroFontOf(declarations, zeroFont),
+    );
     if (tag === "strike" || tag === "del") {
       // 取り消し線は、ブラウザーによって strike で付く。
       html += `<s${styleAttribute(declarations, allowed)}>${inner}</s>`;

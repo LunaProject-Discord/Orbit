@@ -341,6 +341,29 @@ describe("署名", () => {
 });
 
 describe("sanitizeHtml", () => {
+  it("段組みのメールの font-size:0 の外枠の中身を落とさない (返信で本文が消えた件)", () => {
+    // MJML などが作るメールは、列のすき間を消すために外側の td に font-size:0 を付ける。
+    const html = sanitizeHtml(
+      `<table><tr><td style="font-size:0px;text-align:center"> <div style="display:inline-block"><p style="font-size:16px">左の列</p></div> <div style="display:inline-block;font-size:14px"><p>右の列</p></div></td></tr></table>`,
+    );
+    expect(html).toContain("左の列");
+    expect(html).toContain("右の列");
+    // 大きさ 0 のまま置かれた空白や文字は入れない。
+    expect(
+      sanitizeHtml(
+        `<div style="font-size:0">見えない<span style="font-size:1.2em">これも</span></div><p>本文</p>`,
+      ),
+    ).toBe("<div></div><p>本文</p>");
+  });
+
+  it("隠したプレビュー文は落とし、max-height:0 は overflow:hidden のときだけ隠す", () => {
+    expect(
+      sanitizeHtml(
+        `<div style="display:none;font-size:1px;max-height:0px;opacity:0;overflow:hidden">プレビュー</div><div style="max-height:0;overflow:hidden">隠す</div><div style="max-height:0">はみ出す</div><p>本文</p>`,
+      ),
+    ).toBe("<div>はみ出す</div><p>本文</p>");
+  });
+
   it("許可した書式だけを残し、スクリプトや属性は落とす", () => {
     expect(
       sanitizeHtml(
