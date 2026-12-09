@@ -294,8 +294,21 @@ export type Account = {
    * CalDAV だけのアカウントを見分けるのに使う (calendarSourceOf)。
    */
   hasCalendarSource?: boolean;
+  /**
+   * 共有メールボックス (Microsoft 365) なら、権限を持つ親のアカウントの ID。ふつうのアカウントと
+   * 古いサーバーでは null か項目なし。
+   */
+  sharedParentId?: string | null;
+  /** 共有メールボックスから送ったメールの控えを残す場所。共有メールボックスでなければ null。 */
+  sharedSentTo?: SharedSentTo | null;
   createdAt: string;
 };
+
+/**
+ * 共有メールボックスから送ったメールの控え (送信済みアイテム) を残す場所。
+ * shared は共有メールボックスの送信済み、parent は親のアカウント (自分) の送信済み。
+ */
+export type SharedSentTo = "shared" | "parent";
 
 export type CalendarConsent = "granted" | "required" | "not_applicable";
 
@@ -1343,6 +1356,11 @@ export type OAuthLoginOptions = {
   mail?: boolean;
   /** ログインが済んだあとに開くパス。省くと受信トレイ。 */
   returnTo?: string;
+  /**
+   * ログインが済んだら足す共有メールボックス (Microsoft の再ログインだけ)。共有メールボックスの
+   * 権限も求める。
+   */
+  sharedMailbox?: { email: string; sentTo: SharedSentTo };
 };
 
 /**
@@ -1366,6 +1384,9 @@ export async function startOAuthLogin(
           ? { calendar: options.calendar }
           : {}),
         ...(options.mail !== undefined ? { mail: options.mail } : {}),
+        ...(options.sharedMailbox
+          ? { sharedMailbox: options.sharedMailbox }
+          : {}),
         // スマホアプリとデスクトップ版では、ログイン後に Web 版のページからアプリへ戻してもらう。
         ...(usesAppOAuth() ? { app: true } : {}),
       },
@@ -1416,6 +1437,11 @@ export type OAuthLoginResult = {
   calendarDisabled: boolean;
   /** ログインが済んだあとに開くパス。 */
   returnTo: string;
+  /**
+   * ログインの前に頼んだ共有メールボックスを足した結果。頼んでいなければ (古いサーバーでも) null。
+   * error は consent_required (共有の権限が許可されなかった)、mailbox_inaccessible など。
+   */
+  sharedMailbox: { account: Account } | { error: string } | null;
 };
 
 /** ログイン画面から戻ってきた code と state を渡して、アカウントを追加する。 */
@@ -1425,16 +1451,22 @@ export async function completeOAuthLogin(
   state: string,
 ): Promise<OAuthLoginResult> {
   const pending = pendingOAuthCalendar();
-  const { account, calendarGranted, calendarRequested, calendarDisabled } =
-    await apiJson<{
-      account: Account;
-      calendarGranted?: boolean;
-      calendarRequested?: boolean;
-      calendarDisabled?: boolean;
-    }>(`/v1/accounts/${provider}/complete`, {
-      method: "POST",
-      body: { code, state, ...pendingOAuthName() },
-    });
+  const {
+    account,
+    calendarGranted,
+    calendarRequested,
+    calendarDisabled,
+    sharedMailbox,
+  } = await apiJson<{
+    account: Account;
+    calendarGranted?: boolean;
+    calendarRequested?: boolean;
+    calendarDisabled?: boolean;
+    sharedMailbox?: { account: Account } | { error: string };
+  }>(`/v1/accounts/${provider}/complete`, {
+    method: "POST",
+    body: { code, state, ...pendingOAuthName() },
+  });
   return {
     account,
     calendarRequested: calendarRequested ?? pending.calendar,
@@ -1442,6 +1474,7 @@ export async function completeOAuthLogin(
     calendarGranted: calendarGranted ?? null,
     calendarDisabled: calendarDisabled === true,
     returnTo: pending.returnTo,
+    sharedMailbox: sharedMailbox ?? null,
   };
 }
 
@@ -1672,11 +1705,28 @@ export async function updateAccount(
     popDeleteAfterDays?: number | null;
     notifyNewMail?: boolean;
     composeFormat?: ComposeFormat | null;
+    sharedSentTo?: SharedSentTo;
   },
 ): Promise<Account> {
   const { account } = await apiJson<{ account: Account }>(
     `/v1/accounts/${id}`,
     { method: "PATCH", body: patch },
+  );
+  return account;
+}
+
+/**
+ * Microsoft (Graph) のアカウントに共有メールボックスを足す。親のアカウントが共有の権限に
+ * 同意していなければ ApiError (409 consent_required) になるので、startOAuthLogin に
+ * sharedMailbox を付けてログインし直してもらう。
+ */
+export async function addSharedMailbox(
+  parentId: string,
+  body: { email: string; sentTo: SharedSentTo; displayName?: string },
+): Promise<Account> {
+  const { account } = await apiJson<{ account: Account }>(
+    `/v1/accounts/${parentId}/shared-mailboxes`,
+    { method: "POST", body },
   );
   return account;
 }

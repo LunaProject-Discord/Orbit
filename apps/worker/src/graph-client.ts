@@ -59,7 +59,23 @@ type Options = {
   onThrottle?: () => void;
   /** 待ち時間の実装 (テストで差し替える)。 */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * 共有メールボックスのアドレス。渡すと、"/me/..." の呼び出しを
+   * "/users/{アドレス}/..." に置き換え、ログインした本人ではなくそのメールボックスを読み書きする。
+   */
+  mailbox?: string | null;
 };
+
+/**
+ * "/me/..." と "/me?..." の呼び出しを、共有メールボックスの "/users/{アドレス}/..." に置き換える。
+ * mailbox が無いか、それ以外の形 (完全な URL、/subscriptions など) はそのまま。
+ */
+export function mailboxPath(path: string, mailbox: string | null): string {
+  if (!mailbox) return path;
+  const match = /^\/me(?=$|[/?])/.exec(path);
+  if (!match) return path;
+  return `/users/${encodeURIComponent(mailbox)}${path.slice(match[0].length)}`;
+}
 
 /**
  * Microsoft Graph の呼び出し。トークンの付与、期限切れ時の取り直し、
@@ -70,9 +86,11 @@ export class GraphClient {
   private readonly fetchFn: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly onThrottle: (() => void) | undefined;
+  private readonly mailbox: string | null;
 
   constructor(options: Options) {
     this.onThrottle = options.onThrottle;
+    this.mailbox = options.mailbox ?? null;
     this.getToken = options.getToken;
     this.fetchFn = options.fetchFn ?? fetch;
     this.sleep =
@@ -123,7 +141,9 @@ export class GraphClient {
     timeoutMs: number,
   ): Promise<Response> {
     const raw = isRawBody(body) ? body : null;
-    const url = path.startsWith("https://") ? path : `${GRAPH_BASE}${path}`;
+    const url = path.startsWith("https://")
+      ? path
+      : `${GRAPH_BASE}${mailboxPath(path, this.mailbox)}`;
     if (!url.startsWith(`${GRAPH_BASE}/`)) {
       // 保存しておいた続きの URL が書き換えられていても、トークンを外へ送らない。
       throw new Error("Microsoft Graph 以外の URL は呼び出せません。");

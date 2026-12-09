@@ -40,6 +40,34 @@ export const MICROSOFT_CALENDAR_SCOPES = [
   "https://graph.microsoft.com/Calendars.ReadWrite",
 ];
 
+/**
+ * 共有メールボックス (Microsoft 365 の組織で、ほかの人のメールボックスに与えられた権限) を
+ * 読み書きし、そこから送るのに要る権限。職場・学校のアカウントだけにあり、個人の
+ * Microsoft アカウントでは求められないので、共有メールボックスを足すときだけ追加で求める。
+ * https://learn.microsoft.com/graph/outlook-share-messages-folders
+ */
+export const MICROSOFT_SHARED_SCOPES = [
+  "https://graph.microsoft.com/Mail.ReadWrite.Shared",
+  "https://graph.microsoft.com/Mail.Send.Shared",
+];
+
+/** 共有メールボックスの同期で、トークンの更新に求める権限 (メールの権限 + 共有の権限)。 */
+export const MICROSOFT_SHARED_SYNC_SCOPES = [
+  ...MICROSOFT_SCOPES,
+  ...MICROSOFT_SHARED_SCOPES,
+];
+
+/**
+ * 共有メールボックスから送ったメールの控え (送信済みアイテム) を残す場所。
+ * - shared: 共有メールボックスから送り (/users/{共有}/sendMail)、共有メールボックスの送信済みに残す。
+ * - parent: 自分のメールボックスから差出人を共有メールボックスにして送り (/me/sendMail)、
+ *   自分の送信済みに残す。
+ * どちらでも、「送信者として送信」と「代理人として送信」のどちらになるかは、Exchange で
+ * 与えられた権限で決まる (アプリからは選べない)。
+ * https://learn.microsoft.com/graph/outlook-send-mail-from-other-user
+ */
+export type SharedSentTo = "shared" | "parent";
+
 const STATE_CONTEXT = "microsoft-oauth-state";
 const STATE_TTL_MS = 10 * 60_000;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -70,6 +98,10 @@ type StatePayload = {
   calendar?: boolean;
   /** メールの権限を求めなかった (カレンダーだけで追加する)。古い state には無い。 */
   noMail?: boolean;
+  /** 共有メールボックスの権限 (MICROSOFT_SHARED_SCOPES) も求めた。 */
+  shared?: boolean;
+  /** ログインが済んだら足す共有メールボックス。 */
+  sharedMailbox?: { email: string; sentTo: SharedSentTo };
 };
 
 /**
@@ -87,6 +119,10 @@ export function createMicrosoftAuthorizeUrl(options: {
   calendar?: boolean;
   /** false なら、メールの権限を求めない (カレンダーだけ)。省くと求める。 */
   mail?: boolean;
+  /** true なら、共有メールボックスの権限 (MICROSOFT_SHARED_SCOPES) も求める。 */
+  shared?: boolean;
+  /** ログインが済んだら足す共有メールボックス (shared を true にして渡す)。 */
+  sharedMailbox?: { email: string; sentTo: SharedSentTo } | undefined;
   now?: number;
 }): string {
   const verifier = randomBytes(32).toString("base64url");
@@ -97,10 +133,15 @@ export function createMicrosoftAuthorizeUrl(options: {
     // 指定しないときは、state の中身を今までと同じにしておく。
     ...(options.calendar ? { calendar: true } : {}),
     ...(options.mail === false ? { noMail: true } : {}),
+    ...(options.shared ? { shared: true } : {}),
+    ...(options.shared && options.sharedMailbox
+      ? { sharedMailbox: options.sharedMailbox }
+      : {}),
   };
   const scopes = [
     ...(options.mail === false ? MICROSOFT_IDENTITY_SCOPES : MICROSOFT_SCOPES),
     ...(options.calendar ? MICROSOFT_CALENDAR_SCOPES : []),
+    ...(options.shared ? MICROSOFT_SHARED_SCOPES : []),
   ];
   const url = new URL(endpoint(options.config, "authorize"));
   url.search = new URLSearchParams({
@@ -132,7 +173,13 @@ export function openMicrosoftState(options: {
   userId: string;
   encryptionKey: Buffer;
   now?: number;
-}): { verifier: string; calendar: boolean; mail: boolean } | null {
+}): {
+  verifier: string;
+  calendar: boolean;
+  mail: boolean;
+  shared: boolean;
+  sharedMailbox: { email: string; sentTo: SharedSentTo } | null;
+} | null {
   try {
     const payload = JSON.parse(
       decryptText(options.state, options.encryptionKey, STATE_CONTEXT),
@@ -143,6 +190,8 @@ export function openMicrosoftState(options: {
       verifier: payload.verifier,
       calendar: payload.calendar === true,
       mail: payload.noMail !== true,
+      shared: payload.shared === true,
+      sharedMailbox: payload.sharedMailbox ?? null,
     };
   } catch {
     return null;
@@ -194,6 +243,14 @@ export function hasMicrosoftCalendarScope(scope: string): boolean {
 export function hasMicrosoftMailScope(scope: string): boolean {
   const granted = new Set(scope.split(/\s+/).map(scopeName));
   return granted.has(scopeName("https://graph.microsoft.com/Mail.ReadWrite"));
+}
+
+/** 共有メールボックスの権限 (MICROSOFT_SHARED_SCOPES) をすべて許可したか。 */
+export function hasMicrosoftSharedScope(scope: string): boolean {
+  const granted = new Set(scope.split(/\s+/).map(scopeName));
+  return MICROSOFT_SHARED_SCOPES.every((value) =>
+    granted.has(scopeName(value)),
+  );
 }
 
 /** 権限の名前だけを取り出す (先頭の Graph の URL を外し、大文字小文字をそろえる)。 */

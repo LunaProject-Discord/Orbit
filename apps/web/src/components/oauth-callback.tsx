@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { sharedMailboxErrorMessage } from "@/components/mail/shared-mailbox-dialog";
 import { buttonVariants } from "@/components/ui/button";
 import {
   ApiError,
@@ -87,6 +88,11 @@ export function OAuthCallback({ provider }: { provider: OAuthProvider }) {
    * このページでは追加せず、受け取った内容をアプリへ引き渡す (アプリへ戻る URL を入れる)。
    */
   const [appUrl, setAppUrl] = useState<string | null>(null);
+  /** ログインは済んだが、頼んでいた共有メールボックスを足せなかった。 */
+  const [sharedFailed, setSharedFailed] = useState<{
+    message: string;
+    returnTo: string;
+  } | null>(null);
   /**
    * カレンダーの権限を求めたのに許可されなかったとき。ログイン (追加) 自体は済んでいるので、
    * 知らせてから、戻り先へ進んでもらう。disabled は、使っていたカレンダーをサーバーがオフにしたこと。
@@ -128,6 +134,13 @@ export function OAuthCallback({ provider }: { provider: OAuthProvider }) {
     }
     completeOAuthLogin(provider, code, state)
       .then((result) => {
+        if (result.sharedMailbox && "error" in result.sharedMailbox) {
+          setSharedFailed({
+            message: sharedMailboxErrorMessage(result.sharedMailbox.error),
+            returnTo: result.returnTo,
+          });
+          return;
+        }
         if (
           result.calendarDisabled ||
           (result.calendarRequested && result.calendarGranted === false)
@@ -155,6 +168,25 @@ export function OAuthCallback({ provider }: { provider: OAuthProvider }) {
         <a href={appUrl} className={buttonVariants()}>
           Orbit に戻る
         </a>
+      </main>
+    );
+  }
+
+  if (sharedFailed) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+        <h1 className="font-semibold text-xl">
+          共有メールボックスを追加できませんでした
+        </h1>
+        <p role="alert" className="max-w-md text-muted-foreground text-sm">
+          {name} へのログインは済みました。{sharedFailed.message}
+        </p>
+        <Link
+          href={sharedFailed.returnTo}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          {sharedFailed.returnTo === "/" ? "受信トレイに戻る" : "設定に戻る"}
+        </Link>
       </main>
     );
   }

@@ -4154,11 +4154,13 @@ const MailView = memo(function MailView({
       }
       onReauth={handleReauth}
       onAccountUpdated={(account) =>
-        setAccounts(
-          (current) =>
-            current?.map((item) => (item.id === account.id ? account : item)) ??
-            null,
-        )
+        setAccounts((current) => {
+          if (!current) return null;
+          // 設定で足したアカウント (共有メールボックス) は、末尾に加える。
+          return current.some((item) => item.id === account.id)
+            ? current.map((item) => (item.id === account.id ? account : item))
+            : [...current, account];
+        })
       }
       onSignOut={() => {
         // ログアウトしたあとに別の利用者がログインしても、この表示には戻さない。

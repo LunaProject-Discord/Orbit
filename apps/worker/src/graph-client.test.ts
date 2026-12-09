@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GraphClient, GraphError } from "./graph-client.js";
+import { GraphClient, GraphError, mailboxPath } from "./graph-client.js";
 
 type Call = { url: string; headers: Record<string, string> };
 
@@ -99,5 +99,51 @@ describe("GraphClient", () => {
       client.get("https://graph.microsoft.com.example.com/v1.0/me"),
     ).rejects.toThrow();
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("mailboxPath (共有メールボックス)", () => {
+  it("/me の呼び出しを /users/{アドレス} に置き換える", () => {
+    expect(mailboxPath("/me/mailFolders?$top=1", "team@example.com")).toBe(
+      "/users/team%40example.com/mailFolders?$top=1",
+    );
+    expect(mailboxPath("/me/sendMail", "team@example.com")).toBe(
+      "/users/team%40example.com/sendMail",
+    );
+    expect(mailboxPath("/me?$select=mail", "a+b@example.com")).toBe(
+      "/users/a%2Bb%40example.com?$select=mail",
+    );
+  });
+
+  it("共有メールボックスでないときと、/me で始まらない呼び出しはそのまま", () => {
+    expect(mailboxPath("/me/mailFolders", null)).toBe("/me/mailFolders");
+    expect(mailboxPath("/subscriptions", "team@example.com")).toBe(
+      "/subscriptions",
+    );
+    expect(mailboxPath("/messages/me", "team@example.com")).toBe(
+      "/messages/me",
+    );
+    expect(mailboxPath("/meetings", "team@example.com")).toBe("/meetings");
+  });
+
+  it("GraphClient に渡すと、共有メールボックスの URL で呼び出す", async () => {
+    const urls: string[] = [];
+    const client = new GraphClient({
+      getToken: async () => "token",
+      mailbox: "team@example.com",
+      fetchFn: (async (url: unknown) => {
+        urls.push(String(url));
+        return Response.json({ value: [] });
+      }) as typeof fetch,
+    });
+    await client.get("/me/mailFolders/inbox");
+    // 差分取得の続き (完全な URL) は、Graph が返したまま使う。
+    await client.get(
+      "https://graph.microsoft.com/v1.0/users/team%40example.com/messages/delta?$deltatoken=x",
+    );
+    expect(urls).toEqual([
+      "https://graph.microsoft.com/v1.0/users/team%40example.com/mailFolders/inbox",
+      "https://graph.microsoft.com/v1.0/users/team%40example.com/messages/delta?$deltatoken=x",
+    ]);
   });
 });

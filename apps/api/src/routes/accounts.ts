@@ -20,15 +20,19 @@ import {
   hasGoogleProfileScope,
   hasMicrosoftCalendarScope,
   hasMicrosoftMailScope,
+  hasMicrosoftSharedScope,
   ICLOUD_CALDAV_URL,
   IMIP_OUTBOX_KIND,
   MAIL_PROVIDER_PRESETS,
   MAX_ACCOUNT_PHOTO_BYTES,
+  MICROSOFT_SHARED_SYNC_SCOPES,
   MicrosoftOAuthError,
   openGoogleState,
   openMicrosoftState,
   providerOfImapHost,
+  refreshMicrosoftToken,
   resolvesToPrivateAddress,
+  type SharedSentTo,
 } from "@orbit/core";
 import {
   type AccountPhotoSource,
@@ -48,6 +52,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notInArray,
@@ -148,6 +153,18 @@ const microsoftAuthorizeBody = z.object({
    * ときは求める。false で追加すると、カレンダーだけのアカウントになる (calendar: true が要る)。
    */
   mail: z.boolean().optional(),
+  /**
+   * 共有メールボックスの権限も求める (Microsoft だけ)。省くと、再ログインでは共有メールボックスを
+   * 足しているアカウントだけ求める (使っている権限を失わないように)。
+   */
+  shared: z.boolean().optional(),
+  /** ログインが済んだら足す共有メールボックス (Microsoft の再ログインだけ)。 */
+  sharedMailbox: z
+    .object({
+      email: z.email().max(320),
+      sentTo: z.enum(["shared", "parent"]),
+    })
+    .optional(),
 });
 
 /**
@@ -306,8 +323,17 @@ const updateAccountBody = z
      * 409 consent_required (authorize に calendar: true を付けてログインし直してもらう)。
      */
     calendarEnabled: z.boolean().optional(),
+    /** 共有メールボックスから送ったメールの控えを残す場所。共有メールボックスでだけ変えられる。 */
+    sharedSentTo: z.enum(["shared", "parent"]).optional(),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined));
+
+const sharedMailboxBody = z.object({
+  email: z.email().max(320),
+  /** 送ったメールの控えを残す場所。省くと共有メールボックスの送信済み。 */
+  sentTo: z.enum(["shared", "parent"]).optional(),
+  displayName: z.string().trim().max(200).optional(),
+});
 
 const orderBody = z.object({
   /** 上から順に並べたいアカウントの ID。 */
@@ -347,6 +373,8 @@ const publicColumns = {
   mailEnabled: accounts.mailEnabled,
   calendarEnabled: accounts.calendarEnabled,
   calendarError: accounts.calendarError,
+  sharedParentId: accounts.sharedParentId,
+  sharedSentTo: accounts.sharedSentTo,
   createdAt: accounts.createdAt,
 };
 
@@ -376,8 +404,11 @@ export function calendarConsentOf(
   row: Pick<
     typeof accounts.$inferSelect,
     "provider" | "authType" | "protocol" | "oauthScopes"
-  >,
+  > &
+    Partial<Pick<typeof accounts.$inferSelect, "sharedParentId">>,
 ): CalendarConsent {
+  // 共有メールボックスはメールだけ (カレンダーは扱わない)。
+  if (row.sharedParentId) return "not_applicable";
   if (row.protocol === "graph") {
     return row.oauthScopes && hasMicrosoftCalendarScope(row.oauthScopes)
       ? "granted"
@@ -422,8 +453,11 @@ export function photoConsentOf(
   row: Pick<
     typeof accounts.$inferSelect,
     "provider" | "authType" | "protocol" | "oauthScopes"
-  >,
+  > &
+    Partial<Pick<typeof accounts.$inferSelect, "sharedParentId">>,
 ): CalendarConsent {
+  // 共有メールボックスの写真は、ログインした本人の権限では取れない。
+  if (row.sharedParentId) return "not_applicable";
   if (row.protocol === "graph") return "granted";
   if (row.provider === "gmail" && row.authType === "oauth2") {
     return row.oauthScopes && hasGoogleProfileScope(row.oauthScopes)
@@ -443,8 +477,11 @@ export function mailConsentOf(
   row: Pick<
     typeof accounts.$inferSelect,
     "provider" | "authType" | "protocol" | "oauthScopes"
-  >,
+  > &
+    Partial<Pick<typeof accounts.$inferSelect, "sharedParentId">>,
 ): CalendarConsent {
+  // 共有メールボックスは、足したときに親の権限を確かめている。
+  if (row.sharedParentId) return "granted";
   if (row.protocol === "graph") {
     // 古いアカウントは scope を保存していない。メールの権限で追加していたので許可済みとみなす。
     return !row.oauthScopes || hasMicrosoftMailScope(row.oauthScopes)
@@ -594,6 +631,140 @@ export function accountRoutes(
     })().catch((error) => {
       console.error("アカウントの写真を取得できませんでした。", error);
     });
+  }
+
+  /**
+   * 共有メールボックスを、親の Microsoft アカウントの下に足す。親のトークンで共有メールボックスの
+   * 受信トレイを読めるか確かめてから、別のアカウントとして保存する (同期は親のトークンで行う)。
+   * accessToken を省くと、親のリフレッシュトークンで共有の権限付きのトークンを取る。
+   */
+  async function addSharedMailbox(
+    parent: {
+      id: string;
+      userId: string;
+      email: string;
+      credentialsEncrypted: string;
+    },
+    input: { email: string; sentTo: SharedSentTo; displayName?: string },
+    accessToken?: string,
+  ): Promise<
+    | { account: AccountColumns }
+    | {
+        error:
+          | "consent_required"
+          | "mailbox_inaccessible"
+          | "account_exists"
+          | "same_as_parent"
+          | "connection_failed"
+          | "microsoft_not_configured";
+        detail?: string;
+      }
+  > {
+    const email = input.email.trim();
+    if (email.toLowerCase() === parent.email.toLowerCase()) {
+      return { error: "same_as_parent" };
+    }
+    let token = accessToken;
+    if (!token) {
+      if (!microsoft) return { error: "microsoft_not_configured" };
+      const credentials = decryptCredentials(
+        parent.credentialsEncrypted,
+        encryptionKey,
+        parent.userId,
+      );
+      if (credentials.type !== "oauth2") return { error: "consent_required" };
+      try {
+        const tokens = await refreshMicrosoftToken(
+          microsoft.config,
+          credentials.refreshToken,
+          fetchImpl,
+          MICROSOFT_SHARED_SYNC_SCOPES,
+        );
+        if (tokens.scope && !hasMicrosoftSharedScope(tokens.scope)) {
+          return { error: "consent_required" };
+        }
+        token = tokens.accessToken;
+      } catch (error) {
+        // 共有の権限に同意していない (invalid_grant / consent_required など) か、親のトークンが失効した。
+        if (error instanceof MicrosoftOAuthError) {
+          return { error: "consent_required", detail: error.message };
+        }
+        return {
+          error: "connection_failed",
+          detail: error instanceof Error ? error.message : "",
+        };
+      }
+    }
+    try {
+      const response = await fetchImpl(
+        `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(email)}/mailFolders/inbox?$select=id`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      await response.body?.cancel().catch(() => {});
+      if ([400, 401, 403, 404].includes(response.status)) {
+        // アドレスの誤り、メールボックスの権限 (フル アクセス) が無いなど。
+        return { error: "mailbox_inaccessible" };
+      }
+      if (!response.ok) {
+        return {
+          error: "connection_failed",
+          detail: `HTTP ${response.status}`,
+        };
+      }
+    } catch (error) {
+      return {
+        error: "connection_failed",
+        detail: error instanceof Error ? error.message : "",
+      };
+    }
+    const row = await db.transaction(async (tx) => {
+      const [same] = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.userId, parent.userId),
+            sql`lower(${accounts.email}) = ${email.toLowerCase()}`,
+          ),
+        )
+        .limit(1);
+      if (same) return null;
+      const [inserted] = await tx
+        .insert(accounts)
+        .values({
+          userId: parent.userId,
+          email,
+          displayName: input.displayName?.trim() || null,
+          provider: "microsoft",
+          authType: "oauth2",
+          protocol: "graph",
+          username: email,
+          // 同期では使わない (毎回、親の最新の認証情報を読む)。列が必須なので親の写しを入れておく。
+          credentialsEncrypted: parent.credentialsEncrypted,
+          sharedParentId: parent.id,
+          sharedSentTo: input.sentTo,
+          mailEnabled: true,
+          calendarEnabled: false,
+        })
+        .onConflictDoNothing()
+        .returning(accountColumns);
+      if (!inserted) return null;
+      await tx.insert(changes).values({
+        userId: parent.userId,
+        entity: "account",
+        entityId: inserted.id,
+        op: "upsert",
+      });
+      await tx.execute(
+        sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${inserted.id})`,
+      );
+      return inserted;
+    });
+    if (!row) return { error: "account_exists" };
+    return { account: row };
   }
 
   /** 受信のサーバー (IMAP または POP3) へ、実際にログインできるかを確かめる。 */
@@ -1014,32 +1185,57 @@ export function accountRoutes(
         email,
         calendar,
         mail,
+        shared,
+        sharedMailbox,
       } = c.req.valid("json");
       const user = c.var.user;
       let loginHint: string | undefined = email;
       let withCalendar = calendar === true;
       let withMail = mail !== false;
+      let withShared = shared === true || sharedMailbox !== undefined;
+      // 共有メールボックスは再ログインのときだけ足せる (親のアカウントが要る)。
+      if (sharedMailbox && !accountId) {
+        return c.json({ error: "account_required" }, 400);
+      }
       if (accountId) {
-        const [row] = await db
-          .select({
-            email: accounts.email,
-            calendarEnabled: accounts.calendarEnabled,
-            mailEnabled: accounts.mailEnabled,
-          })
-          .from(accounts)
-          .where(
-            and(
-              eq(accounts.id, accountId),
-              eq(accounts.userId, user.id),
-              eq(accounts.protocol, "graph"),
-            ),
-          );
+        const select = (id: string) =>
+          db
+            .select({
+              id: accounts.id,
+              email: accounts.email,
+              calendarEnabled: accounts.calendarEnabled,
+              mailEnabled: accounts.mailEnabled,
+              sharedParentId: accounts.sharedParentId,
+            })
+            .from(accounts)
+            .where(
+              and(
+                eq(accounts.id, id),
+                eq(accounts.userId, user.id),
+                eq(accounts.protocol, "graph"),
+              ),
+            );
+        let [row] = await select(accountId);
+        // 共有メールボックスのログインし直しは、権限を持つ親のアカウントでログインする。
+        if (row?.sharedParentId) [row] = await select(row.sharedParentId);
         if (!row) {
           return c.json({ error: "not_found" }, 404);
         }
         loginHint = row.email;
         withCalendar = calendar ?? row.calendarEnabled;
         withMail = mail ?? row.mailEnabled;
+        if (shared === undefined && !withShared) {
+          const [child] = await db
+            .select({ id: accounts.id })
+            .from(accounts)
+            .where(eq(accounts.sharedParentId, row.id))
+            .limit(1);
+          withShared = child !== undefined;
+        }
+      }
+      // 共有メールボックスはメールの権限の上に成り立つ。
+      if (withShared && !withMail) {
+        return c.json({ error: "mail_required" }, 400);
       }
       // メールもカレンダーも求めないログインでは、何も使えない。
       if (!withMail && !withCalendar) {
@@ -1053,6 +1249,13 @@ export function accountRoutes(
         loginHint,
         calendar: withCalendar,
         mail: withMail,
+        shared: withShared,
+        sharedMailbox: sharedMailbox
+          ? {
+              email: sharedMailbox.email.trim(),
+              sentTo: sharedMailbox.sentTo,
+            }
+          : undefined,
       });
       return c.json({ url: markAppState(url, fromApp) });
     },
@@ -1145,6 +1348,8 @@ export function accountRoutes(
               eq(accounts.userId, user.id),
               // Microsoft のアドレスは大文字と小文字を区別しない。
               sql`lower(${accounts.email}) = ${profile.email.toLowerCase()}`,
+              // 共有メールボックスにはログインできないので、相手にしない。
+              isNull(accounts.sharedParentId),
             ),
           );
         // 同じアドレスのアカウントが複数あれば、Microsoft Graph のものを選ぶ。
@@ -1187,6 +1392,30 @@ export function accountRoutes(
           op: "upsert",
         });
         await tx.execute(sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${row.id})`);
+        if (existing) {
+          // 親のログインし直しで、止まっていた共有メールボックスの同期も再開する。
+          const children = await tx
+            .update(accounts)
+            .set({ status: "active", lastError: null })
+            .where(
+              and(
+                eq(accounts.sharedParentId, row.id),
+                eq(accounts.status, "auth_required"),
+              ),
+            )
+            .returning({ id: accounts.id });
+          for (const child of children) {
+            await tx.insert(changes).values({
+              userId: user.id,
+              entity: "account",
+              entityId: child.id,
+              op: "upsert",
+            });
+            await tx.execute(
+              sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${child.id})`,
+            );
+          }
+        }
         return {
           account: row,
           created: !existing,
@@ -1201,6 +1430,31 @@ export function accountRoutes(
         kind: "microsoft",
         accessToken,
       });
+      // ログインの前に頼まれていた共有メールボックスを足す。
+      let sharedMailbox:
+        | { account: ReturnType<typeof publicAccount> }
+        | { error: string }
+        | undefined;
+      if (opened.sharedMailbox) {
+        if (!hasMicrosoftSharedScope(scope)) {
+          sharedMailbox = { error: "consent_required" };
+        } else {
+          const added = await addSharedMailbox(
+            {
+              id: result.account.id,
+              userId: user.id,
+              email: result.account.email,
+              credentialsEncrypted,
+            },
+            opened.sharedMailbox,
+            accessToken,
+          );
+          sharedMailbox =
+            "account" in added
+              ? { account: publicAccount(added.account) }
+              : { error: added.error };
+        }
+      }
       return c.json(
         {
           account: publicAccount(result.account),
@@ -1208,6 +1462,7 @@ export function accountRoutes(
           calendarRequested: opened.calendar,
           calendarDisabled: result.calendarDisabled,
           mailGranted,
+          ...(sharedMailbox ? { sharedMailbox } : {}),
         },
         result.created ? 201 : 200,
       );
@@ -1490,11 +1745,16 @@ export function accountRoutes(
               imapHost: accounts.imapHost,
               mailEnabled: accounts.mailEnabled,
               calendarEnabled: accounts.calendarEnabled,
+              sharedParentId: accounts.sharedParentId,
             })
             .from(accounts)
             .where(and(eq(accounts.id, id), eq(accounts.userId, user.id)))
             .for("update");
           if (!current) return null;
+          // 共有メールボックスはメールだけ。
+          if (body.calendarEnabled === true && current.sharedParentId) {
+            return "calendar_unavailable" as const;
+          }
           if (
             body.calendarEnabled === true &&
             calendarConsentOf(current) === "required"
@@ -1571,6 +1831,9 @@ export function accountRoutes(
             ...(body.popDeleteAfterDays !== undefined
               ? { popDeleteAfterDays: body.popDeleteAfterDays }
               : {}),
+            ...(body.sharedSentTo !== undefined
+              ? { sharedSentTo: body.sharedSentTo }
+              : {}),
           })
           .where(
             and(
@@ -1588,6 +1851,10 @@ export function accountRoutes(
                 body.popDeleteAfterDays !== undefined
                 ? eq(accounts.protocol, "pop3")
                 : undefined,
+              // 控えの置き場所は共有メールボックスにしか無い。
+              body.sharedSentTo !== undefined
+                ? isNotNull(accounts.sharedParentId)
+                : undefined,
             ),
           )
           .returning(accountColumns);
@@ -1597,7 +1864,8 @@ export function accountRoutes(
           body.allowLegacyTls !== undefined ||
           body.pushConnections !== undefined ||
           body.popLeaveOnServer !== undefined ||
-          body.popDeleteAfterDays !== undefined
+          body.popDeleteAfterDays !== undefined ||
+          body.sharedSentTo !== undefined
         ) {
           // 同期ワーカーが、新しい設定でつなぎ直す (メールとカレンダーの同期の起動と停止も)。
           await tx.execute(sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${id})`);
@@ -1630,7 +1898,8 @@ export function accountRoutes(
         account === "consent_required" ||
         account === "mail_unavailable" ||
         account === "mail_consent_required" ||
-        account === "feature_required"
+        account === "feature_required" ||
+        account === "calendar_unavailable"
       ) {
         return c.json({ error: account }, 409);
       }
@@ -1818,22 +2087,106 @@ export function accountRoutes(
     },
   );
 
+  /**
+   * Microsoft (Graph) のアカウントに、共有メールボックスを足す。親のアカウントが共有の権限
+   * (MICROSOFT_SHARED_SCOPES) に同意していなければ 409 consent_required を返すので、
+   * authorize に sharedMailbox を付けてログインし直してもらう (ログイン後に足される)。
+   */
+  app.post(
+    "/:id/shared-mailboxes",
+    zValidator("param", idParam),
+    zValidator("json", sharedMailboxBody),
+    async (c) => {
+      if (!microsoft) {
+        return c.json({ error: "microsoft_not_configured" }, 503);
+      }
+      const { id } = c.req.valid("param");
+      const body = c.req.valid("json");
+      const user = c.var.user;
+      const [parent] = await db
+        .select({
+          id: accounts.id,
+          userId: accounts.userId,
+          email: accounts.email,
+          credentialsEncrypted: accounts.credentialsEncrypted,
+          oauthScopes: accounts.oauthScopes,
+          mailEnabled: accounts.mailEnabled,
+          status: accounts.status,
+        })
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.id, id),
+            eq(accounts.userId, user.id),
+            eq(accounts.protocol, "graph"),
+            isNull(accounts.sharedParentId),
+          ),
+        );
+      if (!parent) return c.json({ error: "not_found" }, 404);
+      if (!parent.mailEnabled) {
+        return c.json({ error: "mail_required" }, 409);
+      }
+      // 記録した権限に共有の権限が無ければ、トークンを取りに行く前にログインし直してもらう。
+      if (
+        !parent.oauthScopes ||
+        !hasMicrosoftSharedScope(parent.oauthScopes) ||
+        parent.status === "auth_required"
+      ) {
+        return c.json({ error: "consent_required" }, 409);
+      }
+      const added = await addSharedMailbox(parent, {
+        email: body.email,
+        sentTo: body.sentTo ?? "shared",
+        ...(body.displayName ? { displayName: body.displayName } : {}),
+      });
+      if ("account" in added) {
+        return c.json({ account: publicAccount(added.account) }, 201);
+      }
+      const status =
+        added.error === "consent_required" || added.error === "account_exists"
+          ? 409
+          : added.error === "microsoft_not_configured"
+            ? 503
+            : added.error === "connection_failed"
+              ? 502
+              : 422;
+      return c.json(
+        {
+          error: added.error,
+          ...(added.detail ? { detail: added.detail } : {}),
+        },
+        status,
+      );
+    },
+  );
+
   app.delete("/:id", zValidator("param", idParam), async (c) => {
     const { id } = c.req.valid("param");
     const user = c.var.user;
     const deleted = await db.transaction(async (tx) => {
+      // 親を消すと共有メールボックスも消える (外部キーの cascade)。端末にも消えたことを知らせる。
+      const children = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(
+          and(eq(accounts.sharedParentId, id), eq(accounts.userId, user.id)),
+        );
       const [row] = await tx
         .delete(accounts)
         .where(and(eq(accounts.id, id), eq(accounts.userId, user.id)))
         .returning({ id: accounts.id });
       if (!row) return false;
-      await tx.insert(changes).values({
-        userId: user.id,
-        entity: "account",
-        entityId: id,
-        op: "delete",
-      });
-      await tx.execute(sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${id})`);
+      for (const deletedId of [id, ...children.map((child) => child.id)]) {
+        await tx.insert(changes).values({
+          userId: user.id,
+          entity: "account",
+          entityId: deletedId,
+          op: "delete",
+        });
+        await tx.execute(
+          sql`select pg_notify(${CHANNEL_ACCOUNTS}, ${deletedId})`,
+        );
+      }
       return true;
     });
     if (!deleted) {
