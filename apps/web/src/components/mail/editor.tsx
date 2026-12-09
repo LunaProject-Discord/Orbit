@@ -861,12 +861,14 @@ export function Editor({
         onInput={handleInput}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
+        // 元のメールの見た目のまま引用した部分 (data-original) は、作成画面の表の余白や
+        // ダークテーマの文字色を当てず、白地に元の色で見せる (lib/original-style.ts)。
         // 本文の中のリンクを押しても、ページを移動しない。
         onClick={(event) => {
           if ((event.target as HTMLElement).closest("a"))
             event.preventDefault();
         }}
-        className="min-h-40 max-sm:min-h-0 flex-1 overflow-y-auto break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td]:pr-3 [&_td]:align-top [&_th]:pr-3 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900"
+        className="min-h-40 max-sm:min-h-0 flex-1 overflow-y-auto break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td:not([data-original]_td)]:pr-3 [&_td:not([data-original]_td)]:align-top [&_th:not([data-original]_th)]:pr-3 [&_th:not([data-original]_th)]:text-left [&_[data-original]]:max-w-full [&_[data-original]]:overflow-x-auto [&_[data-original]]:text-neutral-900 dark:[&_[data-original]]:rounded-md dark:[&_[data-original]]:bg-white dark:[&_[data-original]]:p-2 [&_[data-original]_img]:inline [&_img[data-orbit-src]]:bg-neutral-200 [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900"
       />
       <PopoverPrimitive.Root
         open={miniOpen}

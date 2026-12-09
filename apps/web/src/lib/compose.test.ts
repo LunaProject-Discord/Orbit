@@ -13,6 +13,7 @@ import {
   replaceSignature,
   replaceTextSignature,
   resolveRecipients,
+  restoreDeferredImages,
   sanitizeHtml,
   senderAccount,
   textToHtml,
@@ -548,5 +549,113 @@ describe("署名の電話リンク (送信と下書きの保存)", () => {
     const input = draftSaveInput(newDraft("acc1", signature), null);
     expect(input.html).toContain('href="tel:0312345678"');
     expect(input.html).not.toContain("https://tel:");
+  });
+});
+
+describe("元のメールの見た目のまま引用する", () => {
+  const newsletter = `<html><body bgcolor="#f4f4f4" style="color:#333333;font-family:'Hiragino Sans', Arial"><table width="600" cellpadding="0" cellspacing="0" align="center" bgcolor="#ffffff" style="position:absolute;z-index:99"><tr><td style="font-size:0;padding:20px 10px;background:#123456;color:#ffffff;border-bottom:1px solid #dddddd"><img src="https://example.com/logo.png" alt="ロゴ" width="200" style="display:block;border:0"><div style="font-size:16px;margin:-50px 0 0 0;background:url(https://evil.example/x.png);width:expression(alert(1))">お知らせ</div></td></tr></table><img src="https://example.com/open.gif" width="1" height="1"><img src="cid:sig@example" alt="署名"></body></html>`;
+
+  it("色・背景色・表の幅・画像を残し、危ない指定は落とす", () => {
+    const html = sanitizeHtml(newsletter, { original: true });
+    // body の背景色・文字色・フォントは外側の目印の要素に移す。
+    expect(html).toMatch(
+      /^<div data-original="" style="background-color:#f4f4f4;color:#333333;font-family:'hiragino sans', arial">/,
+    );
+    expect(html).toContain(
+      '<table width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" align="center">',
+    );
+    expect(html).toContain("background-color:#123456");
+    expect(html).toContain("border-bottom:1px solid #dddddd");
+    expect(html).toContain(
+      '<img src="https://example.com/logo.png" alt="ロゴ" width="200"',
+    );
+    expect(html).toContain("お知らせ");
+    for (const unsafe of [
+      "position",
+      "z-index",
+      "-50px",
+      "url(",
+      "expression",
+    ]) {
+      expect(html).not.toContain(unsafe);
+    }
+    // 埋め込み画像 (cid:) は返信に入らないので、説明の文字にする。
+    expect(html).toContain("[画像: 署名]");
+    expect(html).not.toContain("cid:");
+  });
+
+  it("外部の画像を表示していないメールでは、作成画面で読み込まず、送るときに戻す", () => {
+    const html = sanitizeHtml(newsletter, {
+      original: true,
+      deferImages: true,
+    });
+    expect(html).toContain(
+      '<img data-orbit-src="https://example.com/logo.png"',
+    );
+    expect(html).not.toContain(' src="https://example.com/logo.png"');
+    // 作成画面で保存し直しても、後回しのまま残る。
+    const saved = sanitizeHtml(`<div>返事</div>${html}`, { rich: true });
+    expect(saved).toContain('data-orbit-src="https://example.com/logo.png"');
+    expect(restoreDeferredImages(saved)).toContain(
+      'src="https://example.com/logo.png"',
+    );
+    expect(restoreDeferredImages(saved)).not.toContain("data-orbit-src");
+  });
+
+  it("http の画像は、作成画面では読み込まない", () => {
+    const html = sanitizeHtml('<img src="http://example.com/a.png" alt="a">', {
+      original: true,
+    });
+    expect(html).toContain('data-orbit-src="http://example.com/a.png"');
+  });
+
+  it("作成画面で保存・送信するときも、引用の見た目を保つ (目印の外は今までどおり)", () => {
+    const quoted = sanitizeHtml(newsletter, { original: true });
+    const saved = sanitizeHtml(
+      `<div style="width:900px;color:#ff0000">自分の文</div>${quoted}`,
+      { rich: true },
+    );
+    expect(saved).toContain('<div style="color:#ff0000">自分の文</div>');
+    expect(saved).toContain("background-color:#123456");
+    expect(saved).toContain('<img src="https://example.com/logo.png"');
+    // 保存し直しても変わらない。
+    expect(sanitizeHtml(saved, { rich: true })).toBe(saved);
+  });
+
+  it("返信の下書きに、追跡用の画像を外して見た目のまま引用する", () => {
+    const draft = buildDraftFrom(
+      "reply",
+      { ...original, bodyHtml: newsletter },
+      accounts,
+      [],
+      { original: true, loadImages: true },
+    );
+    expect(draft.html).toContain("<blockquote");
+    expect(draft.html).toContain("<div data-original=");
+    expect(draft.html).toContain('src="https://example.com/logo.png"');
+    expect(draft.html).not.toContain("open.gif");
+    // オフなら今までどおり文字と簡単な書式だけ。
+    const plain = buildDraftFrom(
+      "reply",
+      { ...original, bodyHtml: newsletter },
+      accounts,
+    );
+    expect(plain.html).not.toContain("data-original");
+    expect(plain.html).not.toContain("<img");
+    expect(plain.html).toContain("[画像: ロゴ]");
+  });
+
+  it("送る本文では、後回しにした画像を読み込める形に戻す", () => {
+    const draft = buildDraftFrom(
+      "forward",
+      { ...original, bodyHtml: newsletter },
+      accounts,
+      [],
+      { original: true, loadImages: false },
+    );
+    expect(draft.html).toContain("data-orbit-src");
+    const body = draftBody(draft);
+    expect(body.html).toContain('src="https://example.com/logo.png"');
+    expect(body.html).not.toContain("data-orbit-src");
   });
 });

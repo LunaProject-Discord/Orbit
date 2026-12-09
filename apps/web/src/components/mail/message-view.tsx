@@ -188,6 +188,7 @@ import {
   type PrintableMessage,
   printHtml,
 } from "@/lib/print-message";
+import { rememberImageLevel } from "@/lib/quote-image-level";
 import {
   higherImageLevel,
   type ImageLevel,
@@ -2441,6 +2442,10 @@ function MessageContent({
       ? higherImageLevel(startLevel, raised.level)
       : startLevel;
   const showImages = imageLevel !== "none";
+  // 返信・転送で見た目のまま引用するとき、作成画面で画像を読み込むかに使う。
+  useEffect(() => {
+    rememberImageLevel(message.id, imageLevel);
+  }, [message.id, imageLevel]);
   const blockedImages = message.imageCheck?.blocked;
   // 追跡用の画像を外す。埋め込み画像 (cid:) の差し替えより前に、元の本文に対して行う
   // (結果が埋め込み画像の届き具合に左右されず、届くたびに読み直さずに済む)。
