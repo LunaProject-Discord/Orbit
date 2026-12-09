@@ -317,6 +317,35 @@ describe.skipIf(!adminUrl)("共有メールボックス", () => {
     expect(row?.oauthScopes).toBe(SHARED_SCOPE);
   });
 
+  it("Microsoft のアカウントが無くても、ログインで追加したアカウントの下に足す", async () => {
+    accessible.add("team6@contoso.example");
+    const { state, scope } = await authorize({
+      sharedMailbox: {
+        email: "team6@contoso.example",
+        sentTo: "shared",
+        displayName: "窓口",
+      },
+    });
+    expect(scope.split(" ")).toEqual(
+      expect.arrayContaining(MICROSOFT_SHARED_SCOPES),
+    );
+    profileEmail = "new-parent@contoso.example";
+    tokenScope = SHARED_SCOPE;
+    const result = await request("POST", "/accounts/microsoft/complete", {
+      code: "code",
+      state,
+    });
+    expect(result.status).toBe(201);
+    const parentId = (result.body.account as Json).id;
+    expect(result.body.sharedMailbox).toMatchObject({
+      account: {
+        email: "team6@contoso.example",
+        displayName: "窓口",
+        sharedParentId: parentId,
+      },
+    });
+  });
+
   it("共有メールボックスのログインし直しは親で行い、親を直すと共有メールボックスも再開する", async () => {
     const parent = await addParent({ oauthScopes: SHARED_SCOPE });
     accessible.add("team4@contoso.example");

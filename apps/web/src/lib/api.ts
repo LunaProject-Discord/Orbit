@@ -1357,10 +1357,10 @@ export type OAuthLoginOptions = {
   /** ログインが済んだあとに開くパス。省くと受信トレイ。 */
   returnTo?: string;
   /**
-   * ログインが済んだら足す共有メールボックス (Microsoft の再ログインだけ)。共有メールボックスの
-   * 権限も求める。
+   * ログインが済んだら足す共有メールボックス (Microsoft だけ)。accountId があればその下に、
+   * 無ければ新しく追加したアカウントの下に足す。共有メールボックスの権限も求める。
    */
-  sharedMailbox?: { email: string; sentTo: SharedSentTo };
+  sharedMailbox?: { email: string; sentTo: SharedSentTo; displayName?: string };
 };
 
 /**
