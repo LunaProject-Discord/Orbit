@@ -255,12 +255,52 @@ fn free_window_label(app: &AppHandle) -> Option<String> {
         .find(|label| app.get_webview_window(label).is_none())
 }
 
+/// メールだけを出すウィンドウ (?window=message) のパスなら、そのメールの ID。
+/// それ以外 (作成画面、メイン画面など) は None。
+fn message_window_key(path: &str) -> Option<String> {
+    let (path, query) = path.split_once('?')?;
+    if !query.split('&').any(|pair| pair == "window=message") {
+        return None;
+    }
+    let mut segments = path.split('/');
+    segments.find(|segment| *segment == "messages")?;
+    segments
+        .next()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
+/// key のメールを出している追加のウィンドウ。URL は画面の状態に合わせて書き換わるので、いまの URL で比べる。
+fn find_message_window(app: &AppHandle, key: &str) -> Option<WebviewWindow> {
+    app.webview_windows()
+        .into_iter()
+        .filter(|(label, _)| window_memory::is_extra_window(label))
+        .map(|(_, window)| window)
+        .find(|window| {
+            window
+                .url()
+                .ok()
+                .as_ref()
+                .and_then(session::path_of)
+                .and_then(|path| message_window_key(&path))
+                .is_some_and(|id| id == key)
+        })
+}
+
 /// メールや作成画面などを、新しいウィンドウで開く。path はアプリの画面のパス。
 /// ウィンドウどうしは同じ保存領域を使うので、ログインや設定はそのまま引き継がれる。
 #[tauri::command]
 async fn open_window(app: AppHandle, path: String) -> Result<bool, String> {
     if !is_app_path(&path) {
         return Err("開けないパスです。".into());
+    }
+    // 同じメールのウィンドウ (?window=message) が開いていれば、新しく作らずにそれを前に出す。
+    if let Some(window) = message_window_key(&path).and_then(|key| find_message_window(&app, &key))
+    {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(true);
     }
     let label = free_window_label(&app).ok_or("これ以上ウィンドウを開けません。")?;
     let window = create_window(
@@ -644,6 +684,25 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn message_window_key_reads_message_windows_only() {
+        assert_eq!(
+            message_window_key("/mail/accounts/a/mailboxes/b/messages/m1?window=message")
+                .as_deref(),
+            Some("m1")
+        );
+        assert_eq!(
+            message_window_key("/accounts/a/messages/m2/single?window=message&fresh=1").as_deref(),
+            Some("m2")
+        );
+        assert_eq!(message_window_key("/accounts/a/messages/m1"), None);
+        assert_eq!(
+            message_window_key("/accounts/a/messages/m1?window=compose"),
+            None
+        );
+        assert_eq!(message_window_key("/compose?window=message"), None);
+    }
+
     use super::*;
 
     #[test]
