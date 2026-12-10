@@ -2473,8 +2473,44 @@ export async function prefetchBodies(
 }
 
 /** 操作をサーバーへ送る。サーバーはすぐに反映して応答し、メールサーバーへは後から反映する。 */
+/** サーバーが 1 回の操作で受け付けるメッセージの上限。 */
+export const ACTION_LIMIT = 100;
+
+/**
+ * 操作を、サーバーが 1 回で受け付ける数ごとに分ける。上限を超えなければそのまま 1 つ。
+ * 100 通を超える会話を 1 行としてまとめて操作すると、対象が上限を超える。
+ * 分けた操作の ID は元の ID から毎回同じ値に決まるので、途中で通信が切れて
+ * 全体を送り直しても、すでに届いた分が二重に実行されることはない。
+ */
+export function splitMessageAction(
+  action: MessageAction,
+  limit = ACTION_LIMIT,
+): MessageAction[] {
+  if (action.messageIds.length <= limit) return [action];
+  const parts: MessageAction[] = [];
+  for (let i = 0; i < action.messageIds.length; i += limit) {
+    parts.push({
+      ...action,
+      idempotencyKey: partKey(action.idempotencyKey, i / limit),
+      messageIds: action.messageIds.slice(i, i + limit),
+    });
+  }
+  return parts;
+}
+
+/** 分けた操作の index 番目の ID。0 番目は元の ID のまま、以降は末尾の 4 桁をずらす。 */
+function partKey(key: string, index: number): string {
+  if (index === 0) return key;
+  const tail = Number.parseInt(key.slice(-4), 16);
+  if (Number.isNaN(tail)) return key;
+  const next = ((tail + index) & 0xffff).toString(16).padStart(4, "0");
+  return key.slice(0, -4) + next;
+}
+
 export async function sendMessageAction(action: MessageAction): Promise<void> {
-  await apiFetch("/v1/messages/actions", { method: "POST", body: action });
+  for (const part of splitMessageAction(action)) {
+    await apiFetch("/v1/messages/actions", { method: "POST", body: part });
+  }
 }
 
 /**
