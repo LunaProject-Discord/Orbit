@@ -49,6 +49,7 @@ import {
   PushSender,
   webPushTransport,
 } from "./new-mail.js";
+import { NotifiedMailDismisser } from "./notified-dismiss.js";
 import { buildSearchIndex } from "./search-index.js";
 import { failStaleImipSends } from "./send.js";
 import { loadEffectiveBrands, syncSenderBrands } from "./sender-brands.js";
@@ -73,6 +74,8 @@ const actionUrl = notificationActionUrl(process.env.API_PUBLIC_URL);
 const pushActions = actionUrl ? { key: encryptionKey, url: actionUrl } : null;
 
 const { db, pool } = createDb(databaseUrl);
+// スマホアプリへの通知 (新着と、既読などで通知を消す知らせ) は同じ FCM の送り手を使う。
+const fcmClient = fcm ? new FcmClient(fcm) : null;
 const microsoftOAuth = loadMicrosoftOAuthConfig(process.env);
 const googleOAuth = loadGoogleOAuthConfig(process.env);
 const manager = new AccountManager(
@@ -91,8 +94,7 @@ const manager = new AccountManager(
   combineSenders([
     webPush &&
       new PushSender(db, webPushTransport(webPush), console.warn, pushActions),
-    fcm &&
-      new DevicePushSender(db, new FcmClient(fcm), console.warn, pushActions),
+    fcmClient && new DevicePushSender(db, fcmClient, console.warn, pushActions),
   ]),
 );
 // 取り込みを始める前に、取得済みの組織の一覧を判定に入れる (無ければ組み込みの一覧のまま)。
@@ -109,6 +111,11 @@ try {
   console.error("組織の一覧を読み込めませんでした。", error);
 }
 await manager.start();
+// 既読・移動・削除になったメールの、スマホアプリの通知を消す。
+const notifiedMailDismisser = fcmClient
+  ? new NotifiedMailDismisser(db, databaseUrl, fcmClient)
+  : null;
+notifiedMailDismisser?.start();
 // カレンダーの同期は、メールの同期とは別に、カレンダーを使うアカウントごとに動かす。
 const calendarManager = new CalendarSyncManager(db, databaseUrl, {
   encryptionKey,
@@ -317,6 +324,7 @@ async function shutdown() {
   clearInterval(senderBrandTimer);
   await notificationDispatcher.stop();
   await reminderIndexer.stop();
+  await notifiedMailDismisser?.stop();
   await calendarManager.stop();
   await manager.stop();
   await pool.end();

@@ -106,6 +106,22 @@ export function toFcmMessage(token: string, message: PushMessage) {
   };
 }
 
+/** 通知を消す知らせ (data.type) の値。アプリ側 (OrbitMessagingService) と合わせる。 */
+export const FCM_TYPE_DISMISS = "dismiss";
+/** 1 回の「通知を消す」知らせに載せるメールの数の上限 (FCM の data は 4KB まで)。 */
+export const MAX_DISMISS_IDS = 50;
+
+/**
+ * 既読・移動・削除になったメールの通知を消すよう、スマホアプリへ伝える data。
+ * 通知そのものは出さないので、優先度は普通にする (高い優先度は、通知を出す知らせに使う決まり)。
+ */
+export function toFcmDismissData(messageIds: string[]): Record<string, string> {
+  return {
+    type: FCM_TYPE_DISMISS,
+    messageIds: messageIds.slice(0, MAX_DISMISS_IDS).join(","),
+  };
+}
+
 /** FCM が断ったときのエラー。 */
 export class FcmError extends Error {
   constructor(
@@ -214,6 +230,28 @@ export class FcmClient {
 
   /** 端末 1 台へ通知 1 件を送る。断られたら FcmError を投げる。 */
   async send(deviceToken: string, message: PushMessage): Promise<void> {
+    await this.post(toFcmMessage(deviceToken, message));
+  }
+
+  /**
+   * 端末 1 台へ、通知を出さない data だけの知らせ (通知を消す、など) を送る。
+   * 優先度は普通にし、端末がオフラインなら ttlSeconds まで預けてもらう。
+   */
+  async sendData(
+    deviceToken: string,
+    data: Record<string, string>,
+    ttlSeconds: number,
+  ): Promise<void> {
+    await this.post({
+      message: {
+        token: deviceToken,
+        data,
+        android: { ttl: `${ttlSeconds}s`, priority: "NORMAL" },
+      },
+    });
+  }
+
+  private async post(payload: unknown): Promise<void> {
     const accessToken = await this.accessToken();
     const response = await this.fetcher(
       `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(this.config.projectId)}/messages:send`,
@@ -223,7 +261,7 @@ export class FcmClient {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(toFcmMessage(deviceToken, message)),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(15_000),
       },
     );

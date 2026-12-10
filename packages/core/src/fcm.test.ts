@@ -1,11 +1,14 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  FCM_TYPE_DISMISS,
   FcmClient,
   type FcmConfig,
   FcmError,
   loadFcmConfig,
+  MAX_DISMISS_IDS,
   signServiceAccountJwt,
+  toFcmDismissData,
   toFcmMessage,
 } from "./fcm.js";
 
@@ -239,5 +242,18 @@ describe("FcmClient", () => {
     await expect(
       new FcmClient(config, fetcher).send("d", message),
     ).rejects.toThrow(/Invalid JWT Signature/);
+  });
+});
+
+describe("toFcmDismissData", () => {
+  it("消すメールをカンマ区切りで載せ、上限で切る", () => {
+    expect(toFcmDismissData(["a", "b"])).toEqual({
+      type: FCM_TYPE_DISMISS,
+      messageIds: "a,b",
+    });
+    const many = Array.from({ length: MAX_DISMISS_IDS + 5 }, (_, i) => `m${i}`);
+    expect(toFcmDismissData(many).messageIds.split(",")).toHaveLength(
+      MAX_DISMISS_IDS,
+    );
   });
 });

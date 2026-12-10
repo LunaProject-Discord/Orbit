@@ -1360,6 +1360,27 @@ export const userPresence = pgTable("user_presence", {
   desktopActiveAt: timestamp({ withTimezone: true }).notNull(),
 });
 
+/**
+ * スマホアプリ (FCM) へ 1 通ずつ新着の通知を送ったメール。既読・移動・削除になったら、
+ * 同期ワーカーが端末へ「通知を消す」知らせを送り、行を消す (デスクトップ版と同じく、
+ * ほかの端末で読んだメールの通知が残らないようにする)。古い行は一定時間で捨てる。
+ * メールが消えたことも知らせたいので、messages への外部キーは付けない。
+ */
+export const notifiedMessages = pgTable(
+  "notified_messages",
+  {
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    messageId: uuid().notNull(),
+    notifiedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.messageId] }),
+    index("notified_messages_notified_at_idx").on(t.notifiedAt),
+  ],
+);
+
 /** user_settings.calendar_start_view。"last" は前回の表示 (前回の表示そのものは端末ごと)。 */
 export type CalendarStartView = {
   wide: "last" | "day" | "week" | "month" | "year" | "agenda";

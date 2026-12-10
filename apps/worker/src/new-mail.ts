@@ -16,6 +16,7 @@ import {
   accounts,
   type Database,
   devices,
+  notifiedMessages,
   pushSubscriptions,
   userSettings,
 } from "@orbit/db";
@@ -265,6 +266,21 @@ export class DevicePushSender {
       !sender || sender.protocol === "graph" || sender.smtpHost !== null,
     );
     const messages = toPushMessages(notification, signer);
+    // 1 通ずつ知らせたメールを覚えておく。既読・移動・削除になったら、NotifiedMailDismisser が
+    // 端末の通知を消す。送る前に書くので、送った直後に読まれても取りこぼさない。
+    await rememberNotified(
+      this.db,
+      notification.userId,
+      messages.flatMap((message) =>
+        message.messageId ? [message.messageId] : [],
+      ),
+    ).catch((error) =>
+      this.log(
+        `通知したメールを記録できませんでした: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      ),
+    );
     await Promise.all(
       targets.map(async (target) => {
         if (!target.pushToken) return;
@@ -289,6 +305,25 @@ export class DevicePushSender {
       }),
     );
   }
+}
+
+/** スマホアプリへ 1 通ずつ通知したメールを記録する (notified_messages)。 */
+async function rememberNotified(
+  db: Database,
+  userId: string,
+  messageIds: string[],
+): Promise<void> {
+  if (messageIds.length === 0) return;
+  const now = new Date();
+  await db
+    .insert(notifiedMessages)
+    .values(
+      messageIds.map((messageId) => ({ userId, messageId, notifiedAt: now })),
+    )
+    .onConflictDoUpdate({
+      target: [notifiedMessages.userId, notifiedMessages.messageId],
+      set: { notifiedAt: now },
+    });
 }
 
 /** 新着メールの知らせを端末へ届けるもの (Web Push、FCM)。 */

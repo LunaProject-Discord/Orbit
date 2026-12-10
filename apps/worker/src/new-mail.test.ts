@@ -49,15 +49,22 @@ type SubscriptionRow = {
 /** PushSender が使う範囲だけを持つ、DB の代わり。 */
 function fakeDb(rows: Row[]) {
   const deleted: unknown[] = [];
+  const inserted: unknown[] = [];
   const db = {
     select: () => ({ from: () => ({ where: async () => rows }) }),
+    insert: () => ({
+      values: (values: unknown) => {
+        inserted.push(values);
+        return { onConflictDoUpdate: async () => {} };
+      },
+    }),
     delete: () => ({
       where: async (condition: unknown) => {
         deleted.push(condition);
       },
     }),
   } as unknown as Database;
-  return { db, deleted };
+  return { db, deleted, inserted };
 }
 
 const row = (id: string): SubscriptionRow => ({
@@ -216,6 +223,32 @@ describe("DevicePushSender", () => {
       ["token-d2", "mail:m2"],
     ]);
     expect(deleted).toEqual([]);
+  });
+
+  it("1 通ずつ知らせたメールを、通知を消すために記録する", async () => {
+    const { db, inserted } = fakeDb([device("d1")]);
+    await new DevicePushSender(db, { send: async () => {} }).deliver(
+      notification,
+    );
+    expect(inserted).toHaveLength(1);
+    expect(
+      (inserted[0] as { userId: string; messageId: string }[]).map((row) => [
+        row.userId,
+        row.messageId,
+      ]),
+    ).toEqual([
+      ["u1", "m1"],
+      ["u1", "m2"],
+    ]);
+  });
+
+  it("まとめた通知のメールは記録しない", async () => {
+    const { db, inserted } = fakeDb([device("d1")]);
+    await new DevicePushSender(db, { send: async () => {} }).deliver({
+      ...notification,
+      count: 8,
+    });
+    expect(inserted).toEqual([]);
   });
 
   it("使えなくなった送り先は消し、残りは送らない", async () => {
