@@ -1,4 +1,4 @@
-import type { MessageSummary } from "@/lib/api";
+import { ACTION_LIMIT, type MessageSummary } from "@/lib/api";
 
 /** 一覧の複数選択。選択は行 (会話) の ID の集合で持つ。 */
 
@@ -36,9 +36,6 @@ export function selectRange(
   }
   return next;
 }
-
-/** サーバーが 1 回の操作で受け付けるメッセージの上限。 */
-export const ACTION_LIMIT = 100;
 
 /**
  * 選択した行を、サーバーへ送る操作の単位に分ける。

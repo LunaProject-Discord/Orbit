@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { applyActions } from "@/lib/actions";
-import type { MessageSummary } from "@/lib/api";
+import {
+  type MessageAction,
+  type MessageSummary,
+  splitMessageAction,
+} from "@/lib/api";
 
 function message(id: string, overrides: Partial<MessageSummary> = {}) {
   return {
@@ -155,5 +159,46 @@ describe("applyActions", () => {
       { ...thread, threadCount: 2, threadMessageIds: ["b"] },
     ]);
     expect(move(["a", "b"])).toEqual([]);
+  });
+});
+
+describe("splitMessageAction", () => {
+  const key = "019b0a7e-5c2d-7a3b-8f10-0123456789ff";
+  const ids = (count: number) =>
+    Array.from({ length: count }, (_, i) => `m${i}`);
+
+  it("上限までの操作は、そのまま 1 つで送る", () => {
+    const action: MessageAction = {
+      idempotencyKey: key,
+      messageIds: ids(100),
+      action: "set_flags",
+      seen: true,
+    };
+    expect(splitMessageAction(action)).toEqual([action]);
+  });
+
+  it("100 通を超える会話への操作は、上限ごとに分けて送る", () => {
+    const action: MessageAction = {
+      idempotencyKey: key,
+      messageIds: ids(205),
+      action: "move",
+      destination: "archive",
+    };
+    const parts = splitMessageAction(action);
+    expect(parts.map((part) => part.messageIds.length)).toEqual([100, 100, 5]);
+    expect(parts.flatMap((part) => part.messageIds)).toEqual(action.messageIds);
+    for (const part of parts) {
+      expect(part).toMatchObject({ action: "move", destination: "archive" });
+    }
+    // 分けた操作の ID は互いに違い、UUID の形のまま。送り直しても同じ値になる。
+    const keys = parts.map((part) => part.idempotencyKey);
+    expect(keys).toEqual([
+      key,
+      "019b0a7e-5c2d-7a3b-8f10-012345678a00",
+      "019b0a7e-5c2d-7a3b-8f10-012345678a01",
+    ]);
+    expect(splitMessageAction(action).map((p) => p.idempotencyKey)).toEqual(
+      keys,
+    );
   });
 });
