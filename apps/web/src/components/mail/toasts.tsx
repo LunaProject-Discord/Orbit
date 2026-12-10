@@ -45,7 +45,7 @@ export function showUndo(
     action: {
       label: (
         <span className="flex items-center gap-1.5">
-          <Undo2Icon className="size-4" aria-hidden="true" />
+          <Undo2Icon className="size-3.5" aria-hidden="true" />
           元に戻す
           <kbd className="hidden font-normal font-sans text-xs opacity-60 pointer-fine:inline">
             Z
@@ -78,11 +78,11 @@ export function showFailures(
     // 押しても知らせは閉じない (片付いたら hideFailures で消す) ので、
     // sonner のボタンではなく、自前のボタンを並べる。
     action: (
-      <div className="ml-auto flex shrink-0 gap-2">
-        <Button variant="ghost" size="sm" onClick={onDetails}>
+      <div className="ml-auto flex shrink-0 gap-1.5">
+        <Button variant="ghost" size="xs" onClick={onDetails}>
           詳細
         </Button>
-        <Button variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="outline" size="xs" onClick={onRetry}>
           再試行
         </Button>
       </div>
