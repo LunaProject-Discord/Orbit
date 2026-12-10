@@ -280,6 +280,35 @@ export function newDraft(
   };
 }
 
+/**
+ * ほかのアプリから頼まれたあて先・件名・本文 (mailto: など、lib/mailto.ts) を新しい下書きに入れる。
+ * 本文は書き始める場所 (署名の前) に入れる。読めなかったあて先は、欄の入力中の文字として残す。
+ */
+export function withComposeRequest(
+  draft: ComposeDraft,
+  request: {
+    to: readonly string[];
+    cc: readonly string[];
+    bcc: readonly string[];
+    subject: string;
+    body: string;
+  },
+): ComposeDraft {
+  const recipients = (list: readonly string[]): RecipientField => {
+    const { addresses, invalid } = parseAddressList(list.join("\n"));
+    return { list: addresses, text: invalid.join(", ") };
+  };
+  const body = request.body.replace(/\r\n?/g, "\n").trimEnd();
+  return {
+    ...draft,
+    to: recipients(request.to),
+    cc: recipients(request.cc),
+    bcc: recipients(request.bcc),
+    subject: request.subject,
+    html: body === "" ? draft.html : `${linesToHtml(body)}${draft.html}`,
+  };
+}
+
 /** 元のメールの引用の仕方。 */
 export type QuoteOptions = {
   /** 画像・色・背景色・表のレイアウトを保ち、元のメールの見た目のまま引用する。 */

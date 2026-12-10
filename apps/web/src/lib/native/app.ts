@@ -57,6 +57,22 @@ type AppShell = {
     event: "systemThemeChange",
     listener: (data: { dark: unknown }) => void,
   ): Promise<{ remove(): Promise<void> }>;
+  addListener(
+    event: "composeRequest",
+    listener: () => void,
+  ): Promise<{ remove(): Promise<void> }>;
+  /**
+   * ほかのアプリから頼まれた「メールを書く」を 1 度だけ受け取る (無ければ request は null)。
+   * 中身は lib/mailto.ts の composeRequestFromNative で読む (apps/mobile の ComposeIntents.java)。
+   */
+  takeComposeRequest(): Promise<{ request: unknown }>;
+  /** メール (mailto:) の既定のアプリが Orbit Mail か (lib/default-apps.ts)。 */
+  defaultMailAppStatus(): Promise<unknown>;
+  /**
+   * 既定のメールアプリを選ぶ画面を出す。ほかのアプリが既定ならそのアプリの設定を、
+   * そうでなければ OS のアプリの選択画面 (「常時」を選べる) を開く。
+   */
+  openDefaultMailAppSettings(): Promise<{ opened: unknown }>;
   isPushConfigured(): Promise<{ configured: boolean }>;
   /** 端末に入っているフォント (apps/mobile の FontCatalog)。形は lib/local-fonts.ts で確かめる。 */
   listFonts(): Promise<{ fonts: unknown }>;

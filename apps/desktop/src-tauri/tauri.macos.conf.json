@@ -12,8 +12,18 @@
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 20, "y": 28 }
+        "trafficLightPosition": {
+          "x": 20,
+          "y": 28
+        }
       }
     ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["jp.lunaproject.orbit.mail", "mailto", "webcal", "webcals"]
+      }
+    }
   }
 }

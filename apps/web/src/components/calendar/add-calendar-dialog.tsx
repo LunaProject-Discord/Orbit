@@ -45,8 +45,14 @@ export function AddCalendarDialog({
   onCreate,
   onClose,
   onAddAccount,
+  initialUrl = null,
 }: {
   open: boolean;
+  /**
+   * 購読する URL を入れた状態で開く (webcal: のリンクから。lib/default-apps.ts)。
+   * null なら「新しいカレンダー」で開く。
+   */
+  initialUrl?: string | null;
   busy: boolean;
   error: string | null;
   onCreate: (input: AddCalendarInput) => void;
@@ -61,12 +67,12 @@ export function AddCalendarDialog({
   const [color, setColor] = useState(DEFAULT_COLOR);
   useEffect(() => {
     if (open) {
-      setMode("local");
+      setMode(initialUrl ? "subscription" : "local");
       setName("");
-      setUrl("");
+      setUrl(initialUrl ?? "");
       setColor(DEFAULT_COLOR);
     }
-  }, [open]);
+  }, [open, initialUrl]);
   const ready = mode === "local" ? name.trim() !== "" : url.trim() !== "";
   return (
     <Dialog

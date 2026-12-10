@@ -17,6 +17,7 @@ import {
   sanitizeHtml,
   senderAccount,
   textToHtml,
+  withComposeRequest,
   withReplyText,
 } from "@/lib/compose";
 
@@ -657,5 +658,40 @@ describe("元のメールの見た目のまま引用する", () => {
     const body = draftBody(draft);
     expect(body.html).toContain('src="https://example.com/logo.png"');
     expect(body.html).not.toContain("data-orbit-src");
+  });
+});
+
+describe("withComposeRequest", () => {
+  it("あて先・件名を入れ、本文は署名の前に入れる", () => {
+    const draft = withComposeRequest(newDraft("acc", "<p>署名</p>"), {
+      to: ["山田 <yamada@example.com>", "壊れた"],
+      cc: ["b@example.com"],
+      bcc: [],
+      subject: "件名",
+      body: "1 行目\r\n<2 行目>",
+    });
+    expect(draft.to).toEqual({
+      list: [{ name: "山田", address: "yamada@example.com" }],
+      text: "壊れた",
+    });
+    expect(draft.cc.list).toEqual([{ address: "b@example.com" }]);
+    expect(draft.subject).toBe("件名");
+    expect(
+      draft.html.startsWith("<div>1 行目</div><div>&lt;2 行目&gt;</div>"),
+    ).toBe(true);
+    expect(draft.html).toContain("署名");
+  });
+
+  it("本文が無ければ書き始める場所はそのまま", () => {
+    const base = newDraft("acc");
+    expect(
+      withComposeRequest(base, {
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: "",
+        body: "",
+      }).html,
+    ).toBe(base.html);
   });
 });

@@ -4,6 +4,7 @@
 
 mod badge;
 mod browser;
+mod default_apps;
 mod fonts;
 mod idle;
 mod launch;
@@ -469,6 +470,11 @@ pub fn run() {
         // 二重に起動されたら、すでに開いているウィンドウを前に出す。ショートカットから
         // 起動されたときは、そのアプリ (--app=mail など) のウィンドウを出す (src/launch.rs)。
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // メールやカレンダーのリンク (既定のアプリにしたとき) なら、作成画面や購読を開く
+            // (src/default_apps.rs)。そのウィンドウも前に出す。
+            if default_apps::handle_args(app, &args) {
+                return;
+            }
             launch::open_app(
                 app,
                 launch::requested_app(&args).unwrap_or(launch::OrbitApp::Mail),
@@ -493,6 +499,10 @@ pub fn run() {
             reminders::clear_reminders,
             reminders::notify_calendar,
             launch::take_pending_open_event,
+            default_apps::take_pending_mailto,
+            default_apps::take_pending_webcal,
+            default_apps::default_app_status,
+            default_apps::make_default_app,
             launch::open_app_window,
             set_unread_count,
             open_window,
@@ -532,6 +542,11 @@ pub fn run() {
             let requested = launch::requested_app(std::env::args());
             // 更新のために再起動したのなら、再起動の前に開いていたウィンドウと画面を戻す (src/session.rs)。
             let restored = session::take(&handle);
+            // 再起動では最初の起動の引数がそのまま渡されるので、メールやカレンダーのリンクで
+            // 起動していても、再起動の後にはもう一度開かない。
+            let link_args = restored
+                .is_none()
+                .then(|| std::env::args().collect::<Vec<_>>());
             match (restored, requested) {
                 (Some(session), requested) => {
                     session::restore(&handle, &session)?;
@@ -553,6 +568,11 @@ pub fn run() {
             }
             tray::setup(&handle)?;
 
+            // メールやカレンダーのリンクで起動された (Windows と Linux。既定のアプリにしたとき)。
+            if let Some(args) = link_args {
+                default_apps::handle_args(&handle, &args);
+            }
+
             // インストーラーを通さずに動かしているとき (開発中、Linux の AppImage) も、
             // アプリ専用の URL でこのアプリが開くようにする。
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
@@ -562,6 +582,10 @@ pub fn run() {
             // (起動の引数の URL。画面が受け取りに来るまで launch.rs が覚えておく)。
             if let Ok(Some(urls)) = app.deep_link().get_current() {
                 for url in urls {
+                    // macOS でメールやカレンダーのリンクから起動されたとき。
+                    if default_apps::handle_url(&handle, url.as_str()) {
+                        continue;
+                    }
                     if let Some(target) = reminder_xml::parse_event_url(&url) {
                         launch::open_event(&handle, target);
                     }
@@ -573,6 +597,10 @@ pub fn run() {
             let url_handle = handle.clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
+                    // メールやカレンダーのリンク (macOS。Windows と Linux は単一インスタンスの引数で届く)。
+                    if default_apps::handle_url(&url_handle, url.as_str()) {
+                        continue;
+                    }
                     if url.scheme() != APP_URL_SCHEME {
                         continue;
                     }

@@ -15,6 +15,11 @@
     <queries>
         <package android:name="jp.lunaproject.orbit.calendar" />
         <package android:name="jp.lunaproject.orbit.contacts" />
+        <!-- いまの既定のメールアプリを調べるため (設定の「既定のアプリ」。AppShellPlugin.defaultMailAppStatus)。 -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
     </queries>
 
     <application
@@ -47,6 +52,28 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="@string/custom_url_scheme" android:host="oauth" />
+            </intent-filter>
+
+            <!--
+                既定のメールアプリの候補になる (ComposeIntents.java)。mailto: のリンクと、ほかのアプリの
+                「メールを送る」(SENDTO) で新しいメールの作成画面を開く。
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mailto" />
+            </intent-filter>
+            <!--
+                「メールで送る」(SEND) で、あて先・件名・本文を受け取る。添付ファイルはまだ引き継げないので、
+                文章とメールの形 (message/rfc822) だけを受ける。
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="message/rfc822" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
 
         </activity>

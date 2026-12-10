@@ -58,11 +58,17 @@ windows = { version = "0.62", features = [
   # OS のダブルクリックの間隔 (src/pointer.rs)、最後に操作してからの時間 (src/idle.rs)。
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_SystemInformation",
+  # Orbit を既定のアプリにしたか (src/default_apps.rs)。
+  "Win32_System_Registry",
 ] }
 
 # キャッシュを使わない再読み込み (src/browser.rs)。版は Tauri (wry) が使っているものと合わせる。
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-web-kit = "0.3"
+# 既定のメールアプリにする・既定か確かめる (src/default_apps.rs)。版は Tauri が使うもの (Cargo.lock) と合わせる。
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSString", "NSURL"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"

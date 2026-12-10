@@ -169,6 +169,7 @@ import {
   sanitizeHtml,
   senderAccount,
   storeUnsavedDraft,
+  withComposeRequest,
   withReplyText,
 } from "@/lib/compose";
 import {
@@ -183,6 +184,7 @@ import {
   withdrawComposeHandoff,
 } from "@/lib/compose-handoff";
 import { currentDateStyle, refreshDateStyle } from "@/lib/date-format-settings";
+import { listenComposeRequests } from "@/lib/default-apps";
 import {
   desktopPlatform,
   desktopWindow,
@@ -208,6 +210,7 @@ import {
   sortAccounts,
   withSortOrder,
 } from "@/lib/mailboxes";
+import type { ComposeRequest } from "@/lib/mailto";
 import { isNativeApp, setAppBackHandler } from "@/lib/native/app";
 import {
   notificationActionInput,
@@ -2467,6 +2470,52 @@ const MailView = memo(function MailView({
       "new",
     );
   }
+
+  /**
+   * ほかのアプリから頼まれた新しいメール (Orbit を既定のメールアプリにしたときの mailto: のリンク、
+   * Android の「メールを送る」) を書き始める。あて先が入っているので、下書きとして保存する。
+   */
+  function handleComposeRequest(request: ComposeRequest) {
+    const list = accounts ?? [];
+    const account = senderAccount(list, selectedAccountId ?? list[0]?.id);
+    if (!account) {
+      showNotice(
+        "メールを書くには、送信できるメールのアカウントを追加してください。",
+      );
+      return;
+    }
+    const to = withComposeRequest(newDraft(account.id), request).to;
+    // この相手に署名を決めてあれば、アカウントの署名の代わりに使う。
+    const signature = draftSignature(
+      { accountId: account.id, to },
+      list,
+      signatureRules,
+    );
+    showInCompose(
+      draftAsFormat(
+        withComposeRequest(newDraft(account.id, signature.html), request),
+        composeFormatFor(account),
+      ),
+      true,
+      "new",
+    );
+    if (request.attachmentsDropped) {
+      showNotice(
+        "添付ファイルは引き継げませんでした。作成画面で添付し直してください。",
+        "info",
+      );
+    }
+  }
+  const composeRequestRef = useRef(handleComposeRequest);
+  composeRequestRef.current = handleComposeRequest;
+  const accountsLoaded = accounts !== null;
+  // アカウントを読み込んでから受け取る (起動直後に届いた分は、アプリ側が預かっている)。
+  useEffect(() => {
+    if (!accountsLoaded) return;
+    return listenComposeRequests((request) =>
+      composeRequestRef.current(request),
+    );
+  }, [accountsLoaded]);
 
   /** スマホの検索画面を開く。「戻る」で閉じられるよう、履歴に積む。 */
   function openSearchScreen() {
