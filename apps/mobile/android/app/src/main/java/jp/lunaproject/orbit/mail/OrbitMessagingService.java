@@ -15,6 +15,8 @@ public class OrbitMessagingService extends MessagingService {
 
     /** 予定の通知の kind の先頭 (@orbit/core の CalendarNotificationKind)。 */
     private static final String CALENDAR_KIND_PREFIX = "event-";
+    /** 通知を消す知らせの data.type。 */
+    private static final String TYPE_DISMISS = "dismiss";
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
@@ -22,6 +24,15 @@ public class OrbitMessagingService extends MessagingService {
         // notification の付いた知らせ (古いサーバー) は、Android が自分で出す。
         if (remoteMessage.getNotification() != null) return;
         Map<String, String> data = remoteMessage.getData();
+        // ほかの端末やアプリの中で既読・移動・削除したメールの通知を消す (@orbit/core の FCM_TYPE_DISMISS)。
+        // デスクトップ版と同じく、読んだメールの通知が残らないようにする。
+        if (TYPE_DISMISS.equals(data.get("type"))) {
+            String ids = data.get("messageIds");
+            if (ids != null && !ids.isEmpty()) {
+                MailNotifications.dismissMessages(this, java.util.Arrays.asList(ids.split(",")));
+            }
+            return;
+        }
         String title = data.get("title");
         if (title == null || title.isEmpty()) return;
         // 予定の通知 (data.kind が event- で始まる。段取り 9)。リマインダーは画面を開いていても

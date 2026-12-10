@@ -29,6 +29,8 @@ final class MailNotifications {
     private static final String GROUP_PREFIX = "orbit-account-";
     /** まとまりの見出しになる通知の tag の先頭。 */
     private static final String SUMMARY_TAG_PREFIX = "summary:";
+    /** メールごとの通知の tag の先頭 (後ろにメールの ID。サーバーの toPushMessages と合わせる)。 */
+    private static final String MESSAGE_TAG_PREFIX = "mail:";
 
     private MailNotifications() {}
 
@@ -46,7 +48,7 @@ final class MailNotifications {
         String body = orEmpty(data.get("body"));
         String messageId = orEmpty(data.get("messageId"));
         String tag = data.get("tag");
-        if (tag == null || tag.isEmpty()) tag = "mail:" + messageId;
+        if (tag == null || tag.isEmpty()) tag = MESSAGE_TAG_PREFIX + messageId;
 
         String preview = orEmpty(data.get("preview"));
         String accountId = orEmpty(data.get("accountId"));
@@ -122,7 +124,45 @@ final class MailNotifications {
         if (manager == null) return;
         String group = groupOf(manager, tag);
         manager.cancel(tag, NOTIFICATION_ID);
-        if (group != null) cancelEmptySummary(manager, group, tag);
+        if (group != null) cancelEmptySummary(manager, group, java.util.Collections.singleton(tag));
+    }
+
+    /**
+     * メールごとの通知を消す (既読・移動・削除になったメール)。サーバーからの「消す」知らせと、
+     * アプリの中での操作の両方から呼ぶ。出ていない通知は何もしない。
+     */
+    static void dismissMessages(Context context, Iterable<String> messageIds) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        java.util.Set<String> tags = new java.util.HashSet<>();
+        for (String id : messageIds) {
+            if (id != null && !id.isEmpty()) tags.add(MESSAGE_TAG_PREFIX + id);
+        }
+        if (tags.isEmpty()) return;
+        java.util.Set<String> groups = new java.util.HashSet<>();
+        for (StatusBarNotification active : manager.getActiveNotifications()) {
+            String tag = active.getTag();
+            if (tag == null || !tags.contains(tag)) continue;
+            String group = active.getNotification().getGroup();
+            if (group != null) groups.add(group);
+            manager.cancel(tag, NOTIFICATION_ID);
+        }
+        // 消した直後は、まだ出ている通知の一覧に残っていることがあるので、消した tag は数えない。
+        for (String group : groups) cancelEmptySummary(manager, group, tags);
+    }
+
+    /** いま出ているメールごとの通知の、メールの ID。 */
+    static java.util.List<String> activeMessageIds(Context context) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return ids;
+        for (StatusBarNotification active : manager.getActiveNotifications()) {
+            String tag = active.getTag();
+            if (tag != null && tag.startsWith(MESSAGE_TAG_PREFIX) && tag.length() > MESSAGE_TAG_PREFIX.length()) {
+                ids.add(tag.substring(MESSAGE_TAG_PREFIX.length()));
+            }
+        }
+        return ids;
     }
 
     /** 出ている通知が属するまとまり。属していなければ null。 */
@@ -134,14 +174,14 @@ final class MailNotifications {
     }
 
     /** まとまりの中の通知が無くなったら、見出しも消す (見出しだけが残らないようにする)。 */
-    private static void cancelEmptySummary(NotificationManager manager, String group, String cancelledTag) {
+    private static void cancelEmptySummary(NotificationManager manager, String group, java.util.Set<String> cancelledTags) {
         String summaryTag = null;
         for (StatusBarNotification active : manager.getActiveNotifications()) {
             String tag = active.getTag();
             if (tag == null || !group.equals(active.getNotification().getGroup())) continue;
             if (tag.startsWith(SUMMARY_TAG_PREFIX)) {
                 summaryTag = tag;
-            } else if (!tag.equals(cancelledTag)) {
+            } else if (!cancelledTags.contains(tag)) {
                 // まだ残っている通知がある。
                 return;
             }

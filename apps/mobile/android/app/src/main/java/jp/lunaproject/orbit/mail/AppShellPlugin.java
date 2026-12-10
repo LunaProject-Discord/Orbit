@@ -223,6 +223,34 @@ public class AppShellPlugin extends Plugin {
     }
 
     /**
+     * 既読にした (または移動・削除した) メールの新着の通知を消す。デスクトップ版と同じく、
+     * アプリの中で読んだメールの通知が通知領域に残らないようにする。出ていない通知は何もしない。
+     */
+    @PluginMethod
+    public void dismissMailNotifications(PluginCall call) {
+        JSArray ids = call.getArray("messageIds");
+        java.util.List<String> messageIds = new java.util.ArrayList<>();
+        if (ids != null) {
+            for (int index = 0; index < ids.length(); index++) {
+                String id = ids.optString(index, "");
+                if (!id.isEmpty()) messageIds.add(id);
+            }
+        }
+        MailNotifications.dismissMessages(getContext(), messageIds);
+        call.resolve();
+    }
+
+    /** いま出ている新着メールの通知の、メールの ID (1 通ずつの通知だけ。まとめた通知は含まない)。 */
+    @PluginMethod
+    public void activeMailNotifications(PluginCall call) {
+        JSArray ids = new JSArray();
+        for (String id : MailNotifications.activeMessageIds(getContext())) ids.put(id);
+        JSObject result = new JSObject();
+        result.put("messageIds", ids);
+        call.resolve(result);
+    }
+
+    /**
      * Android の自動入力を許すかどうか。画面にログインなどのパスワード欄がある間だけ許す (AppAutofill)。
      */
     @PluginMethod

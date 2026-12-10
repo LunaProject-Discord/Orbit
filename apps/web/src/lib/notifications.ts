@@ -546,6 +546,10 @@ function rememberDesktopNotification(messageId: string) {
 
 /** 出ている (出した) 新着メールの通知の、メッセージの ID。 */
 export async function notifiedMessageIds(): Promise<string[]> {
+  if (isNativeApp()) {
+    const { nativeNotifiedMessageIds } = await import("@/lib/native/push");
+    return nativeNotifiedMessageIds();
+  }
   if (isDesktopApp()) {
     const since = Date.now() - NOTIFIED_TTL_MS;
     for (const [id, at] of desktopNotified) {
@@ -576,6 +580,10 @@ export async function dismissNotifications(
   messageIds: string[],
 ): Promise<void> {
   if (messageIds.length === 0) return;
+  if (isNativeApp()) {
+    const { dismissNativeNotifications } = await import("@/lib/native/push");
+    return dismissNativeNotifications(messageIds);
+  }
   if (isDesktopApp()) {
     const targets = messageIds.filter((id) => desktopNotified.has(id));
     if (targets.length === 0) return;

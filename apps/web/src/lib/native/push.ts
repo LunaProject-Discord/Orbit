@@ -261,3 +261,32 @@ export function onNativePushOpen(
     remove?.();
   };
 }
+
+/**
+ * いま出ているメールごとの新着の通知の、メールの ID。アプリの中で既読にしたメールの通知を
+ * 消すのに使う (デスクトップ版と同じ)。古いアプリでは空。
+ */
+export async function nativeNotifiedMessageIds(): Promise<string[]> {
+  try {
+    const { AppShell } = await loadAppShell();
+    const { messageIds } = await AppShell.activeMailNotifications();
+    return Array.isArray(messageIds)
+      ? messageIds.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 既読にした (または移動・削除した) メールの新着の通知を消す。古いアプリでは何もしない。 */
+export async function dismissNativeNotifications(
+  messageIds: string[],
+): Promise<void> {
+  if (messageIds.length === 0) return;
+  try {
+    const { AppShell } = await loadAppShell();
+    await AppShell.dismissMailNotifications({ messageIds });
+  } catch {
+    // 消せなくても、メールの操作には影響しない (サーバーからの知らせでも消える)。
+  }
+}

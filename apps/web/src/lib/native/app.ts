@@ -65,6 +65,10 @@ type AppShell = {
     serverUrl: string;
     sessionToken: string;
   }): Promise<void>;
+  /** 既読・移動・削除したメールの新着の通知を消す (lib/native/push.ts)。古いアプリには無い。 */
+  dismissMailNotifications(options: { messageIds: string[] }): Promise<void>;
+  /** いま出ているメールごとの新着の通知の、メールの ID。古いアプリには無い。 */
+  activeMailNotifications(): Promise<{ messageIds: unknown }>;
   /** Android の自動入力を許すかどうか (lib/app-autofill.ts)。 */
   setAutofillAllowed(options: { allowed: boolean }): Promise<void>;
   /** ほかの Orbit のアプリの接続先とログインを探す。 */
