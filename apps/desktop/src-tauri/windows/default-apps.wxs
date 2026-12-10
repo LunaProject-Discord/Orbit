@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI (一括配布用) でも、Windows の「既定のアプリ」に Orbit を出し、メールのリンク (mailto:) と
+  カレンダーのリンク (webcal: / webcals:) を開くアプリとして選べるようにする。
+  setup.exe (NSIS) の windows/orbit.nsh の NSIS_HOOK_POSTINSTALL と同じ内容を、パソコン全体 (HKLM) に置く
+  (MSI はパソコン全体に入れるため)。tauri.windows.conf.json の bundle.windows.wix から読み込む。
+  本体は [INSTALLDIR]orbit-desktop.exe で指す ([#Path] で本体の File を指すと、別の機能の部品を指すことになり
+  ICE69 で MSI を作れない)。実行ファイルの名前を変えたら、ここも合わせる。
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="OrbitDefaultApps" Guid="e132ea9f-94ca-599b-919d-93f9a686cf80">
+        <RegistryKey Root="HKLM" Key="Software\Classes\Orbit.mailto">
+          <RegistryValue Type="string" Value="Orbit Mail" KeyPath="yes" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Key="DefaultIcon" Value="&quot;[INSTALLDIR]icons\orbit-mail.ico&quot;,0" />
+          <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[INSTALLDIR]orbit-desktop.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Orbit.webcal">
+          <RegistryValue Type="string" Value="Orbit Calendar" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Key="DefaultIcon" Value="&quot;[INSTALLDIR]icons\orbit-calendar.ico&quot;,0" />
+          <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[INSTALLDIR]orbit-desktop.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Luna Project\Orbit\Capabilities">
+          <RegistryValue Type="string" Name="ApplicationName" Value="Orbit" />
+          <RegistryValue Type="string" Name="ApplicationDescription" Value="メール・カレンダー・連絡先を、複数の端末でリアルタイムに同期する Orbit" />
+          <RegistryValue Type="string" Name="ApplicationIcon" Value="&quot;[INSTALLDIR]orbit-desktop.exe&quot;,0" />
+          <RegistryValue Type="string" Key="URLAssociations" Name="mailto" Value="Orbit.mailto" />
+          <RegistryValue Type="string" Key="URLAssociations" Name="webcal" Value="Orbit.webcal" />
+          <RegistryValue Type="string" Key="URLAssociations" Name="webcals" Value="Orbit.webcal" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Type="string" Name="Orbit" Value="Software\Luna Project\Orbit\Capabilities" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

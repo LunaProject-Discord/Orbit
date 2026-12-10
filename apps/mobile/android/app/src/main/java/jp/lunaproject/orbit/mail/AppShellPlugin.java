@@ -4,9 +4,12 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.net.Uri;
+import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.FileProvider;
@@ -179,6 +182,86 @@ public class AppShellPlugin extends Plugin {
         String url = null;
         if (getActivity() instanceof MainActivity) url = ((MainActivity) getActivity()).takeLaunchCalendarUrl();
         result.put("url", url == null ? JSONObject.NULL : url);
+        call.resolve(result);
+    }
+
+    /** 起動中に「メールを書いて」が届いた (singleTask なので onNewIntent で届く)。預けて画面へ合図する。 */
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        JSObject request = ComposeIntents.parse(intent);
+        if (request == null || !(getActivity() instanceof MainActivity)) return;
+        ((MainActivity) getActivity()).setComposeRequest(request);
+        notifyListeners("composeRequest", new JSObject());
+    }
+
+    /** ほかのアプリからの「メールを書いて」を 1 度だけ返す (無ければ request は null)。 */
+    @PluginMethod
+    public void takeComposeRequest(PluginCall call) {
+        JSObject request = null;
+        if (getActivity() instanceof MainActivity) request = ((MainActivity) getActivity()).takeComposeRequest();
+        JSObject result = new JSObject();
+        result.put("request", request == null ? JSONObject.NULL : request);
+        call.resolve(result);
+    }
+
+    /** mailto: を開くときに使われるアプリ。既定が決まっていなければ (選択画面が出るなら) null。 */
+    private ResolveInfo defaultMailApp() {
+        Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
+        ResolveInfo info = getContext().getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+        if (info == null || info.activityInfo == null) return null;
+        // 既定が無いときは、選択画面 (システムの ResolverActivity、パッケージは android など) が返る。
+        String name = info.activityInfo.name;
+        if (name != null && name.endsWith("ResolverActivity")) return null;
+        return info;
+    }
+
+    /** メール (mailto:) の既定のアプリが Orbit Mail か (画面の lib/default-apps.ts)。 */
+    @PluginMethod
+    public void defaultMailAppStatus(PluginCall call) {
+        ResolveInfo info = defaultMailApp();
+        String own = getContext().getPackageName();
+        JSObject result = new JSObject();
+        result.put("method", "chooser");
+        if (info == null) {
+            result.put("mail", false);
+            result.put("currentMailApp", JSONObject.NULL);
+            result.put("canOpenCurrentAppSettings", false);
+        } else {
+            boolean mine = own.equals(info.activityInfo.packageName);
+            result.put("mail", mine);
+            CharSequence label = info.loadLabel(getContext().getPackageManager());
+            result.put("currentMailApp", mine || label == null ? JSONObject.NULL : label.toString());
+            result.put("canOpenCurrentAppSettings", !mine);
+        }
+        result.put("calendar", JSONObject.NULL);
+        call.resolve(result);
+    }
+
+    /**
+     * 既定のメールアプリを選ぶ。ほかのアプリが既定なら、その既定を外せるよう、そのアプリの情報の画面を開く。
+     * 既定が無ければ、mailto: を開く選択画面を出す (「常時」を選べる)。選ばれても作成画面は開かない
+     * (ComposeIntents.EXTRA_CHOOSE_ONLY)。
+     */
+    @PluginMethod
+    public void openDefaultMailAppSettings(PluginCall call) {
+        JSObject result = new JSObject();
+        ResolveInfo info = defaultMailApp();
+        String own = getContext().getPackageName();
+        try {
+            Intent intent;
+            if (info != null && !own.equals(info.activityInfo.packageName)) {
+                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", info.activityInfo.packageName, null));
+            } else {
+                intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
+                intent.putExtra(ComposeIntents.EXTRA_CHOOSE_ONLY, true);
+            }
+            getActivity().startActivity(intent);
+            result.put("opened", true);
+        } catch (ActivityNotFoundException error) {
+            result.put("opened", false);
+        }
         call.resolve(result);
     }
 

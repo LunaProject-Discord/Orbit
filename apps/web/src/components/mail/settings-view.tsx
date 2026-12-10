@@ -58,6 +58,7 @@ import {
   canEditServer,
 } from "@/components/mail/account-server-dialog";
 import { ColorPicker } from "@/components/mail/color-picker";
+import { DefaultAppSettings } from "@/components/mail/default-app-settings";
 import { FontPicker } from "@/components/mail/font-picker";
 import { IconPicker } from "@/components/mail/icon-picker";
 import { LinkProfilesSettings } from "@/components/mail/link-profiles-settings";
@@ -162,6 +163,7 @@ import {
   useDefaultComposeFormat,
 } from "@/lib/compose-format-settings";
 import { changeDateStyle, useDateStyle } from "@/lib/date-format-settings";
+import { canBecomeDefaultApp } from "@/lib/default-apps";
 import { isDesktopApp } from "@/lib/desktop/app";
 import type { FontKind } from "@/lib/font-kind";
 import {
@@ -2543,6 +2545,12 @@ function SystemPage({ user, syncStatus, devices, onSignOut }: Props) {
           </Button>
         </div>
       </Section>
+
+      {canBecomeDefaultApp() && (
+        <Section title="既定のアプリ">
+          <DefaultAppSettings />
+        </Section>
+      )}
 
       <Section
         title="この端末の設定"

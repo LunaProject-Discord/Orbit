@@ -4,6 +4,12 @@
       "icons/apps/orbit-mail.ico": "icons/orbit-mail.ico",
       "icons/apps/orbit-calendar.ico": "icons/orbit-calendar.ico",
       "icons/apps/orbit-contacts.ico": "icons/orbit-contacts.ico"
+    },
+    "windows": {
+      "wix": {
+        "fragmentPaths": ["windows/default-apps.wxs"],
+        "componentRefs": ["OrbitDefaultApps"]
+      }
     }
   }
 }

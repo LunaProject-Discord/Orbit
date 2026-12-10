@@ -638,3 +638,46 @@ Var OrbitTick
     SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
   FunctionEnd
 !macroend
+
+; ---- 既定のアプリ (メール・カレンダー) ------------------------------------------------------------
+; Windows の「既定のアプリ」に Orbit を出し、メールのリンク (mailto:) とカレンダーのリンク (webcal: / webcals:)
+; を開くアプリとして選べるようにする。Windows 10 以降は、アプリが自分で既定になることはできないので、
+; ここでは候補として名乗り出るだけ (選ぶのは利用者。設定の「システム」から開ける。src/default_apps.rs)。
+; Software\Classes\mailto そのものには書かない (ほかのアプリの登録を上書きし、消すときに壊すため)。
+; 名前 (Orbit) は src/default_apps.rs の REGISTERED_APP_NAME と合わせる。MSI は windows/default-apps.wxs。
+!define ORBIT_REGISTERED_NAME "Orbit"
+!define ORBIT_MAILTO_PROGID "Orbit.mailto"
+!define ORBIT_WEBCAL_PROGID "Orbit.webcal"
+
+!macro ORBIT_REGISTER_PROGID PROGID TITLE ICON
+  WriteRegStr SHCTX "Software\Classes\${PROGID}" "" "${TITLE}"
+  WriteRegStr SHCTX "Software\Classes\${PROGID}" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\${PROGID}\DefaultIcon" "" "$\"$INSTDIR\icons\${ICON}$\",0"
+  WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  !insertmacro ORBIT_LOG "install: registering default apps"
+  !insertmacro ORBIT_REGISTER_PROGID "${ORBIT_MAILTO_PROGID}" "Orbit Mail" "orbit-mail.ico"
+  !insertmacro ORBIT_REGISTER_PROGID "${ORBIT_WEBCAL_PROGID}" "Orbit Calendar" "orbit-calendar.ico"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationDescription" "メール・カレンダー・連絡先を、複数の端末でリアルタイムに同期する Orbit"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities\URLAssociations" "mailto" "${ORBIT_MAILTO_PROGID}"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities\URLAssociations" "webcal" "${ORBIT_WEBCAL_PROGID}"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities\URLAssociations" "webcals" "${ORBIT_WEBCAL_PROGID}"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${ORBIT_REGISTERED_NAME}" "${MANUPRODUCTKEY}\Capabilities"
+  ; 関連付けが変わったことをエクスプローラーに知らせる (SHCNE_ASSOCCHANGED)。
+  System::Call "shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)"
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ; 自動更新 (/UPDATE) では消さない (すぐ入れ直すので、選んだ既定のアプリをそのまま保つ)。
+  ${If} $UpdateMode <> 1
+    DeleteRegValue SHCTX "Software\RegisteredApplications" "${ORBIT_REGISTERED_NAME}"
+    DeleteRegKey SHCTX "${MANUPRODUCTKEY}\Capabilities"
+    DeleteRegKey SHCTX "Software\Classes\${ORBIT_MAILTO_PROGID}"
+    DeleteRegKey SHCTX "Software\Classes\${ORBIT_WEBCAL_PROGID}"
+    System::Call "shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)"
+  ${EndIf}
+!macroend

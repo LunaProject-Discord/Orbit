@@ -345,6 +345,8 @@ export function CalendarApp({ user }: { user: User }) {
     | null
   >(null);
   const [addOpen, setAddOpen] = useState(false);
+  /** 購読する URL を入れてカレンダーの追加を開いた (webcal: のリンクから)。 */
+  const [addInitialUrl, setAddInitialUrl] = useState<string | null>(null);
   /** 「アカウントを追加」の画面 (Mail と共通)。 */
   const [accountAddOpen, setAccountAddOpen] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
@@ -528,6 +530,27 @@ export function CalendarApp({ user }: { user: User }) {
     return () => {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener(OPEN_CALENDAR_EVENT, onOpenEvent);
+    };
+  }, []);
+
+  // デスクトップ版を既定のカレンダーアプリにしているとき、webcal: のリンクから購読を頼まれた。
+  // 購読の URL を入れた状態で、カレンダーの追加を開く (届けるウィンドウはアプリ側が決める)。
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    void import("@/lib/default-apps").then(({ listenSubscribeRequests }) => {
+      if (cancelled) return;
+      stop = listenSubscribeRequests((url) => {
+        setSidebarOpen(false);
+        setAddError(null);
+        setAddInitialUrl(url);
+        setAddOpen(true);
+      });
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
     };
   }, []);
 
@@ -979,6 +1002,7 @@ export function CalendarApp({ user }: { user: User }) {
   const openCreate = (day: Temporal.PlainDate, minutes: number | null) => {
     const calendarId = defaultCalendarId();
     if (!calendarId) {
+      setAddInitialUrl(null);
       setAddOpen(true);
       return;
     }
@@ -1318,6 +1342,7 @@ export function CalendarApp({ user }: { user: User }) {
             timeZone,
           }));
       setAddOpen(false);
+      setAddInitialUrl(null);
       pullNow();
     } catch (error) {
       setAddError(addFailure(error));
@@ -1779,6 +1804,7 @@ export function CalendarApp({ user }: { user: User }) {
       onAddCalendar={() => {
         setSidebarOpen(false);
         setAddError(null);
+        setAddInitialUrl(null);
         setAddOpen(true);
       }}
       onAddAccount={() => {
@@ -2247,12 +2273,17 @@ export function CalendarApp({ user }: { user: User }) {
       />
       <AddCalendarDialog
         open={addOpen}
+        initialUrl={addInitialUrl}
         busy={addBusy}
         error={addError}
         onCreate={(input) => void addCalendar(input)}
-        onClose={() => setAddOpen(false)}
+        onClose={() => {
+          setAddOpen(false);
+          setAddInitialUrl(null);
+        }}
         onAddAccount={() => {
           setAddOpen(false);
+          setAddInitialUrl(null);
           setAccountAddOpen(true);
         }}
       />

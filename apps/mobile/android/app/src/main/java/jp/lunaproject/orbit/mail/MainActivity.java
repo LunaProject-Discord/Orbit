@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.JSObject;
 
 public class MainActivity extends BridgeActivity {
 
@@ -41,6 +42,32 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /**
+     * ほかのアプリからの「メールを書いて」(mailto: のリンク、「メールで送る」。ComposeIntents)。
+     * 画面が takeComposeRequest で 1 度だけ受け取る。起動中に届いたものは AppShellPlugin が
+     * handleOnNewIntent でここへ置き、画面へ合図する。
+     */
+    private JSObject composeRequest = null;
+
+    synchronized void setComposeRequest(JSObject request) {
+        composeRequest = request;
+    }
+
+    /** 届いている「メールを書いて」を受け取る (2 度目からは null)。 */
+    synchronized JSObject takeComposeRequest() {
+        JSObject request = composeRequest;
+        composeRequest = null;
+        return request;
+    }
+
+    private void rememberComposeRequest(Intent intent, Bundle savedInstanceState) {
+        // 作り直し (画面の回転、プロセスが止められたあとの復元) や履歴からの起動では、もう一度開かない。
+        if (savedInstanceState != null || intent == null) return;
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        JSObject request = ComposeIntents.parse(intent);
+        if (request != null) setComposeRequest(request);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // 画面の自動更新で取得した画面があれば、どれを使うか決めて Capacitor の設定に書く (WebBundles)。
@@ -50,6 +77,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppShellPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         rememberLaunchCalendarUrl(getIntent(), savedInstanceState);
+        rememberComposeRequest(getIntent(), savedInstanceState);
         super.onCreate(savedInstanceState);
         // ブラウザー標準の自動入力は出さない (パスワード欄がある間だけ、画面側から許す)。
         AppAutofill.apply(getBridge().getWebView(), false);
