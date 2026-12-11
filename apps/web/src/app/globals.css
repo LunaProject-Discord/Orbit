@@ -162,6 +162,9 @@
   }
   html {
     @apply font-sans;
+    /* タッチ画面の 2 本指の拡大縮小 (ピンチ) で画面全体が拡大されないようにする (1 本指のスクロールはそのまま)。
+       本文・PDF のピンチは、それぞれがタッチの動きを受け取って自分だけを拡大する (lib/body-fit.ts の bindPinch など)。 */
+    touch-action: pan-x pan-y;
   }
 }
 

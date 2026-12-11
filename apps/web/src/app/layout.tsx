@@ -35,6 +35,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  // スマホで画面全体が拡大されないようにする (本文と PDF は画面側で受け取って、それだけを拡大する)。
+  // iOS の Safari はこの指定を無視するので、AppPageZoomGuard で GestureEvent も止める。
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
     { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
