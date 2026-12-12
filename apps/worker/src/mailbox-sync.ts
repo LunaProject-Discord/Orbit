@@ -268,6 +268,33 @@ export function uidValidityUpdate(stored: bigint | null, remote: bigint) {
 }
 
 /**
+ * 同期の終わりに保存する UIDNEXT (次に振られる UID)。
+ *
+ * SELECT の応答の UIDNEXT は省略できる (RFC 3501 7.1) ので、返さないサーバーがある。
+ * その場合 imapflow の uidNext は undefined のままで、そのまま BigInt に渡すと
+ * 「Cannot convert undefined to a BigInt」で同期が毎回失敗していた。
+ * 返されなかったときは、フォルダにある最大の UID の次を使う。UID は増える一方なので、
+ * これ以降に届くメールの UID は必ずこの値以上になり、新着の判定にそのまま使える。
+ * 前回の値 (同じ UIDVALIDITY のもの) より小さくはしない。空のフォルダで前回の値も
+ * 無ければ null。
+ */
+export function uidNextToStore(
+  remoteUidNext: number | undefined,
+  remoteUids: Iterable<number>,
+  stored: bigint | null,
+): bigint | null {
+  if (typeof remoteUidNext === "number" && Number.isFinite(remoteUidNext)) {
+    return BigInt(remoteUidNext);
+  }
+  let next = stored;
+  for (const uid of remoteUids) {
+    const candidate = BigInt(uid) + 1n;
+    if (next === null || candidate > next) next = candidate;
+  }
+  return next;
+}
+
+/**
  * 選択中のフォルダ (呼び出し側がロックを持っていること) を DB と突き合わせる。
  * UID の一覧を比べて追加と削除を求め、フラグは CONDSTORE があれば差分だけ取る。
  * shouldStop が true を返すと取り込みの途中で切り上げ、complete: false を返す
@@ -283,6 +310,13 @@ export async function syncMailbox(
   const remote = client.mailbox;
   if (!remote || remote.path !== path) {
     throw new Error(`フォルダ ${path} が選択されていません。`);
+  }
+  // 型の上では必ずあるが、サーバーが SELECT の応答に含めなければ実際には undefined になる。
+  // UIDVALIDITY が無いと UID でメールを特定できないので、分かる文面で止める。
+  if ((remote.uidValidity as bigint | undefined) === undefined) {
+    throw new Error(
+      `メールサーバーがフォルダ ${path} の UIDVALIDITY を返さないため、同期できません。`,
+    );
   }
 
   const [mailbox] = await db
@@ -461,7 +495,11 @@ export async function syncMailbox(
     .update(mailboxes)
     .set({
       uidValidity: remote.uidValidity,
-      uidNext: BigInt(remote.uidNext),
+      uidNext: uidNextToStore(
+        remote.uidNext as number | undefined,
+        found,
+        uidValidityChanged ? null : mailbox.uidNext,
+      ),
       highestModseq: remote.highestModseq ?? null,
       lastSyncedAt: new Date(),
     })
