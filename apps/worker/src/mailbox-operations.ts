@@ -103,27 +103,22 @@ export async function applyGraphMailboxOperation(
         } catch (error) {
           // 他の端末で先に消されていた場合は、することが無い。
           if (error instanceof GraphError && error.notFound) break;
-          // Exchange は、ごみ箱の中のフォルダの削除を「Object cannot be deleted.」で
-          // 断ることがある (Outlook でも消せず、黙って元に戻る)。ごみ箱の中なら
-          // すでに捨てたものなので、完全に削除する呼び出しでやり直す。
-          if (
-            !isRefusal(error) ||
-            !(await isInDeletedItems(client, operation.payload.path, signal))
-          ) {
-            throw error;
-          }
-          try {
-            await client.request(
-              "POST",
-              `${folder(operation.payload.path)}/permanentDelete`,
-              undefined,
-              signal,
-            );
-          } catch (retryError) {
-            if (!(retryError instanceof GraphError && retryError.notFound)) {
-              throw retryError;
-            }
-          }
+          if (!isRefusal(error)) throw error;
+          // Exchange は、既定のフォルダ (Teams の「チーム チャット」など) を中に持つ
+          // フォルダの削除を「Object cannot be deleted.」で断る。既定のフォルダは
+          // 一覧に出ず、空のフォルダに見えるので、理由を添える。
+          const hidden = await hiddenChildren(
+            client,
+            operation.payload.path,
+            signal,
+          );
+          if (hidden === null) throw error;
+          return {
+            ok: false,
+            reason:
+              `このフォルダには、メールサーバーが使う表示されないフォルダ${hidden}が` +
+              `入っているため削除できません。(サーバーの応答: ${error.message})`,
+          };
         }
         break;
     }
@@ -146,36 +141,40 @@ function isRefusal(error: unknown): error is GraphError {
   );
 }
 
-/** フォルダの親をたどる上限。Exchange のフォルダの深さの上限 (300) より多くはたどらない。 */
-const MAX_FOLDER_DEPTH = 300;
-
-/** フォルダが、ごみ箱 (削除済みアイテム) の中にあるか。ごみ箱そのものは含めない。 */
-async function isInDeletedItems(
+/**
+ * フォルダの直下に、一覧に出ないフォルダがあるか。あれば、分かる範囲の名前を
+ * 「」で囲んで並べた文字列 (名前が取れなければ空文字) を、無ければ null を返す。
+ * 既定のフォルダには、隠しフォルダ込みで一覧を取っても出てこず、子フォルダの数
+ * (childFolderCount) にだけ表れるものがある。
+ */
+async function hiddenChildren(
   client: GraphClient,
   id: string,
   signal?: AbortSignal,
-): Promise<boolean> {
-  type Folder = { id: string; parentFolderId?: string | null };
-  const get = async (name: string) => {
-    try {
-      return await client.get<Folder>(
-        `/me/mailFolders/${encodeURIComponent(name)}?$select=id,parentFolderId`,
-        signal,
-      );
-    } catch (error) {
-      // メールボックスの根より上や、消えたフォルダは取得できない。
-      if (isRefusal(error)) return null;
-      throw error;
-    }
-  };
-  const trash = await get("deleteditems");
-  if (!trash) return false;
-  let parent = (await get(id))?.parentFolderId;
-  for (let depth = 0; parent && depth < MAX_FOLDER_DEPTH; depth++) {
-    if (parent === trash.id) return true;
-    parent = (await get(parent))?.parentFolderId;
+): Promise<string | null> {
+  type Child = { displayName?: string | null; isHidden?: boolean | null };
+  const path = `/me/mailFolders/${encodeURIComponent(id)}`;
+  try {
+    const folder = await client.get<{ childFolderCount?: number | null }>(
+      `${path}?$select=childFolderCount`,
+      signal,
+    );
+    const page = await client.get<{ value: Child[] }>(
+      `${path}/childFolders?includeHiddenFolders=true&$select=displayName,isHidden&$top=100`,
+      signal,
+    );
+    const visible = page.value.filter((child) => !child.isHidden);
+    const names = page.value
+      .filter((child) => child.isHidden)
+      .flatMap((child) => child.displayName?.trim() || []);
+    const unlisted = (folder.childFolderCount ?? 0) > visible.length;
+    if (names.length === 0 && !unlisted) return null;
+    return names.map((name) => `「${name}」`).join("");
+  } catch (error) {
+    // 理由を添えるためだけの確認なので、断られたら元のエラーをそのまま見せる。
+    if (isRefusal(error)) return null;
+    throw error;
   }
-  return false;
 }
 
 /**
