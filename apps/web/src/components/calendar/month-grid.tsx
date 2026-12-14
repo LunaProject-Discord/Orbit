@@ -154,8 +154,9 @@ export function MonthGrid({
             const from = first.until(item.local.firstDay).days;
             const to = first.until(item.local.lastDay).days;
             if (to < 0 || from > 6) continue;
-            const multiDay = from !== to;
-            if (showsInAllDayRow(item.local) || multiDay) {
+            // 帯にするのは終日と 24 時間以上の予定。日をまたいでも短い時刻付きの予定
+            // (23:00〜翌 2:00 など) は、始まる日に時刻付きの予定として出す (週・日の表示と同じ考え方)。
+            if (showsInAllDayRow(item.local)) {
               bars.push({ item, from: Math.max(0, from), to: Math.min(6, to) });
             } else {
               timed[from]?.push(item);
@@ -408,6 +409,16 @@ export function MonthGrid({
               {continuesBefore && (
                 <ChevronLeftIcon className="size-3.5 shrink-0" />
               )}
+              {!bar.item.local.allDay &&
+                Temporal.PlainDate.compare(
+                  week[bar.from] as Temporal.PlainDate,
+                  bar.item.local.firstDay,
+                ) === 0 && (
+                  // 終日ではない (24 時間以上の) 予定は、始まりの時刻を添えて終日の予定と見分ける。
+                  <span className="mr-0.5 shrink-0 tabular-nums opacity-80">
+                    {formatTime(bar.item.local.start, dateStyle)}
+                  </span>
+                )}
               <span
                 className={cn("truncate", bar.item.declined && "opacity-60")}
               >

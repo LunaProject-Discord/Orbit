@@ -484,7 +484,8 @@ function WeekChips({
     const to = sunday.until(item.local.lastDay).days;
     if (to < 0 || from > 6) continue;
     byId.set(item.key, item);
-    if (from !== to || showsInAllDayRow(item.local)) {
+    // 帯は終日と 24 時間以上の予定。短い日またぎ (23:00〜翌 2:00 など) は始まる日の 1 日の予定。
+    if (showsInAllDayRow(item.local)) {
       bars.push({ id: item.key, from: Math.max(0, from), to: Math.min(6, to) });
     } else {
       singles.push({ id: item.key, day: from, item });
@@ -526,13 +527,8 @@ function WeekChips({
     >
       {segments.map((segment) => {
         const item = byId.get(segment.id) as DisplayItem;
-        // 日をまたぐ予定と終日の予定は塗りつぶし、1 日の時刻付きの予定は薄い色 (PC の月と同じ)。
-        const solid =
-          showsInAllDayRow(item.local) ||
-          Temporal.PlainDate.compare(
-            item.local.firstDay,
-            item.local.lastDay,
-          ) !== 0;
+        // 終日と 24 時間以上の予定は塗りつぶし、それより短い時刻付きの予定は薄い色 (PC の月と同じ)。
+        const solid = showsInAllDayRow(item.local);
         const first = sunday.add({ days: segment.from });
         const last = sunday.add({ days: segment.to });
         const continuesBefore =
