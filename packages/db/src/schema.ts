@@ -1031,6 +1031,8 @@ export const outboxKind = pgEnum("outbox_kind", [
   "event_respond",
   /** Orbit が送る招待メール (iMIP)。送信元のメールアカウントに積み、processSends が送る。 */
   "imip_send",
+  /** 予定を同じアカウントの別のカレンダーへ移す (Google の events.move)。 */
+  "event_move",
 ]);
 
 export const outboxStatus = pgEnum("outbox_status", [

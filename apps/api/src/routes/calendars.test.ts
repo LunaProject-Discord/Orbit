@@ -25,7 +25,7 @@ import {
   outbox,
   users,
 } from "@orbit/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import pg from "pg";
@@ -1450,6 +1450,246 @@ describe.skipIf(!adminUrl)("予定の API", () => {
         "2027-01-25T01:00:00Z",
         "2027-01-18T01:00:00Z",
       ]);
+    });
+
+    describe("別のカレンダーへ移す", () => {
+      let secondGoogleId: string;
+      let otherAccountId: string;
+      let otherGoogleId: string;
+
+      beforeAll(async () => {
+        const [owner] = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.email, "owner@example.com"));
+        if (!owner) throw new Error("利用者が見つかりません。");
+        const [second] = await db
+          .insert(calendars)
+          .values({
+            userId: owner.id,
+            accountId,
+            source: "google",
+            remoteId: "work@group.calendar.google.com",
+            name: "仕事",
+          })
+          .returning({ id: calendars.id });
+        secondGoogleId = second?.id as string;
+        const [account] = await db
+          .insert(accounts)
+          .values({
+            userId: owner.id,
+            email: "second@gmail.com",
+            provider: "gmail",
+            authType: "oauth2",
+            username: "second@gmail.com",
+            credentialsEncrypted: "x",
+            calendarEnabled: true,
+          })
+          .returning({ id: accounts.id });
+        otherAccountId = account?.id as string;
+        const [other] = await db
+          .insert(calendars)
+          .values({
+            userId: owner.id,
+            accountId: otherAccountId,
+            source: "google",
+            remoteId: "primary",
+            name: "別のアカウント",
+          })
+          .returning({ id: calendars.id });
+        otherGoogleId = other?.id as string;
+      });
+
+      /** Google に書き戻し済みの予定 (remoteId あり) を作る。 */
+      const written = async (summary: string, extra: Json = {}) => {
+        const created = await send("POST", "/events", {
+          calendarId: googleCalendarId,
+          summary,
+          time: timed("2027-02-01T10:00:00+09:00", "2027-02-01T11:00:00+09:00"),
+          ...extra,
+        });
+        expect(created.status).toBe(201);
+        const id = (created.body.event as Json).id as string;
+        await db
+          .update(events)
+          .set({ remoteId: `r-${id}`, etag: '"1"', raw: "{}" })
+          .where(eq(events.id, id));
+        await db.delete(outbox);
+        return id;
+      };
+      const allOutbox = () =>
+        db.select().from(outbox).orderBy(asc(outbox.createdAt), asc(outbox.id));
+
+      it("同じ Google アカウントの中は events.move を積み、ID と remoteId はそのまま", async () => {
+        const id = await written("移す");
+        // まだ書き戻していない変更は、移動の後に書く項目として持っていく。
+        await send("PATCH", `/events/${id}`, {
+          changes: { summary: "移す 2" },
+        });
+        expect((await queued()).map((row) => row.kind)).toEqual([
+          "event_update",
+        ]);
+        const moveId = randomUUID();
+        const moved = await send("POST", `/events/${id}/move`, {
+          calendarId: secondGoogleId,
+          moveId,
+        });
+        expect(moved.status).toBe(200);
+        expect(moved.body.event).toMatchObject({
+          id,
+          calendarId: secondGoogleId,
+        });
+        const rows = await queued();
+        expect(rows.map((row) => [row.kind, row.payload])).toEqual([
+          [
+            "event_move",
+            {
+              eventId: id,
+              calendarId: secondGoogleId,
+              fromCalendarId: googleCalendarId,
+              target: {
+                eventId: id,
+                calendarId: googleCalendarId,
+                remoteId: `r-${id}`,
+                etag: '"1"',
+                uid: `${id}@orbit`,
+                recurrenceId: null,
+                parentRemoteId: null,
+              },
+              exceptionIds: [],
+              fields: { [id]: ["summary"] },
+            },
+          ],
+        ]);
+        const [row] = await db.select().from(events).where(eq(events.id, id));
+        expect(row).toMatchObject({
+          calendarId: secondGoogleId,
+          remoteId: `r-${id}`,
+          summary: "移す 2",
+        });
+        // 再送 (同じ移動先) は何も積まない。
+        const again = await send("POST", `/events/${id}/move`, {
+          calendarId: secondGoogleId,
+          moveId,
+        });
+        expect(again.status).toBe(200);
+        expect(await allOutbox()).toHaveLength(1);
+      });
+
+      it("別のアカウントへは、移動先に作って移動元から消す (例外も一緒に移る)", async () => {
+        const id = await written("作り直す", {
+          recurrence: {
+            rrule: "FREQ=DAILY;COUNT=3",
+            rdates: null,
+            exdates: null,
+          },
+        });
+        const changed = await send(
+          "PATCH",
+          `/events/${id}/occurrences/2027-02-02T01:00:00Z`,
+          { changes: { summary: "2 回目" } },
+        );
+        expect(changed.status).toBe(200);
+        const exceptionId = (changed.body.event as Json).id as string;
+        await db.delete(outbox);
+        const moveId = randomUUID();
+        const moved = await send("POST", `/events/${id}/move`, {
+          calendarId: otherGoogleId,
+          moveId,
+        });
+        expect(moved.status).toBe(200);
+        const rows = await allOutbox();
+        expect(
+          rows.map((row) => [row.accountId, row.kind, row.idempotencyKey]),
+        ).toEqual([
+          [accountId, "event_delete", `event_delete:${id}:move:${moveId}`],
+          [otherAccountId, "event_create", `event_create:${id}:move:${moveId}`],
+        ]);
+        expect(rows[0]?.payload).toMatchObject({
+          calendarId: googleCalendarId,
+          target: { eventId: id, remoteId: `r-${id}` },
+        });
+        const moved2 = await db
+          .select()
+          .from(events)
+          .where(or(eq(events.id, id), eq(events.id, exceptionId)));
+        expect(moved2).toHaveLength(2);
+        for (const row of moved2) {
+          expect(row).toMatchObject({
+            calendarId: otherGoogleId,
+            remoteId: null,
+            etag: null,
+            raw: null,
+          });
+        }
+        // 繰り返しの 1 回 (例外) だけは移せない。
+        expect(
+          (
+            await send("POST", `/events/${exceptionId}/move`, {
+              calendarId: googleCalendarId,
+              moveId: randomUUID(),
+            })
+          ).status,
+        ).toBe(400);
+      });
+
+      it("Orbit 内のカレンダーとの間も移せる (書き戻しは片側だけ)", async () => {
+        const local = await send("POST", "", { name: "ローカル 2" });
+        const localId = (local.body.calendar as Json).id as string;
+        const id = await written("ローカルへ");
+        const toLocal = await send("POST", `/events/${id}/move`, {
+          calendarId: localId,
+          moveId: randomUUID(),
+        });
+        expect(toLocal.status).toBe(200);
+        expect((await allOutbox()).map((row) => row.kind)).toEqual([
+          "event_delete",
+        ]);
+        await db.delete(outbox);
+        const back = await send("POST", `/events/${id}/move`, {
+          calendarId: googleCalendarId,
+          moveId: randomUUID(),
+        });
+        expect(back.status).toBe(200);
+        expect((await allOutbox()).map((row) => row.kind)).toEqual([
+          "event_create",
+        ]);
+      });
+
+      it("招待された予定は移せない", async () => {
+        const id = await written("招待");
+        await db
+          .update(events)
+          .set({ organizer: { email: "boss@example.com", self: false } })
+          .where(eq(events.id, id));
+        await db.insert(eventAttendees).values([
+          {
+            eventId: id,
+            email: "owner@gmail.com",
+            name: null,
+            role: "required",
+            status: "needs_action",
+            self: true,
+          },
+          {
+            eventId: id,
+            email: "boss@example.com",
+            name: null,
+            role: "required",
+            status: "accepted",
+            self: false,
+          },
+        ]);
+        const moved = await send("POST", `/events/${id}/move`, {
+          calendarId: secondGoogleId,
+          moveId: randomUUID(),
+        });
+        expect(moved).toMatchObject({
+          status: 409,
+          body: { error: "invited" },
+        });
+        expect(await allOutbox()).toEqual([]);
+      });
     });
   });
   describe("オフラインと競合 (clientNow、changedAt、deletedAt)", () => {

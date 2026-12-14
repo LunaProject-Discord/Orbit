@@ -9,6 +9,7 @@ import type {
 import type {
   CalendarChanges,
   CreateEventInput,
+  MoveEventBody,
   QueuedOp,
 } from "@/lib/calendar/offline/types";
 
@@ -27,6 +28,7 @@ export type QueueApi = Pick<
   | "deleteOccurrence"
   | "respondToEvent"
   | "updateCalendar"
+  | "moveEvent"
 >;
 
 let counter = 0;
@@ -201,6 +203,47 @@ export function enqueueOp(
       else append();
       break;
     }
+    case "move": {
+      const { calendarId } = op.body as MoveEventBody;
+      const create = next.find(
+        (other) =>
+          other.kind === "create" &&
+          other.eventId === op.eventId &&
+          unsent(other, inFlight),
+      );
+      if (create) {
+        // まだ送っていない予定を移す: 作る先のカレンダーを変えるだけ。
+        replace({
+          ...create,
+          calendarId,
+          body: { ...(create.body as CreateEventInput), calendarId },
+        });
+        break;
+      }
+      const target = next.find(
+        (other) =>
+          other.kind === "move" &&
+          other.eventId === op.eventId &&
+          unsent(other, inFlight),
+      );
+      if (target) {
+        const from = (target.body as MoveEventBody).fromCalendarId;
+        if (from === calendarId) {
+          // 元のカレンダーへ戻した: 移動ごと捨てる。
+          drop([target.id]);
+        } else {
+          replace({
+            ...target,
+            calendarId,
+            body: { calendarId, fromCalendarId: from },
+            at: op.at,
+          });
+        }
+        break;
+      }
+      append();
+      break;
+    }
     case "create":
       append();
       break;
@@ -297,6 +340,12 @@ function classify(op: QueuedOp, error: unknown): OpOutcome {
           type: "error",
           code: code === null ? "unsupported" : "not_found",
         };
+      case "move":
+        // ルートの無い古いサーバー (コード無し) と、予定が消えた場合を分ける。
+        return {
+          type: "error",
+          code: code === null ? "unsupported" : "deleted_elsewhere",
+        };
       default:
         return { type: "error", code: "deleted_elsewhere" };
     }
@@ -363,6 +412,15 @@ export async function sendOp(
         const event = await api.respondToEvent(op.eventId as string, {
           status: (op.body as { status: AttendeeStatus }).status,
           respondedAt: op.at,
+          clientNow: now,
+        });
+        return { type: "done", event };
+      }
+      case "move": {
+        const event = await api.moveEvent(op.eventId as string, {
+          calendarId: (op.body as MoveEventBody).calendarId,
+          moveId: op.id,
+          movedAt: op.at,
           clientNow: now,
         });
         return { type: "done", event };
@@ -444,6 +502,7 @@ export function remainderOf(sent: QueuedOp, stored: QueuedOp): QueuedOp | null {
       };
     }
     case "respond":
+    case "move":
       return same(sent.body, stored.body) ? null : rest;
     default:
       return null;

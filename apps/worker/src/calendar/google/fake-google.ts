@@ -7,6 +7,7 @@ import type { GoogleCalendarListEntry, GoogleEvent } from "./convert.js";
  * - events.insert: id が既にあれば 409 duplicate。iCalUID は "<id>@google.com"。
  * - PATCH / DELETE: If-Match が違えば 412。DELETE は status: cancelled にする (get では返る)。
  * - 回 (instance) は "<原本の ID>_<元の開始>" の ID で、instances の originalStart で引ける。
+ * - events.move: 原本と例外を移動先へ移し、移動元では status: cancelled にする。
  * 本番のコードからは使わない。
  */
 
@@ -147,7 +148,7 @@ export class FakeGoogleCalendar {
       return new Response(null, { status: 204 });
     }
     const match =
-      /^\/calendars\/([^/]+)\/events(?:\/([^/]+))?(?:\/(instances|watch))?$/.exec(
+      /^\/calendars\/([^/]+)\/events(?:\/([^/]+))?(?:\/(instances|watch|move))?$/.exec(
         path,
       );
     if (!match) return error(404, "notFound", "Not Found");
@@ -179,6 +180,13 @@ export class FakeGoogleCalendar {
     if (eventId === undefined) {
       if (method === "GET") return this.list(calendarId, url);
       if (method === "POST") return this.insert(calendarId, body ?? {});
+    }
+    if (eventId !== undefined && sub === "move" && method === "POST") {
+      return this.move(
+        calendarId,
+        eventId,
+        url.searchParams.get("destination"),
+      );
     }
     if (eventId !== undefined && sub === "instances" && method === "GET") {
       return this.instances(
@@ -246,6 +254,29 @@ export class FakeGoogleCalendar {
       else next[key] = value;
     }
     return this.stamp(calendarId, next as GoogleEvent);
+  }
+
+  private move(
+    calendarId: string,
+    eventId: string,
+    destination: string | null,
+  ): Response {
+    const existing = this.get(calendarId, eventId);
+    if (!existing || existing.status === "cancelled")
+      return error(404, "notFound", "Not Found");
+    if (!destination) return error(400, "required", "Required parameter");
+    if ((existing.eventType ?? "default") !== "default")
+      return error(400, "eventTypeRestriction", "Cannot move this event");
+    const moving = [...this.bucket(calendarId).values()].filter(
+      (event) => event.id === eventId || event.recurringEventId === eventId,
+    );
+    let moved: GoogleEvent | undefined;
+    for (const event of moving) {
+      const next = this.stamp(destination, { ...event });
+      if (event.id === eventId) moved = next;
+      this.stamp(calendarId, { ...event, status: "cancelled" });
+    }
+    return json(moved);
   }
 
   private insert(calendarId: string, body: Json): Response {

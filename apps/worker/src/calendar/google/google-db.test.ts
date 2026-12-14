@@ -69,11 +69,12 @@ describe.skipIf(!adminUrl)("Google と土台の取り込み・書き戻し", () 
     await test?.drop();
   });
 
-  const sync = async () => {
+  const sync = () => syncCalendar(calendarId);
+  const syncCalendar = async (id: string) => {
     const [calendar] = await db
       .select()
       .from(calendars)
-      .where(eq(calendars.id, calendarId));
+      .where(eq(calendars.id, id));
     if (!calendar) throw new Error("カレンダーがありません。");
     const seen = new Set<string>();
     const carry: RemoteEvent[] = [];
@@ -105,7 +106,7 @@ describe.skipIf(!adminUrl)("Google と土台の取り込み・書き戻し", () 
       .orderBy(asc(events.recurrenceId));
   let seq = 0;
   const enqueue = async (
-    kind: "event_create" | "event_update",
+    kind: "event_create" | "event_update" | "event_move",
     payload: object,
   ) => {
     seq++;
@@ -295,5 +296,129 @@ describe.skipIf(!adminUrl)("Google と土台の取り込み・書き戻し", () 
     expect(await minutesOf()).toEqual([]);
     const [row] = await db.select().from(events).where(eq(events.id, id));
     expect(row?.useDefaultReminders).toBe(true);
+  });
+
+  describe("別のカレンダーへ移す (events.move)", () => {
+    const WORK = "work@group.calendar.google.com";
+    let workId: string;
+    beforeAll(async () => {
+      server.calendars = [
+        ...server.calendars,
+        { id: WORK, summary: "仕事", accessRole: "owner" },
+      ];
+      const work = await insertCalendar(db, userId, account.id, {
+        remoteId: WORK,
+        timeZone: "Asia/Tokyo",
+      });
+      workId = work.id;
+      // 移動先の同期の位置を作っておく (差分同期で確かめる)。
+      await syncCalendar(workId);
+    });
+
+    /** Google の予定を取り込み、API が移動を受け付けたときと同じに行を付け替えて積む。 */
+    const prepare = async (remoteId: string, summary: string) => {
+      server.put(PRIMARY, {
+        id: remoteId,
+        summary,
+        start: { dateTime: "2026-12-20T10:00:00+09:00" },
+        end: { dateTime: "2026-12-20T11:00:00+09:00" },
+      });
+      await sync();
+      const [row] = await db
+        .select()
+        .from(events)
+        .where(
+          and(eq(events.calendarId, calendarId), eq(events.remoteId, remoteId)),
+        );
+      if (!row) throw new Error("取り込めませんでした。");
+      await db
+        .update(events)
+        .set({
+          calendarId: workId,
+          summary: `${summary} (変更)`,
+          fieldUpdatedAt: { summary: new Date().toISOString() },
+        })
+        .where(eq(events.id, row.id));
+      await enqueue("event_move", {
+        eventId: row.id,
+        calendarId: workId,
+        fromCalendarId: calendarId,
+        target: {
+          eventId: row.id,
+          calendarId,
+          remoteId,
+          etag: row.etag,
+          uid: row.uid,
+          recurrenceId: null,
+          parentRemoteId: null,
+        },
+        exceptionIds: [],
+        fields: { [row.id]: ["summary"] },
+      });
+      return row.id;
+    };
+    const inCalendar = (id: string) =>
+      db.select().from(events).where(eq(events.calendarId, id));
+
+    it("移し、移す前の変更を移動先に書く。書き戻す前の同期で移動元に作り直さない", async () => {
+      const id = await prepare("mv1", "移す");
+      // 書き戻す前に移動元を同期しても、移動元に同じ予定を作らない。移動先の行も消さない。
+      await sync();
+      await syncCalendar(workId);
+      expect(
+        (await inCalendar(calendarId)).filter((row) => row.remoteId === "mv1"),
+      ).toEqual([]);
+      expect((await inCalendar(workId)).map((row) => row.id)).toContain(id);
+      const result = await run();
+      expect(result.failed).toBe(0);
+      expect(server.get(WORK, "mv1")?.summary).toBe("移す (変更)");
+      expect(server.get(PRIMARY, "mv1")?.status).toBe("cancelled");
+      const move = server.requests.find((request) =>
+        request.url.pathname.endsWith("/events/mv1/move"),
+      );
+      expect(move?.url.searchParams.get("destination")).toBe(WORK);
+      expect(move?.url.searchParams.get("sendUpdates")).toBe("none");
+      const [row] = await db.select().from(events).where(eq(events.id, id));
+      expect(row).toMatchObject({
+        calendarId: workId,
+        remoteId: "mv1",
+        summary: "移す (変更)",
+      });
+      // 移した後の同期でも、どちらのカレンダーにも二重にならない。
+      await sync();
+      await syncCalendar(workId);
+      expect(
+        (await inCalendar(calendarId)).filter(
+          (item) => item.remoteId === "mv1",
+        ),
+      ).toEqual([]);
+      expect(
+        (await inCalendar(workId)).filter((item) => item.remoteId === "mv1"),
+      ).toHaveLength(1);
+    });
+
+    it("移せなければ、移動先に作って移動元から消す", async () => {
+      const id = await prepare("mv2", "作り直す");
+      server.inject(
+        (request) => request.url.pathname.endsWith("/events/mv2/move"),
+        {
+          status: 400,
+          body: {
+            error: {
+              code: 400,
+              message: "Cannot move this event",
+              errors: [{ reason: "eventTypeRestriction" }],
+            },
+          },
+        },
+      );
+      const result = await run();
+      expect(result.failed).toBe(0);
+      const remoteId = googleEventIdFor(id);
+      expect(server.get(WORK, remoteId)?.summary).toBe("作り直す (変更)");
+      expect(server.get(PRIMARY, "mv2")?.status).toBe("cancelled");
+      const [row] = await db.select().from(events).where(eq(events.id, id));
+      expect(row).toMatchObject({ calendarId: workId, remoteId });
+    });
   });
 });

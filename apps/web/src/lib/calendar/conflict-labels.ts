@@ -212,6 +212,8 @@ export function errorReasonLabel(code: string | null): string {
       return "主催者でない予定は、通知と「予定あり / 空き」だけ変えられます";
     case "no_scheduling":
       return "このカレンダーからは招待を送れません";
+    case "invited":
+      return "招待された予定は、別のカレンダーへ移せません";
     case "invite_limit":
       return "招待メールの送信数が上限に達しました。しばらくしてからもう一度保存してください";
     case "invite_too_many":

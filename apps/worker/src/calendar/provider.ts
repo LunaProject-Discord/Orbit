@@ -261,6 +261,18 @@ export interface CalendarProvider {
     calendar: CalendarRow,
     ref: RemoteEventRef,
   ): Promise<WriteResult>;
+  /**
+   * 予定を同じアカウントの別のカレンダーへ移す (Google の events.move)。相手側の ID は変わらない。
+   * ok では移動先での姿 (原本なら例外も) を返す。移せない (主催者でない、種類が違うなど) ときは
+   * rejected を返す。土台はそのとき、移動先に作って移動元から消す。
+   * 無いプロバイダでは、土台が最初から作り直しで移す。
+   */
+  moveEvent?(
+    ctx: ProviderContext,
+    from: CalendarRow,
+    to: CalendarRow,
+    ref: RemoteEventRef,
+  ): Promise<WriteResult>;
   respond(
     ctx: ProviderContext,
     calendar: CalendarRow,

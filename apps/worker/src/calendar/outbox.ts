@@ -4,6 +4,7 @@ import {
   type EventCreatePayload,
   type EventDeletePayload,
   type EventFieldName,
+  type EventMovePayload,
   type EventOutboxRef,
   type EventRespondPayload,
   type EventUpdatePayload,
@@ -661,9 +662,12 @@ async function applyWriteResult(
   target: { eventId: string; recurrenceId: string | null } | null,
   rename?: { fromUid: string },
   onWritten?: (tx: Tx, written: WriteOutcome) => Promise<void>,
+  /** この行の書き戻し待ちの項目も守る (移動の後に書く変更。移動の結果で上書きしない)。 */
+  keepOwn = false,
 ) {
+  const exclude = keepOwn ? [] : [outboxId];
   await deps.db.transaction(async (tx) => {
-    let guard = await loadPendingEventGuard(tx, deps.account.id, [outboxId]);
+    let guard = await loadPendingEventGuard(tx, deps.account.id, exclude);
     const primary =
       (target &&
         remote.find((event) => event.recurrenceId === target.recurrenceId)) ??
@@ -716,7 +720,7 @@ async function applyWriteResult(
       );
       if (absorbed.length > 0) {
         // 書き戻し待ちを付け替えたので読み直す。
-        guard = await loadPendingEventGuard(tx, deps.account.id, [outboxId]);
+        guard = await loadPendingEventGuard(tx, deps.account.id, exclude);
       }
       // 原本の uid を変えると、例外も同じ uid にそろえる (uid は原本と例外で同じ値)。
       await tx
@@ -776,6 +780,8 @@ async function applyEventOperation(
       return applyDelete(deps, row, row.payload as EventDeletePayload);
     case "event_respond":
       return applyRespond(deps, row, row.payload as EventRespondPayload);
+    case "event_move":
+      return applyMove(deps, row, row.payload as EventMovePayload);
     default:
       return { ok: false, reason: `未対応の操作です: ${row.kind}` };
   }
@@ -815,6 +821,7 @@ async function finishWrite(
   result: WriteResult,
   label: string,
   create = false,
+  keepOwn = false,
 ): Promise<OperationResult> {
   let written: readonly RemoteEvent[] | null = null;
   if (result.status === "ok") {
@@ -845,6 +852,8 @@ async function finishWrite(
         recurrenceId: snapshot.event.recurrenceId,
       },
       { fromUid: snapshot.event.uid },
+      undefined,
+      keepOwn,
     );
     return WRITTEN;
   }
@@ -1035,6 +1044,133 @@ async function resolveGone(
       "相手側で削除されていて、こちらの変更の方が古かったので削除しました。",
   });
   return { ok: true };
+}
+
+/**
+ * 予定を同じアカウントの別のカレンダーへ移す (API が行を移動先へ付け替え済み)。
+ * プロバイダの移動 (Google の events.move) で移し、移せなければ移動先に作って移動元から消す。
+ * 移す前に積まれていた変更 (payload.fields) は、移した後に移動先へ書く。
+ */
+async function applyMove(
+  deps: EventOutboxDeps,
+  row: OutboxRow,
+  payload: EventMovePayload,
+): Promise<OperationResult> {
+  const from = await loadCalendar(deps, payload.fromCalendarId);
+  const to = await loadCalendar(deps, payload.calendarId);
+  const ref = refFromOutbox(payload.target);
+  const snapshot = to ? await loadSnapshot(deps, to.id, payload.eventId) : null;
+  if (!snapshot || !to) {
+    // 移した後 (書き戻す前) に消された。相手側では移動元にあるので、そこで消す。
+    if (from && ref) {
+      const result = await deps.provider.deleteEvent(deps.ctx, from, ref);
+      if (result.status === "rejected") {
+        deps.log(
+          `移す前に消した予定 ${payload.eventId} を移動元から消せませんでした: ${result.reason}`,
+        );
+      }
+    }
+    return { ok: true };
+  }
+  let moved = false;
+  if (from && ref && deps.provider.moveEvent) {
+    const result = await deps.provider.moveEvent(deps.ctx, from, to, ref);
+    if (result.status === "ok") {
+      const done = await finishWrite(
+        deps,
+        to,
+        row,
+        snapshot,
+        result,
+        "移動",
+        false,
+        true,
+      );
+      if (!done.ok) return done;
+      moved = true;
+    } else if (result.status === "gone") {
+      // 前回の実行で移し終えていた (結果を保存する前に止まった) かを確かめる。
+      const existing = await deps.provider.getEvent(deps.ctx, to, ref);
+      if (existing && existing.length > 0) {
+        const done = await finishWrite(
+          deps,
+          to,
+          row,
+          snapshot,
+          { status: "ok", events: existing },
+          "移動",
+          false,
+          true,
+        );
+        if (!done.ok) return done;
+        moved = true;
+      }
+    } else {
+      deps.log(
+        `予定 ${payload.eventId} を移せなかったので、移動先に作って移動元から消します (${result.status === "rejected" ? result.reason : result.status})`,
+      );
+    }
+  }
+  if (!moved) {
+    // 作り直し。行の相手側の所在を外してから作る (失敗しても「もう一度試す」で作り直せるように)。
+    await clearRemote(deps, to.id, [
+      snapshot.event.id,
+      ...snapshot.exceptions.map((item) => item.id),
+    ]);
+    const fresh = await loadSnapshot(deps, to.id, payload.eventId);
+    if (!fresh) return { ok: true };
+    const result = await deps.provider.createEvent(deps.ctx, to, {
+      ...fresh,
+      fields: [...EVENT_FIELD_NAMES],
+    });
+    const done = await finishWrite(deps, to, row, fresh, result, "作成", true);
+    if (!done.ok) return done;
+    if (from && ref) {
+      const removed = await deps.provider.deleteEvent(deps.ctx, from, ref);
+      if (removed.status !== "ok" && removed.status !== "gone") {
+        deps.log(
+          `予定 ${payload.eventId} を移動元から消せませんでした (${removed.status === "rejected" ? removed.reason : removed.status})`,
+        );
+      }
+    }
+    return WRITTEN;
+  }
+  // 移す前に積まれていた変更を、移動先へ書く。
+  for (const [eventId, fields] of Object.entries(payload.fields ?? {})) {
+    if (fields.length === 0) continue;
+    const result = await applyUpdate(deps, row, {
+      eventId,
+      calendarId: to.id,
+      fields,
+    });
+    if (!result.ok) {
+      deps.log(
+        `移した予定 ${eventId} の変更 (${fields.join(", ")}) を書けませんでした: ${result.reason}`,
+      );
+    }
+  }
+  return WRITTEN;
+}
+
+/** 予定の行の相手側の所在 (remoteId、etag) を外す (作り直す前)。 */
+async function clearRemote(
+  deps: EventOutboxDeps,
+  calendarId: string,
+  eventIds: readonly string[],
+) {
+  if (eventIds.length === 0) return;
+  await deps.db.transaction(async (tx) => {
+    await lockCalendarAccount(tx, deps.account.id);
+    await tx
+      .update(events)
+      .set({ remoteId: null, etag: null })
+      .where(
+        and(
+          eq(events.calendarId, calendarId),
+          inArray(events.id, [...eventIds]),
+        ),
+      );
+  });
 }
 
 async function applyDelete(
@@ -1245,7 +1381,9 @@ async function failEventOperation(
     calendar && payload.eventId
       ? await loadSnapshot(deps, calendar.id, payload.eventId)
       : null;
-  if (calendar && row.kind !== "event_create") {
+  // 移動の失敗は作成の失敗と同じに扱う (行を残し、「もう一度試す」で移動先に作る)。
+  const creating = row.kind === "event_create" || row.kind === "event_move";
+  if (calendar && !creating) {
     let ref: RemoteEventRef | null = null;
     if (row.kind === "event_delete") {
       ref = refFromOutbox((row.payload as EventDeletePayload).target);
@@ -1320,7 +1458,7 @@ async function failEventOperation(
         "delete",
         removed.map((item) => item.id),
       );
-    } else if (row.kind !== "event_create" && payload.eventId) {
+    } else if (!creating && payload.eventId) {
       // 相手側が変わっていなくても書き直されるよう、行の etag を外す
       // (etag と raw が同じ行は、取り込みでも upsert でも触らないため)。
       await tx
@@ -1333,7 +1471,23 @@ async function failEventOperation(
           ),
         );
     }
-    if (row.kind === "event_create" || unsentException) {
+    if (row.kind === "event_move" && before) {
+      // 移動先には無いので、相手側の所在を外して作成の失敗として残す。移動元の予定は
+      // 書き戻し待ちでなくなったので、次の同期で移動元に戻る (利用者の入力は消さない)。
+      await tx
+        .update(events)
+        .set({ remoteId: null, etag: null })
+        .where(
+          and(
+            eq(events.calendarId, calendar.id),
+            inArray(events.id, [
+              before.event.id,
+              ...before.exceptions.map((item) => item.id),
+            ]),
+          ),
+        );
+    }
+    if (creating || unsentException) {
       // 作成の失敗は行を残す (利用者の入力を消さない)。相手側に無い例外は消した。
     } else if (latest && latest.length > 0) {
       // この行はもう書き戻し待ちではないので、相手側と違う項目は相手側に戻る。
@@ -1405,7 +1559,8 @@ function failureConflict(
     reason,
   };
   switch (row.kind) {
-    case "event_create": {
+    case "event_create":
+    case "event_move": {
       if (!before) return null;
       return {
         ...base,
