@@ -7,7 +7,16 @@ import {
   messageMailboxes,
   messages,
 } from "@orbit/db";
-import { and, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+} from "drizzle-orm";
 import { recordChanges } from "./changes.js";
 import {
   type GraphClient,
@@ -24,6 +33,7 @@ import {
   toMessageValues,
   wellKnownFolders,
 } from "./graph-parse.js";
+import type { ItemFailures } from "./graph-resilience.js";
 import {
   applyMailboxList,
   dropStalePending,
@@ -506,6 +516,56 @@ export async function fetchGraphBody(
 }
 
 /**
+ * 取得に失敗し続けるメールを後回しにするための道具。渡すと、Microsoft 側の障害 (5xx) で
+ * 一部のメールだけ取得できなくても、残りのメールの取得を続ける。
+ */
+export type FetchGuard = {
+  failures: ItemFailures;
+  log: (message: string) => void;
+};
+
+/** いま後回しにしているメールを外す条件。 */
+function notSkipped(guard: FetchGuard | undefined) {
+  const skipped = guard?.failures.skipped() ?? [];
+  return skipped.length > 0 ? notInArray(messages.id, skipped) : undefined;
+}
+
+/**
+ * メールを数通ずつ並行して取得する。guard があれば、Microsoft 側の障害 (5xx) で取得できなかった
+ * メールは数えておいて先へ進む。1 通も取得できなかったときは、全体の障害とみなして投げる。
+ */
+async function fetchEach<T extends { messageId: string }>(
+  batch: T[],
+  guard: FetchGuard | undefined,
+  fetchOne: (row: T) => Promise<void>,
+) {
+  let succeeded = 0;
+  const errors: GraphError[] = [];
+  for (let i = 0; i < batch.length; i += BODY_CONCURRENCY) {
+    await Promise.all(
+      batch.slice(i, i + BODY_CONCURRENCY).map(async (row) => {
+        try {
+          await fetchOne(row);
+          succeeded++;
+          guard?.failures.clear(row.messageId);
+        } catch (error) {
+          if (!guard || !(error instanceof GraphError && error.serverFault)) {
+            throw error;
+          }
+          errors.push(error);
+          if (guard.failures.record(row.messageId)) {
+            guard.log(
+              `メール ${row.messageId} を取得できない状態が続いているため、後回しにします: ${error.detail}`,
+            );
+          }
+        }
+      }),
+    );
+  }
+  if (succeeded === 0 && errors[0]) throw errors[0];
+}
+
+/**
  * 本文をまだ取得していないメッセージを、フォルダに関係なく新しい順に 1 回分だけ取得する。
  * preferMailboxId (利用者が開いているフォルダ) に未取得のものがあれば、そちらを先に取得する。
  * 取得対象が残っていれば true を返す (呼び出し側が続けて呼ぶ)。
@@ -516,7 +576,9 @@ export async function fetchGraphBodies(
   account: SyncAccount,
   signal?: AbortSignal,
   preferMailboxId?: string | null,
+  guard?: FetchGuard,
 ): Promise<boolean> {
+  const available = notSkipped(guard);
   const columns = {
     messageId: messages.id,
     providerMessageId: messages.providerMessageId,
@@ -537,6 +599,7 @@ export async function fetchGraphBodies(
             eq(messageMailboxes.mailboxId, preferMailboxId),
             eq(messages.accountId, account.id),
             isNull(messages.bodyFetchedAt),
+            available,
           ),
         )
         .orderBy(desc(messages.receivedAt))
@@ -549,7 +612,11 @@ export async function fetchGraphBodies(
       .select(columns)
       .from(messages)
       .where(
-        and(eq(messages.accountId, account.id), isNull(messages.bodyFetchedAt)),
+        and(
+          eq(messages.accountId, account.id),
+          isNull(messages.bodyFetchedAt),
+          available,
+        ),
       )
       .orderBy(desc(messages.receivedAt))
       .limit(BODY_BATCH + 1);
@@ -558,14 +625,10 @@ export async function fetchGraphBodies(
   if (batch.length === 0) return false;
 
   const done: string[] = [];
-  for (let i = 0; i < batch.length; i += BODY_CONCURRENCY) {
-    await Promise.all(
-      batch.slice(i, i + BODY_CONCURRENCY).map(async (row) => {
-        await fetchGraphBody(db, client, row, authTrustOf(account), signal);
-        done.push(row.messageId);
-      }),
-    );
-  }
+  await fetchEach(batch, guard, async (row) => {
+    await fetchGraphBody(db, client, row, authTrustOf(account), signal);
+    done.push(row.messageId);
+  });
   await db.transaction((tx) =>
     recordChanges(tx, account.userId, "message", "upsert", done),
   );
@@ -584,6 +647,7 @@ export async function fetchGraphHeaders(
   client: GraphClient,
   account: SyncAccount,
   signal?: AbortSignal,
+  guard?: FetchGuard,
 ): Promise<boolean> {
   const pending = await db
     .select({
@@ -597,6 +661,7 @@ export async function fetchGraphHeaders(
         eq(messages.accountId, account.id),
         headerBackfillPending,
         isNotNull(messages.bodyFetchedAt),
+        notSkipped(guard),
       ),
     )
     .orderBy(desc(messages.receivedAt))
@@ -605,23 +670,19 @@ export async function fetchGraphHeaders(
   if (batch.length === 0) return false;
 
   const changed: string[] = [];
-  for (let i = 0; i < batch.length; i += BODY_CONCURRENCY) {
-    await Promise.all(
-      batch.slice(i, i + BODY_CONCURRENCY).map(async (row) => {
-        if (
-          await fetchGraphMessageHeaders(
-            db,
-            client,
-            row,
-            authTrustOf(account),
-            signal,
-          )
-        ) {
-          changed.push(row.messageId);
-        }
-      }),
-    );
-  }
+  await fetchEach(batch, guard, async (row) => {
+    if (
+      await fetchGraphMessageHeaders(
+        db,
+        client,
+        row,
+        authTrustOf(account),
+        signal,
+      )
+    ) {
+      changed.push(row.messageId);
+    }
+  });
   await db.transaction((tx) =>
     recordChanges(tx, account.userId, "message", "upsert", changed),
   );

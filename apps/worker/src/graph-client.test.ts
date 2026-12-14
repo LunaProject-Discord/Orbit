@@ -81,6 +81,52 @@ describe("GraphClient", () => {
     expect(calls).toHaveLength(4);
   });
 
+  it("一時的な障害 (502) もやり直す", async () => {
+    const { client, waits } = setup([
+      new Response(null, { status: 502 }),
+      Response.json({ ok: true }),
+    ]);
+    expect(await client.get("/me")).toEqual({ ok: true });
+    expect(waits).toEqual([2_000]);
+  });
+
+  it("説明の無い 503 でも、どの呼び出しが失敗したかを記録用に残す", async () => {
+    const { client } = setup(
+      Array.from(
+        { length: 4 },
+        () =>
+          new Response("<html>Service Unavailable</html>", {
+            status: 503,
+            headers: { "request-id": "abc-123" },
+          }),
+      ),
+    );
+    const error = (await client
+      .get("/me/mailFolders/inbox/messages/delta?$deltatoken=secret")
+      .catch((cause) => cause)) as GraphError;
+    expect(error.message).toBe("HTTP 503");
+    expect(error.serverFault).toBe(true);
+    expect(error.detail).toBe(
+      "HTTP 503, GET /me/mailFolders/inbox/messages/delta, request-id abc-123",
+    );
+  });
+
+  it("説明のあるエラーは、説明に呼び出しを添える", async () => {
+    const { client } = setup([
+      Response.json(
+        { error: { code: "ErrorItemNotFound", message: "not found" } },
+        { status: 404 },
+      ),
+    ]);
+    const error = (await client
+      .get("/me/messages/x")
+      .catch((cause) => cause)) as GraphError;
+    expect(error.serverFault).toBe(false);
+    expect(error.detail).toBe(
+      "not found (HTTP 404, ErrorItemNotFound, GET /me/messages/x)",
+    );
+  });
+
   it("差分取得の続きが無効になったことを判別できる", async () => {
     const { client } = setup([
       Response.json(

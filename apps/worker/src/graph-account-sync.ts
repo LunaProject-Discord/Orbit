@@ -35,6 +35,13 @@ import {
   RENEW_BEFORE_MS,
 } from "./graph-push.js";
 import {
+  FOLDER_GRACE_MS,
+  ItemFailures,
+  isTransientError,
+  TRANSIENT_GRACE_MS,
+} from "./graph-resilience.js";
+import {
+  type FetchGuard,
   fetchGraphBodies,
   fetchGraphHeaders,
   syncGraphFolder,
@@ -82,6 +89,10 @@ type Status = AccountRow["status"];
 
 /** 画面に出すエラーの説明。DB のエラーは SQL や値を含むので、利用者には見せない。 */
 function describeError(error: Error & { query?: unknown }): string {
+  if (error instanceof GraphError && error.serverFault) {
+    // Graph は障害のとき説明を返さないことが多い ("HTTP 503" だけになる) ので、言葉を補う。
+    return `Microsoft のサーバーが応答していません (HTTP ${error.status})。自動で再試行を続けています。`;
+  }
   if (error instanceof GraphError || error instanceof MicrosoftOAuthError) {
     return error.message;
   }
@@ -136,6 +147,17 @@ export class GraphAccountSync {
   private readonly attachmentRequests: AttachmentRequests;
   private readonly bodyRequests: BodyRequests;
   private readonly photo: AccountPhotoRefresher;
+  /** 一時的な失敗が続き始めた時刻。何事もなく 1 周できたら null に戻す。 */
+  private failingSince: number | null = null;
+  /** 同期できずにいる、受信トレイ以外のフォルダ (mailboxes.id ごと)。 */
+  private readonly folderFailures = new Map<
+    string,
+    { since: number; name: string; reason: string }
+  >();
+  /** 取得に失敗し続けて、後回しにしているメール。 */
+  private readonly itemFailures = new ItemFailures();
+  /** 最後に保存した状態 (同じ内容を保存し直さないため)。 */
+  private reported: string | null = null;
 
   constructor(
     private readonly db: Database,
@@ -225,8 +247,21 @@ export class GraphAccountSync {
           await this.setStatus("auth_required", reason);
           return;
         }
-        this.log(`同期中にエラーが発生しました: ${err.message}`);
-        await this.setStatus("error", reason);
+        const detail = err instanceof GraphError ? err.detail : err.message;
+        const transient = isTransientError(err);
+        if (transient) this.failingSince ??= Date.now();
+        if (
+          transient &&
+          Date.now() - (this.failingSince ?? 0) < TRANSIENT_GRACE_MS
+        ) {
+          // Microsoft 側の一時的な障害や通信の失敗。すぐには画面に出さず、続いたときだけ知らせる。
+          this.log(
+            `同期中に一時的なエラーが発生しました。再試行します: ${detail}`,
+          );
+        } else {
+          this.log(`同期中にエラーが発生しました: ${detail}`);
+          await this.setStatus("error", reason);
+        }
       }
       if (this.stopped) break;
       const delay = this.backoff * (0.75 + Math.random() * 0.5);
@@ -378,7 +413,28 @@ export class GraphAccountSync {
     });
   }
 
+  /**
+   * 何事もなく 1 周できた。一時的な失敗の続きを打ち切り、状態を「正常」に戻す。
+   * ただし、同期できないままのフォルダがあれば、そのことを知らせる (他の同期は続ける)。
+   */
+  private async reportHealth(folderIds: Set<string>) {
+    this.failingSince = null;
+    const now = Date.now();
+    let stuck: { name: string; reason: string } | null = null;
+    for (const [id, failure] of this.folderFailures) {
+      if (!folderIds.has(id)) this.folderFailures.delete(id);
+      else if (now - failure.since >= FOLDER_GRACE_MS) stuck ??= failure;
+    }
+    const lastError = stuck
+      ? `「${stuck.name}」を同期できません: ${stuck.reason}`
+      : null;
+    const status: Status = stuck ? "error" : "active";
+    if (this.reported === `${status}\n${lastError}`) return;
+    await this.setStatus(status, lastError);
+  }
+
   private async setStatus(status: Status, lastError: string | null = null) {
+    this.reported = `${status}\n${lastError}`;
     try {
       await this.db.transaction(async (tx) => {
         const [row] = await tx
@@ -556,6 +612,10 @@ export class GraphAccountSync {
       },
       mailbox: this.sharedMailbox,
     });
+    const guard: FetchGuard = {
+      failures: this.itemFailures,
+      log: (message) => this.log(message),
+    };
     let healthy = false;
     let foldersSyncedAt = 0;
     /** 送信トレイの Graph のフォルダ ID (mailboxes.path)。毎回全件を取り直す。 */
@@ -618,15 +678,29 @@ export class GraphAccountSync {
               `${name} を同期しました (追加 ${result.added} 件、削除 ${result.removed} 件)`,
             );
           }
+          this.folderFailures.delete(folder.id);
           return result.added > 0 || result.removed > 0;
         } catch (error) {
-          if (
-            folder.id === inbox.id ||
-            !(error instanceof GraphError && error.notFound)
-          ) {
+          if (folder.id === inbox.id || !(error instanceof GraphError)) {
             throw error;
           }
-          foldersSyncedAt = 0;
+          if (error.notFound) {
+            foldersSyncedAt = 0;
+            this.folderFailures.delete(folder.id);
+            return false;
+          }
+          // Microsoft 側の障害 (5xx) でこのフォルダだけ同期できなくても、他のフォルダや本文の
+          // 取得は止めない。次の確認でまた試し、長く続いたときだけ画面に知らせる (reportHealth)。
+          if (!error.serverFault) throw error;
+          const failure = this.folderFailures.get(folder.id);
+          this.folderFailures.set(folder.id, {
+            since: failure?.since ?? Date.now(),
+            name: folder.name,
+            reason: describeError(error),
+          });
+          this.log(
+            `${folder.name} を同期できませんでした。次の確認でやり直します: ${error.detail}`,
+          );
           return false;
         }
       };
@@ -681,7 +755,9 @@ export class GraphAccountSync {
         healthy = true;
         this.backoff = MIN_BACKOFF_MS;
         this.log("Microsoft Graph に接続しました");
-        await this.setStatus("active");
+        // 一時的な失敗が続いた後は、何事もなく 1 周できてから「正常」に戻す (reportHealth)。
+        // 受信トレイの後の処理で毎回失敗しているときに、エラーの表示が出たり消えたりしないように。
+        if (this.failingSince === null) await this.setStatus("active");
       }
       await this.maintainPush(client, signal);
 
@@ -731,6 +807,7 @@ export class GraphAccountSync {
           this.account,
           signal,
           focused?.id ?? inbox.id,
+          guard,
         ))
       ) {
         // 続きを取得する
@@ -740,12 +817,13 @@ export class GraphAccountSync {
         !this.stopped &&
         !this.wakeRequested &&
         Date.now() < nextPollAt &&
-        (await fetchGraphHeaders(this.db, client, this.account, signal))
+        (await fetchGraphHeaders(this.db, client, this.account, signal, guard))
       ) {
         // 続きを取得する (DB が重くならないよう、間を空ける)
         await headerBackfillPause();
       }
       if (this.stopped) break;
+      await this.reportHealth(new Set(folders.map((folder) => folder.id)));
       // 確認し残したフォルダがあれば、待たずに次の周回で続ける。
       // 書く手が止まるのを待っている下書きがあれば、その時刻に戻ってくる。
       const wakeAt = Math.min(nextPollAt, draftSync.nextDueAt ?? nextPollAt);
