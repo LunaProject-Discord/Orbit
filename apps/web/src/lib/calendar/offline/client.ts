@@ -62,6 +62,7 @@ import type {
   ConflictKind,
   CreateEventInput,
   EventRangeQuery,
+  MoveEventBody,
   PendingUndo,
   QueuedOp,
 } from "@/lib/calendar/offline/types";
@@ -738,6 +739,31 @@ export class OfflineCalendarClient implements CalendarClient {
     });
   }
 
+  moveEvent(id: string, calendarId: string): void {
+    const events = this.view().events;
+    let event = events.get(id);
+    // 回 (例外・仮の回) を渡されたら原本を移す (サーバーは原本しか移さない)。
+    const occurrence = this.occurrenceOf(id, event);
+    const masterId =
+      occurrence?.masterId ?? (event?.parentId ? event.parentId : id);
+    if (masterId !== id) event = events.get(masterId);
+    const from = event?.calendarId ?? this.calendarOfOp(masterId);
+    if (from === calendarId) return;
+    const at = this.now().toISOString();
+    const body: MoveEventBody = { calendarId, fromCalendarId: from || null };
+    this.push({
+      kind: "move",
+      calendarId,
+      eventId: masterId,
+      recurrenceId: null,
+      body,
+      changedAt: {},
+      at,
+      before: null,
+      target: event ?? null,
+    });
+  }
+
   updateCalendar(id: string, changes: CalendarChanges): void {
     if (Object.keys(changes).length === 0) return;
     const at = this.now().toISOString();
@@ -1250,8 +1276,9 @@ export class OfflineCalendarClient implements CalendarClient {
           calendarsChanged = true;
         }
         if (
-          !outcome.event &&
-          (op.kind === "delete" || op.kind === "occurrence_delete")
+          op.kind === "move" ||
+          (!outcome.event &&
+            (op.kind === "delete" || op.kind === "occurrence_delete"))
         ) {
           // 応答に予定が無い操作は、受け付けられた結果を base にも当てる
           // (次の同期を待たずに、表示が戻らないように)。
@@ -1348,6 +1375,40 @@ export class OfflineCalendarClient implements CalendarClient {
           break;
         }
         markOp("error", outcome.code);
+        if (op.kind === "move") {
+          // 移せなかった: 予定は元のカレンダーに残る (重ねるのをやめるだけ)。
+          // 理由が変わらない限り通らないものは、やり直しを出さない。
+          const final = [
+            "invited",
+            "no_scheduling",
+            "read_only",
+            "invalid",
+            "unsupported",
+            "deleted_elsewhere",
+          ].includes(outcome.code);
+          const event = op.target ?? this.baseEvents.get(op.eventId ?? "");
+          addNotice({
+            id: randomUuid(),
+            source: "local",
+            kind: "failed",
+            calendarId:
+              (op.body as MoveEventBody).fromCalendarId ?? op.calendarId,
+            eventId: op.eventId,
+            recurrenceId: null,
+            title: event?.summary ?? null,
+            fields: [],
+            lost: null,
+            kept: null,
+            snapshot: null,
+            reason: outcome.code,
+            createdAt: this.now().toISOString(),
+            actions: final ? ["dismiss"] : ["retry", "dismiss"],
+            opId: op.id,
+          });
+          if (final) removeOp();
+          else markOp("error", outcome.code);
+          break;
+        }
         const kind: ConflictKind =
           outcome.code === "deleted_elsewhere"
             ? "deleted_elsewhere"

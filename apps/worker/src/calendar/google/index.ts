@@ -602,6 +602,30 @@ export function createGoogleProvider(
       return { status: "ok", events };
     },
 
+    async moveEvent(ctx, from, to, ref) {
+      const source = googleTarget(from);
+      const destination = googleTarget(to);
+      if (source.birthdays || destination.birthdays) return birthdaysRejected();
+      // 招待はそのまま (主催者のカレンダーが変わるだけ)。参加者へのメールは送らない。
+      const response = await googleRequest<GoogleEvent>(
+        ctx,
+        `${eventsPath(source.calendarId, ref.remoteId)}/move`,
+        {
+          method: "POST",
+          query: {
+            destination: destination.calendarId,
+            sendUpdates: "none",
+          },
+        },
+      );
+      if (!response.ok) return writeFailure(response);
+      const moved = await provider.getEvent(ctx, to, ref);
+      return {
+        status: "ok",
+        events: moved ?? [eventFromGoogle(response.body, to)],
+      };
+    },
+
     async updateEvent(ctx, calendar, ref, write) {
       const target = googleTarget(calendar);
       if (target.birthdays) return birthdaysRejected();

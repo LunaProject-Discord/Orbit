@@ -24,6 +24,13 @@ export type CreateEventInput = EventFields & {
   time: EventTimeInput;
 };
 
+/** 予定を別のカレンダーへ移す操作の中身。moveId は op.id (再送で二重に移さない冪等キー)。 */
+export type MoveEventBody = {
+  calendarId: string;
+  /** 移す前のカレンダー (失敗の知らせと、元に戻すのに使う)。分からなければ null。 */
+  fromCalendarId: string | null;
+};
+
 /** 表示のオンオフなど、端末から変えられるカレンダーの項目。 */
 export type CalendarChanges = Partial<
   Pick<
@@ -45,7 +52,8 @@ export type QueuedOpKind =
   | "delete"
   | "occurrence_delete"
   | "respond"
-  | "calendar_update";
+  | "calendar_update"
+  | "move";
 
 /** 送信待ちの操作 (端末の IndexedDB に置き、全ウィンドウで共有する)。 */
 export type QueuedOp = {
@@ -65,6 +73,7 @@ export type QueuedOp = {
    * - delete / occurrence_delete: null
    * - respond: { status: AttendeeStatus }
    * - calendar_update: CalendarChanges
+   * - move: MoveEventBody (calendarId は移動先。op.calendarId も移動先)
    */
   body: unknown;
   /** 項目ごとの、操作した時刻 (端末の時計のまま。ISO 8601)。 */
@@ -205,6 +214,11 @@ export type CalendarClient = {
   deleteEvent(id: string): void;
   deleteOccurrence(masterId: string, recurrenceId: string): void;
   respond(id: string, status: AttendeeStatus): void;
+  /**
+   * 予定 (繰り返しならすべての回) を別のカレンダーへ移す。予定の ID は変わらない。
+   * 例外の行や仮の回を渡したときは、その原本を移す。
+   */
+  moveEvent(id: string, calendarId: string): void;
   updateCalendar(id: string, changes: CalendarChanges): void;
   /**
    * fn の中で積んだ書き込みを、holdMs の間 (release を呼ぶまで) 送らずに待たせ、

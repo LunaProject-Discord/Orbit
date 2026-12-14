@@ -302,6 +302,7 @@ export async function enqueueDelete(
   row: EventRow,
   deletedAt: Date,
   imip: ImipPlan | null = null,
+  idempotencyKey: string = eventDeleteKey(row.id),
 ) {
   if (!isProviderCalendar(calendar)) return;
   if (row.remoteId === null) {
@@ -337,6 +338,6 @@ export async function enqueueDelete(
         ...(imip ? { imip } : {}),
       },
     },
-    eventDeleteKey(row.id),
+    idempotencyKey,
   );
 }

@@ -102,6 +102,8 @@ export class FakeCalendarServer {
   pageSize = 100;
   /** /sync に競合の項目を付けるか (古いサーバーでは付かない)。 */
   conflicts: CalendarConflict[] | null = null;
+  /** 移動を断る予定と、そのエラーコード。 */
+  readonly moveErrors = new Map<string, string>();
   /** 次の /sync を失敗させる回数。 */
   failSync = 0;
   /** 送られてきた本文 (確かめるため)。 */
@@ -234,6 +236,34 @@ export class FakeCalendarServer {
         this.events.set(next.id, next);
         this.record("event", next.id);
         return { event: next, rejected: [] };
+      },
+      moveEvent: async (id, input) => {
+        this.guard(`move ${id}`);
+        this.bodies.push(input);
+        const current = this.events.get(id) ?? this.notFound();
+        this.blocked(current.calendarId);
+        this.blocked(input.calendarId);
+        if (this.moveErrors.has(id)) {
+          const code = this.moveErrors.get(id) as string;
+          throw new ApiError(409, code, { error: code });
+        }
+        if (current.parentId) {
+          throw new ApiError(400, "invalid", { error: "invalid" });
+        }
+        let moved = current;
+        for (const [key, value] of this.events) {
+          if (key === id || value.parentId === id) {
+            const next = {
+              ...value,
+              calendarId: input.calendarId,
+              updatedAt: this.tick(),
+            };
+            this.events.set(key, next);
+            this.record("event", key);
+            if (key === id) moved = next;
+          }
+        }
+        return moved;
       },
       deleteEvent: async (id, times = {}) => {
         this.guard(`delete ${id}`);

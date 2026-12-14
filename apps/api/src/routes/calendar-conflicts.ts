@@ -18,7 +18,7 @@ import {
   imipLimitExceeded,
   outbox,
 } from "@orbit/db";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
@@ -149,26 +149,51 @@ export function calendarConflictRoutes({ db }: Pick<RouteDeps, "db">) {
         .select({ id: events.id, remoteId: events.remoteId })
         .from(events)
         .where(and(eq(events.id, conflict.eventId), eq(events.userId, userId)));
-      const [reset] =
+      // 失敗した作成の書き戻し。別のカレンダーへ移したときの作成と移動 (event_move) も含め、
+      // いちばん新しいものをやり直す。
+      const [failed] =
         event && event.remoteId === null
           ? await tx
-              .update(outbox)
-              .set({
-                status: "pending",
-                attempts: 0,
-                lastError: null,
-                firstFailedAt: null,
-                runAfter: new Date(),
-              })
+              .select({ id: outbox.id, kind: outbox.kind })
+              .from(outbox)
               .where(
                 and(
                   eq(outbox.accountId, calendar.accountId),
-                  eq(outbox.idempotencyKey, eventCreateKey(conflict.eventId)),
+                  inArray(outbox.kind, ["event_create", "event_move"]),
                   eq(outbox.status, "failed"),
+                  sql`${outbox.payload}->>'eventId' = ${conflict.eventId}`,
+                  sql`${outbox.payload}->>'calendarId' = ${calendar.id}`,
                 ),
               )
-              .returning({ id: outbox.id })
+              .orderBy(desc(outbox.createdAt), desc(outbox.id))
+              .limit(1)
           : [];
+      let reset: { id: string } | undefined;
+      if (failed?.kind === "event_create") {
+        [reset] = await tx
+          .update(outbox)
+          .set({
+            status: "pending",
+            attempts: 0,
+            lastError: null,
+            firstFailedAt: null,
+            runAfter: new Date(),
+          })
+          .where(eq(outbox.id, failed.id))
+          .returning({ id: outbox.id });
+      } else if (failed?.kind === "event_move") {
+        // 移動に失敗した予定は、相手側の所在を外してあるので、移動先に作り直す。
+        [reset] = await tx
+          .insert(outbox)
+          .values({
+            accountId: calendar.accountId,
+            kind: "event_create",
+            payload: { eventId: conflict.eventId, calendarId: calendar.id },
+            idempotencyKey: `${eventCreateKey(conflict.eventId)}:retry:${conflict.id}`,
+          })
+          .onConflictDoNothing()
+          .returning({ id: outbox.id });
+      }
       await tx
         .update(eventConflicts)
         .set({ resolvedAt: new Date() })

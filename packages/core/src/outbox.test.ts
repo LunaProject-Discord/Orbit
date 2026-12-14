@@ -39,12 +39,13 @@ describe("カレンダーの書き戻し", () => {
     expect(calendarLockKey("a1")).not.toBe(accountLockKey("a1"));
   });
 
-  it("操作の種類は event_ で始まる 4 つ", () => {
+  it("操作の種類は event_ で始まる 5 つ", () => {
     expect(EVENT_OUTBOX_KINDS).toEqual([
       "event_create",
       "event_update",
       "event_delete",
       "event_respond",
+      "event_move",
     ]);
   });
 });

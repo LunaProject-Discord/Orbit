@@ -10,6 +10,7 @@ import type {
 import type {
   CalendarChanges,
   CreateEventInput,
+  MoveEventBody,
   QueuedOp,
 } from "@/lib/calendar/offline/types";
 
@@ -367,6 +368,17 @@ export function applyOpToEvents(
           attendee.self ? { ...attendee, status } : attendee,
         ),
       });
+      return;
+    }
+    case "move": {
+      if (!op.eventId) return;
+      const { calendarId } = op.body as MoveEventBody;
+      // 原本と例外を (繰り返しならすべての回を) 移動先へ。予定の ID は変わらない。
+      for (const [id, event] of events) {
+        if (id === op.eventId || event.parentId === op.eventId) {
+          events.set(id, { ...event, calendarId });
+        }
+      }
       return;
     }
     case "calendar_update":

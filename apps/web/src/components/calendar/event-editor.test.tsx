@@ -125,6 +125,40 @@ describe("編集画面の参加者の欄", () => {
     expect(submit()?.textContent).toBe("保存");
   });
 
+  it("繰り返しの予定を別のカレンダーにすると、すべての回が移ると添える", () => {
+    const value = event({ rrule: "FREQ=WEEKLY" });
+    const form = formOf(value);
+    act(() =>
+      root.render(
+        <EventEditor
+          open
+          title="予定を編集"
+          initial={{
+            ...form,
+            calendarId: "00000000-0000-4000-8000-0000000000c2",
+          }}
+          existing
+          originalCalendarId={value.calendarId}
+          repeating
+          calendars={[
+            calendar(),
+            calendar({
+              id: "00000000-0000-4000-8000-0000000000c2",
+              name: "仕事",
+            }),
+          ]}
+          colorOf={() => "#4f46e5"}
+          timeZone="Asia/Tokyo"
+          busy={false}
+          error={null}
+          onSave={vi.fn()}
+          onClose={() => {}}
+        />,
+      ),
+    );
+    expect(text()).toContain("繰り返しの予定は、すべての回が移ります");
+  });
+
   it("招待を送れないカレンダーでは理由を出し、参加者は外すだけにする", () => {
     renderEditor(
       event({ organizer: { email: "me@example.com", self: true }, attendees }),
@@ -153,6 +187,7 @@ describe("編集画面の参加者の欄", () => {
       onSave,
     );
     expect(text()).toContain("主催者の予定です");
+    expect(text()).toContain("招待された予定は、別のカレンダーへ移せません");
     expect(input("タイトル")?.disabled).toBe(true);
     expect(input("場所")?.disabled).toBe(true);
     // 日付は共通の DatePicker (読み上げの名前は「開始日: 日付」)。

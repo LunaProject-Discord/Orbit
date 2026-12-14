@@ -6,6 +6,7 @@ import {
   type EventDeletePayload,
   type EventFieldName,
   type EventFieldValues,
+  type EventMovePayload,
   type EventUpdatePayload,
   eventFieldValues,
   mergeEventFields,
@@ -105,6 +106,27 @@ export function buildPendingEventGuard(
       case "event_respond":
         addFields(payload.eventId as string, ["attendees"]);
         break;
+      case "event_move": {
+        // 移動先の行は作成中と同じに守り (移動先にまだ無いので消さない)、移動元では
+        // 削除中と同じに取り込まない (同じ予定を移動元に作り直さない)。
+        const { eventId, exceptionIds, target, fromCalendarId, fields } =
+          payload as EventMovePayload;
+        guard.creating.add(eventId);
+        for (const id of exceptionIds ?? []) guard.creating.add(id);
+        for (const [id, list] of Object.entries(fields ?? {})) {
+          addFields(id, list);
+        }
+        if (target) {
+          if (target.remoteId)
+            guard.deletedRemoteIds.add(
+              calendarKeyOf(fromCalendarId, target.remoteId),
+            );
+          guard.deletedKeys.add(
+            calendarKeyOf(fromCalendarId, keyOf(target.uid, null)),
+          );
+        }
+        break;
+      }
       case "event_delete": {
         const { target, calendarId } = payload as EventDeletePayload;
         if (!target) break;

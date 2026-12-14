@@ -554,6 +554,35 @@ export async function deleteOccurrence(
 }
 
 /**
+ * 予定 (繰り返しなら例外も含めて全部) を別のカレンダーへ移す。予定の ID は変わらない。
+ * moveId は操作ごとに端末が付ける冪等キー (再送で二重に移さない)。ルートの無い古いサーバーでは
+ * 404 (コード無し)。招待された側の予定は 409 invited、移動先が招待を送れなければ 409 no_scheduling。
+ */
+export async function moveEvent(
+  id: string,
+  input: {
+    calendarId: string;
+    moveId: string;
+    movedAt?: Date | string;
+    clientNow?: Date;
+  },
+): Promise<CalendarEvent | null> {
+  const response = await apiFetch(`/v1/calendars/events/${id}/move`, {
+    method: "POST",
+    body: {
+      calendarId: input.calendarId,
+      moveId: input.moveId,
+      ...(input.movedAt ? { movedAt: iso(input.movedAt) } : {}),
+      clientNow: iso(input.clientNow ?? new Date()),
+    },
+  });
+  const body = (await response.json().catch(() => null)) as {
+    event?: CalendarEvent;
+  } | null;
+  return body?.event ?? null;
+}
+
+/**
  * 招待に返事をする (段取り 8 で足すルート)。ルートの無いサーバーでは 404 (コード無し)。
  * 応答は { event, applied } (applied: false は、より新しい返事が既にあったので変えなかった)。
  * 予定が返ってくれば、その予定。主催者・参加者でない・取り消し済みは 409

@@ -13,9 +13,13 @@ import {
   changedEventFields,
   correctClientTime,
   correctClientTimes,
+  type EventFieldName,
   type EventFieldSource,
   type EventTiming,
+  type EventUpdatePayload,
   eventFieldValues,
+  eventMoveKeepsInvites,
+  eventMoveKey,
   expandOccurrences,
   hasEventSearchPeriod,
   type ImipEvent,
@@ -59,6 +63,7 @@ import {
   eventConflicts,
   eventReminders,
   events,
+  outbox,
   pendingCalendarProps,
   replaceCalendarEvents,
 } from "@orbit/db";
@@ -486,6 +491,19 @@ const eventDelete = z.object({
   deletedAt: isoTime.optional(),
   clientNow,
 });
+
+/** POST /events/:id/move の本文。 */
+const eventMove = z
+  .object({
+    /** 移動先のカレンダー。 */
+    calendarId: z.uuid(),
+    /** 端末が操作ごとに付ける ID。再送しても二重に積まない。 */
+    moveId: z.uuid(),
+    /** 端末で移した時刻。移動元から消す時刻に使う。 */
+    movedAt: isoTime.optional(),
+    clientNow,
+  })
+  .strict();
 
 /** DELETE /events/:id/occurrences/:recurrenceId の本文 (省略できる)。 */
 const occurrenceDelete = z.object({
@@ -2548,6 +2566,291 @@ export function calendarRoutes({
         return c.json({ error: "changed_since", event }, 409);
       }
       return c.body(null, 204);
+    },
+  );
+
+  /**
+   * 予定 (単発か繰り返しの原本。例外も一緒に) を別のカレンダーへ移す。予定の ID は変わらない。
+   * - Google の同じアカウントの中: プロバイダの移動 (event_move)。招待・会議の URL はそのまま。
+   * - そのほか: 移動先に作り (event_create)、移動元から消す (event_delete)。参加者がいれば、
+   *   移動元から取り消し、移動先から新しい招待が届く。
+   * 既に移動先にあれば (再送)、何もせずに返す。
+   * - 400 invalid: 例外 (繰り返しの 1 回) を指した。
+   * - 409 invited: 招待された側の予定 (主催者でない)。作り直すと自分が主催者になってしまう。
+   * - 409 no_scheduling: 参加者がいるのに、移動先が招待を送れない。
+   */
+  app.post(
+    "/events/:id{[0-9a-fA-F-]{36}}/move",
+    zValidator("param", idParam),
+    zValidator("json", eventMove),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const body = c.req.valid("json");
+      const userId = c.var.user.id;
+      const now = new Date();
+      const result = await db
+        .transaction(async (tx) => {
+          const peek = await ownEvent(tx, userId, id);
+          if (!peek) return "not_found" as const;
+          const to = await ownCalendar(tx, userId, body.calendarId);
+          if (!to) return "not_found" as const;
+          const current = await ownCalendar(tx, userId, peek.calendarId);
+          // 2 つのアカウントのロックは ID の順に取る (逆向きの移動と互いに待たないように)。
+          const lockIds = [
+            ...new Set(
+              [current, to]
+                .filter((item): item is CalendarRow => item !== undefined)
+                .flatMap((item) =>
+                  isProviderCalendar(item) ? [item.accountId] : [],
+                ),
+            ),
+          ].sort();
+          for (const accountId of lockIds) {
+            await lockCalendarAccount(tx, accountId);
+          }
+          const row = await lockEventForWrite(tx, userId, id);
+          if (!row) return "not_found" as const;
+          if (row.parentId) return "invalid" as const;
+          if (row.calendarId === to.id) return { row };
+          const from =
+            row.calendarId === current?.id
+              ? current
+              : await ownCalendar(tx, userId, row.calendarId);
+          if (!canWrite(from) || !canWrite(to)) return "read_only" as const;
+          const blocked =
+            (await providerWriteBlocked(tx, from)) ??
+            (await providerWriteBlocked(tx, to));
+          if (blocked) return blocked;
+
+          const children = await tx
+            .select()
+            .from(events)
+            .where(eq(events.parentId, row.id));
+          const ids = [row.id, ...children.map((child) => child.id)];
+          const extras = await loadExtras(tx, ids);
+          const role = await roleOf(tx, row, extras.get(row.id));
+          // 自分以外の参加者がいるか (例外の回にだけいる人も含める)。
+          const inviting = [...extras.values()].some((item) =>
+            item.attendees.some((attendee) => !attendee.self),
+          );
+          if (role === "attendee" || (role === "none" && inviting)) {
+            return "invited" as const;
+          }
+          const toInfo = await loadSchedulingInfo(tx, to, false);
+          if (inviting && toInfo.scheduling === "none") {
+            return "no_scheduling" as const;
+          }
+
+          if (
+            eventMoveKeepsInvites(from, to) &&
+            isProviderCalendar(from) &&
+            row.remoteId !== null
+          ) {
+            // まだ書き戻していない変更は、移した後に移動先へ書く (移動元を指したまま残すと
+            // 行が移動先にあるので書かれずに終わる)。
+            const pending = await tx
+              .select({ id: outbox.id, payload: outbox.payload })
+              .from(outbox)
+              .where(
+                and(
+                  eq(outbox.accountId, from.accountId),
+                  eq(outbox.kind, "event_update"),
+                  eq(outbox.status, "pending"),
+                  inArray(sql<string>`${outbox.payload}->>'eventId'`, ids),
+                ),
+              );
+            const fields: Record<string, EventFieldName[]> = {};
+            for (const item of pending) {
+              const payload = item.payload as EventUpdatePayload;
+              fields[payload.eventId] = [
+                ...new Set([
+                  ...(fields[payload.eventId] ?? []),
+                  ...(payload.fields ?? []),
+                ]),
+              ];
+            }
+            if (pending.length > 0) {
+              await tx.delete(outbox).where(
+                inArray(
+                  outbox.id,
+                  pending.map((item) => item.id),
+                ),
+              );
+            }
+            await tx
+              .update(events)
+              .set({ calendarId: to.id })
+              .where(inArray(events.id, ids));
+            await enqueueEventOperation(
+              tx,
+              to,
+              {
+                kind: "event_move",
+                payload: {
+                  eventId: row.id,
+                  calendarId: to.id,
+                  fromCalendarId: from.id,
+                  target: {
+                    eventId: row.id,
+                    calendarId: from.id,
+                    remoteId: row.remoteId,
+                    etag: row.etag,
+                    uid: row.uid,
+                    recurrenceId: null,
+                    parentRemoteId: null,
+                  },
+                  exceptionIds: children.map((child) => child.id),
+                  fields,
+                },
+              },
+              eventMoveKey(row.id, body.moveId),
+            );
+          } else {
+            // 作り直し。移動元から消す (主催者なら取り消しを送る)。
+            const movedAt = correctClientTime(
+              body.movedAt,
+              body.clientNow,
+              now,
+            );
+            const fromInfo = await loadSchedulingInfo(tx, from, false);
+            const cancel = await withPendingRemovals(
+              tx,
+              from,
+              row,
+              await planCancel(tx, fromInfo, from, row, now),
+              now,
+            );
+            await cancelPendingWrites(tx, from, ids);
+            const deleteKey = `${eventDeleteKey(row.id)}:move:${body.moveId}`;
+            await enqueueDelete(tx, from, row, movedAt, cancel, deleteKey);
+            await dispatchInvites(
+              tx,
+              from,
+              cancel,
+              [],
+              row.id,
+              deleteKey,
+              row.summary,
+            );
+            // 参加者がいれば、移動先で招待を送る人を主催者にする (作成と同じ)。
+            let organizer: InvitePerson | null = row.organizer;
+            if (inviting) {
+              if (toInfo.scheduling === "mail" && toInfo.sender) {
+                organizer = {
+                  email: toInfo.sender.email,
+                  ...(toInfo.sender.displayName
+                    ? { name: toInfo.sender.displayName }
+                    : {}),
+                  self: true,
+                };
+              } else if (to.accountId) {
+                const [account] = await tx
+                  .select({
+                    email: accounts.email,
+                    username: accounts.username,
+                  })
+                  .from(accounts)
+                  .where(eq(accounts.id, to.accountId));
+                if (account) {
+                  const email = [...ownAddresses(account)][0] ?? account.email;
+                  organizer = { email, self: true };
+                }
+              }
+            } else if (isProviderCalendar(to)) {
+              // 主催者は移動先のサービスが決める (書き戻しの結果で入る)。
+              organizer = null;
+            }
+            // 移動先では新しい予定になる。SEQUENCE を上げて、取り消しより新しい招待にする。
+            await tx
+              .update(events)
+              .set({
+                calendarId: to.id,
+                remoteId: null,
+                etag: null,
+                raw: null,
+                remoteUpdatedAt: null,
+                remoteDeletedAfter: null,
+                organizer,
+                sequence: sql`${events.sequence} + 1`,
+              })
+              .where(inArray(events.id, ids));
+            let plan: ImipPlan | null = null;
+            let rows: EventWithExtras[] = [];
+            if (inviting) {
+              const [moved] = await tx
+                .select()
+                .from(events)
+                .where(eq(events.id, row.id));
+              if (moved) {
+                await resetReplies(tx, moved);
+                for (const child of children) {
+                  await resetReplies(tx, { ...child, organizer });
+                }
+                if (toInfo.scheduling === "mail") {
+                  rows = await loadSeriesWithExtras(tx, row.id);
+                  const master = rows.find((item) => item.id === row.id);
+                  plan = await planInvites(tx, {
+                    info: toInfo,
+                    calendar: to,
+                    before: null,
+                    after: imipEventOf(moved, master?.attendees ?? []),
+                    operation: "create",
+                    role: "organizer",
+                    senderAddress: organizer?.email ?? null,
+                    now,
+                    eventId: row.id,
+                    title: moved.summary,
+                  });
+                }
+              }
+            }
+            const createKey = `${eventCreateKey(row.id)}:move:${body.moveId}`;
+            await enqueueEventOperation(
+              tx,
+              to,
+              {
+                kind: "event_create",
+                payload: {
+                  eventId: row.id,
+                  calendarId: to.id,
+                  ...(plan ? { imip: plan } : {}),
+                },
+              },
+              createKey,
+            );
+            await dispatchInvites(
+              tx,
+              to,
+              plan,
+              rows,
+              row.id,
+              createKey,
+              row.summary,
+            );
+          }
+          await recordChanges(tx, userId, "event", ids);
+          const [moved] = await tx
+            .select()
+            .from(events)
+            .where(eq(events.id, row.id));
+          return { row: moved ?? row };
+        })
+        .catch(inviteLimit);
+      if (result === "not_found") return c.json({ error: "not_found" }, 404);
+      if (result === "invalid") return c.json({ error: "invalid" }, 400);
+      if (
+        result === "invite_limit" ||
+        result === "invite_too_many" ||
+        result === "read_only" ||
+        result === "calendar_disabled" ||
+        result === "calendar_sync_stopped" ||
+        result === "invited" ||
+        result === "no_scheduling"
+      ) {
+        return c.json({ error: result }, 409);
+      }
+      const [event] = await publicEvents(db, [result.row]);
+      return c.json({ event });
     },
   );
 

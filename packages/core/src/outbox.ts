@@ -197,6 +197,7 @@ export const EVENT_OUTBOX_KINDS = [
   "event_update",
   "event_delete",
   "event_respond",
+  "event_move",
 ] as const;
 export type EventOutboxKind = (typeof EVENT_OUTBOX_KINDS)[number];
 
@@ -244,6 +245,43 @@ export type EventDeletePayload = {
   imip?: ImipPlan | null;
 };
 
+/**
+ * 予定を同じアカウントの別のカレンダーへ移す (Google の events.move)。行は API が先に
+ * 移動先 (calendarId) へ付け替えてあり、target は移動元 (fromCalendarId) での所在。
+ * fields は、移す前に積まれていた変更の書き戻し (予定の ID ごとの項目)。移した後に書く。
+ */
+export type EventMovePayload = {
+  eventId: string;
+  calendarId: string;
+  fromCalendarId: string;
+  target: EventOutboxRef;
+  /** 例外の予定の ID (移動先での全件同期で消さないため)。 */
+  exceptionIds: string[];
+  fields: Record<string, EventFieldName[]>;
+};
+
+/** 予定の移動の idempotencyKey。moveId は端末が操作ごとに付ける。 */
+export function eventMoveKey(eventId: string, moveId: string): string {
+  return `event_move:${eventId}:${moveId}`;
+}
+
+/**
+ * 予定を別のカレンダーへ移すとき、プロバイダの移動で移せる (招待・会議の URL・相手側の ID を
+ * そのまま保てる) か。Google の同じアカウントの中だけ。ほかは移動先に作って移動元から消す
+ * (参加者には取り消しと新しい招待が届く)。
+ */
+export function eventMoveKeepsInvites(
+  from: { source: string; accountId: string | null },
+  to: { source: string; accountId: string | null },
+): boolean {
+  return (
+    from.source === "google" &&
+    to.source === "google" &&
+    from.accountId !== null &&
+    from.accountId === to.accountId
+  );
+}
+
 /** 招待に返事をする。 */
 export type EventRespondPayload = {
   eventId: string;
@@ -275,7 +313,8 @@ export type EventOutboxOperation =
   | { kind: "event_create"; payload: EventCreatePayload }
   | { kind: "event_update"; payload: EventUpdatePayload }
   | { kind: "event_delete"; payload: EventDeletePayload }
-  | { kind: "event_respond"; payload: EventRespondPayload };
+  | { kind: "event_respond"; payload: EventRespondPayload }
+  | { kind: "event_move"; payload: EventMovePayload };
 
 /**
  * Orbit から予定を書き戻せるカレンダーの source。

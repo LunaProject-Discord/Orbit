@@ -30,6 +30,51 @@ function op(overrides: Partial<QueuedOp>): QueuedOp {
 }
 
 describe("enqueueOp (積むときのまとめ)", () => {
+  it("まだ送っていない予定の移動は、作成の先のカレンダーを変えるだけ", () => {
+    const create = op({
+      kind: "create",
+      body: { id: "e1", calendarId: CALENDAR_ID, summary: "新規" },
+    });
+    const move = op({
+      kind: "move",
+      calendarId: "c2",
+      body: { calendarId: "c2", fromCalendarId: CALENDAR_ID },
+    });
+    const result = enqueueOp([create], move, null);
+    expect(result.queue).toHaveLength(1);
+    expect(result.queue[0]).toMatchObject({
+      kind: "create",
+      calendarId: "c2",
+      body: { calendarId: "c2", summary: "新規" },
+    });
+  });
+
+  it("続けて移したら 1 つにまとめ、元のカレンダーへ戻したら移動ごと捨てる", () => {
+    const first = op({
+      kind: "move",
+      calendarId: "c2",
+      body: { calendarId: "c2", fromCalendarId: CALENDAR_ID },
+    });
+    const second = op({
+      kind: "move",
+      calendarId: "c3",
+      body: { calendarId: "c3", fromCalendarId: "c2" },
+    });
+    const merged = enqueueOp([first], second, null);
+    expect(merged.queue).toHaveLength(1);
+    expect(merged.queue[0]).toMatchObject({
+      id: first.id,
+      calendarId: "c3",
+      body: { calendarId: "c3", fromCalendarId: CALENDAR_ID },
+    });
+    const back = op({
+      kind: "move",
+      calendarId: CALENDAR_ID,
+      body: { calendarId: CALENDAR_ID, fromCalendarId: "c3" },
+    });
+    expect(enqueueOp(merged.queue, back, null).queue).toEqual([]);
+  });
+
   it("同じ予定への update は 1 つにまとめる (項目ごとに新しい値と時刻)", () => {
     const first = op({
       body: { summary: "A", location: "X" },

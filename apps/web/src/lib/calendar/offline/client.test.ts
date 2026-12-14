@@ -824,4 +824,53 @@ describe("OfflineCalendarClient (アカウントの祝日)", () => {
       "定例",
     ]);
   });
+  it("予定を別のカレンダーへ移すと、すぐ移動先に出て、送った後も移動先に残る", async () => {
+    const server = new FakeCalendarServer();
+    const OTHER = "00000000-0000-4000-8000-0000000000c2";
+    server.addCalendar(calendar({ id: OTHER, name: "仕事" }));
+    server.addEvent(event({ id: E1 }));
+    const { client } = await setup(server);
+    await activate(client);
+    server.online = false;
+    client.moveEvent(E1, OTHER);
+    expect(client.range(RANGE)?.events.map((e) => e.calendarId)).toEqual([
+      OTHER,
+    ]);
+    expect(client.queue().map((o) => o.kind)).toEqual(["move"]);
+    server.online = true;
+    client.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    await client.flush();
+    expect(client.queue()).toEqual([]);
+    expect(server.events.get(E1)?.calendarId).toBe(OTHER);
+    expect(client.range(RANGE)?.events.map((e) => e.calendarId)).toEqual([
+      OTHER,
+    ]);
+    // 送った本文の moveId は操作の ID。
+    expect(server.bodies.at(-1)).toMatchObject({ calendarId: OTHER });
+  });
+
+  it("招待された予定を移せなかったら、元のカレンダーに戻して知らせる (やり直しは出さない)", async () => {
+    const server = new FakeCalendarServer();
+    const OTHER = "00000000-0000-4000-8000-0000000000c2";
+    server.addCalendar(calendar({ id: OTHER, name: "仕事" }));
+    server.addEvent(event({ id: E1 }));
+    server.moveErrors.set(E1, "invited");
+    const { client } = await setup(server);
+    await activate(client);
+    client.moveEvent(E1, OTHER);
+    await vi.advanceTimersByTimeAsync(0);
+    await client.flush();
+    expect(client.queue()).toEqual([]);
+    expect(client.range(RANGE)?.events.map((e) => e.calendarId)).toEqual([
+      CALENDAR_ID,
+    ]);
+    const [notice] = client.conflicts();
+    expect(notice).toMatchObject({
+      kind: "failed",
+      reason: "invited",
+      calendarId: CALENDAR_ID,
+      actions: ["dismiss"],
+    });
+  });
 });

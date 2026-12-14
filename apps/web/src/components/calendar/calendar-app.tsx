@@ -149,6 +149,7 @@ import {
   mergedMembers,
   mergeKindOf,
 } from "@/lib/calendar/merged-calendars";
+import { moveNotifiesAttendees } from "@/lib/calendar/move";
 import {
   type CalendarClient,
   type ConflictAction,
@@ -333,6 +334,10 @@ export function CalendarApp({ user }: { user: User }) {
     item: DisplayItem;
     mode: "decline" | "organizer";
   } | null>(null);
+  /** 参加者に取り消しと新しい招待が届くことを確かめてから、別のカレンダーへ移す。 */
+  const [confirmMove, setConfirmMove] = useState<{ form: EventForm } | null>(
+    null,
+  );
   const [scope, setScope] = useState<
     | {
         action: "save";
@@ -1113,7 +1118,11 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
 
-  const save = (form: EventForm, chosen: ChangeScope | null) => {
+  const save = (
+    form: EventForm,
+    chosen: ChangeScope | null,
+    moveConfirmed = false,
+  ) => {
     if (!editor) return;
     if (!client) {
       setSaveError(SAVE_ERROR);
@@ -1123,6 +1132,26 @@ export function CalendarApp({ user }: { user: User }) {
     const item = opened ? (currentItem(opened) ?? opened) : null;
     setSaveError(null);
     try {
+      const moveTo =
+        opened && item && form.calendarId !== opened.event.calendarId
+          ? form.calendarId
+          : null;
+      if (opened && item && moveTo) {
+        // 別のカレンダーへ移す。繰り返しの予定は、すべての回をまとめて移す
+        // (「この回だけ」は移せないので、範囲は聞かない)。
+        const from = calendarOf(opened.event.calendarId);
+        const to = calendarOf(moveTo);
+        if (!moveConfirmed && moveNotifiesAttendees(form, from, to)) {
+          setConfirmMove({ form });
+          return;
+        }
+        const scoped: ChangeScope | null = item.repeating ? "all" : chosen;
+        if (!applyChanges(opened, item, form, scoped, "editor")) return;
+        client.moveEvent(item.event.parentId ?? item.event.id, moveTo);
+        writeLastCalendarId(moveTo);
+        setEditor(null);
+        return;
+      }
       if (!opened || !item) {
         const fields = formChanges(form, timeZone, null);
         if (!fields?.time) throw new Error("invalid");
@@ -2193,13 +2222,15 @@ export function CalendarApp({ user }: { user: User }) {
         accounts={accounts}
         onChooseSender={online ? openSenderSetting : null}
         calendars={
-          editor?.item
-            ? // 予定を別のカレンダーへ移すのは、まだできない。
+          editor?.item && inviteRole(editor.item.event) !== "organizer"
+            ? // 招待された予定は、別のカレンダーへ移せない (作り直すと自分が主催者になる)。
               writable.filter(
                 (calendar) => calendar.id === editor.form.calendarId,
               )
             : writable
         }
+        originalCalendarId={editor?.item?.event.calendarId ?? null}
+        repeating={editor?.item?.repeating ?? false}
         colorOf={colorOf}
         timeZone={timeZone}
         busy={false}
@@ -2207,6 +2238,33 @@ export function CalendarApp({ user }: { user: User }) {
         onSave={(form) => save(form, null)}
         onClose={() => setEditor(null)}
       />
+      <AlertDialog
+        open={confirmMove !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmMove(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>別のカレンダーへ移しますか?</AlertDialogTitle>
+            <AlertDialogDescription>
+              移動先で予定を作り直すため、参加者に取り消しと新しい招待が届きます。参加者の出欠の返事もやり直しになります。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>キャンセル</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = confirmMove;
+                setConfirmMove(null);
+                if (target) save(target.form, null, true);
+              }}
+            >
+              移す
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ScopeDialog
         action={scope?.action ?? null}
         note={

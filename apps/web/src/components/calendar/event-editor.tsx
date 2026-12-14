@@ -134,6 +134,8 @@ export function EventEditor({
   error,
   onSave,
   onChooseSender = null,
+  originalCalendarId = null,
+  repeating = false,
   onClose,
 }: {
   open: boolean;
@@ -158,6 +160,10 @@ export function EventEditor({
   onSave: (form: EventForm) => void;
   /** カレンダーの「招待メールの送信元」を開く (無ければ「送信元を選ぶ」を出さない)。 */
   onChooseSender?: ((calendar: Calendar) => void) | null;
+  /** 既にある予定の、開いたときのカレンダー (別のカレンダーへ移すときの注記に使う)。 */
+  originalCalendarId?: string | null;
+  /** 繰り返しの予定か (移すとすべての回が移る)。 */
+  repeating?: boolean;
   onClose: () => void;
 }) {
   const id = useId();
@@ -713,6 +719,24 @@ export function EventEditor({
                 className="shrink-0"
               />
             </div>
+            {existing && role !== "organizer" ? (
+              <p
+                className="text-muted-foreground text-xs"
+                data-calendar-move-note
+              >
+                招待された予定は、別のカレンダーへ移せません。
+              </p>
+            ) : existing &&
+              repeating &&
+              originalCalendarId !== null &&
+              form.calendarId !== originalCalendarId ? (
+              <p
+                className="text-muted-foreground text-xs"
+                data-calendar-move-note
+              >
+                繰り返しの予定は、すべての回が移ります。
+              </p>
+            ) : null}
           </Field>
           <Field icon={TextIcon}>
             <Textarea
