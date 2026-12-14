@@ -52,6 +52,10 @@ describe("selectAllTargetsList", () => {
     expect(selectAllTargetsList(document.body, $("row"))).toBe(true);
     expect(selectAllTargetsList(document.body, $("text"))).toBe(false);
   });
+  it("メールを表示していなければ、一覧の外でも一覧を選ぶ", () => {
+    expect(selectAllTargetsList($("view"), $("text"), false)).toBe(true);
+    expect(selectAllTargetsList($("search"), null, false)).toBe(false);
+  });
   it("まだどこも押していなければ一覧", () => {
     expect(selectAllTargetsList(document.body, null)).toBe(true);
   });

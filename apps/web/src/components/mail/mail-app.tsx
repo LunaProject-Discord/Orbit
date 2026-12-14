@@ -3936,7 +3936,14 @@ const MailView = memo(function MailView({
     // Ctrl+A (⌘+A) で、一覧に読み込んだメールをすべて選ぶ。ブラウザーや OS と同じキーなので、
     // ショートカットキーの設定を止めていても効かせる。入力欄やメールの本文では文字の全選択のまま。
     if (isSelectAllKey(event)) {
-      if (!selectAllTargetsList(event.target, lastPointerRef.current)) return;
+      if (
+        !selectAllTargetsList(
+          event.target,
+          lastPointerRef.current,
+          selectedMessageIdRef.current !== null,
+        )
+      )
+        return;
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       if (listIds.length === 0) return;
       event.preventDefault();

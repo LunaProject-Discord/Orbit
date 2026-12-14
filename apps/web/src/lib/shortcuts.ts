@@ -132,8 +132,11 @@ export const SELECT_ALL_SCOPE_ATTRIBUTE = "data-select-all-scope";
 export function selectAllTargetsList(
   target: EventTarget | null,
   lastPointer: EventTarget | null,
+  messageOpen = true,
 ): boolean {
   if (isTypingTarget(target)) return false;
+  // メールを表示していないときは、本文の全選択の相手がいないので、どこにいても一覧を選ぶ。
+  if (!messageOpen) return true;
   const scope =
     target instanceof HTMLElement &&
     target !== target.ownerDocument.body &&
