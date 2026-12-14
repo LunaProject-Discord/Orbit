@@ -316,6 +316,12 @@ export function TimeGrid({
                         {continuesBefore && (
                           <ChevronLeftIcon className="size-3.5 shrink-0" />
                         )}
+                        {!bar.item.local.allDay && !continuesBefore && (
+                          // 終日ではない (24 時間以上の) 予定は、始まりの時刻を添えて終日と見分ける。
+                          <span className="shrink-0 tabular-nums opacity-80">
+                            {formatTime(bar.item.local.start, dateStyle)}
+                          </span>
+                        )}
                         <span
                           className={cn(
                             "truncate",
@@ -332,6 +338,12 @@ export function TimeGrid({
                       <>
                         {continuesBefore && (
                           <ChevronLeftIcon className="size-3.5 shrink-0" />
+                        )}
+                        {!bar.item.local.allDay && !continuesBefore && (
+                          // 終日ではない (24 時間以上の) 予定は、始まりの時刻を添えて終日と見分ける。
+                          <span className="shrink-0 tabular-nums opacity-80">
+                            {formatTime(bar.item.local.start, dateStyle)}
+                          </span>
                         )}
                         <span
                           className={cn(
