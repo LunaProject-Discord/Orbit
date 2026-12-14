@@ -52,6 +52,10 @@ import { CalendarGroupMark } from "@/components/calendar/group-mark";
 import { DefaultReminderRows } from "@/components/calendar/reminder-rows";
 import { Hint } from "@/components/hint";
 import { AboutSettings } from "@/components/mail/about-settings";
+import {
+  AccountCategorySections,
+  sameAccount,
+} from "@/components/mail/account-category-sections";
 import { AccountFeaturesSetting } from "@/components/mail/account-features-setting";
 import {
   AccountServerDialog,
@@ -221,6 +225,7 @@ import {
   type SettingsPageRef,
   sameSettingsPage,
 } from "@/lib/settings-route";
+import { useSidebarOrder } from "@/lib/sidebar-categories";
 import {
   changeSwipeSettings,
   SWIPE_ACTIONS,
@@ -813,51 +818,62 @@ function AccountsPage({ accounts, onAdd, onDetailChange }: Props) {
         <p className="text-muted-foreground text-sm">読み込み中…</p>
       ) : (
         accounts.length > 0 && (
-          <ul
-            aria-label="アカウント"
-            className="flex flex-col divide-y overflow-hidden rounded-lg border"
+          <AccountCategorySections
+            items={accountTree(accounts)}
+            accountOf={({ account, nested }) =>
+              (nested &&
+                accounts.find((item) => item.id === account.sharedParentId)) ||
+              account
+            }
           >
-            {accountTree(accounts).map(({ account, nested }) => {
-              const problem = accountProblems[account.status];
-              return (
-                <li key={account.id}>
-                  <button
-                    type="button"
-                    data-settings-account={account.id}
-                    onClick={() => onDetailChange(account.id)}
-                    className={cn(
-                      "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
-                      nested && "pl-12",
-                    )}
-                  >
-                    <AccountMark accounts={accounts} account={account} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-sm">
-                        {account.displayName || account.email}
-                      </span>
-                      <span className="block truncate text-muted-foreground text-xs">
-                        {account.email}
-                      </span>
-                      <span className="block truncate text-muted-foreground text-xs">
-                        {accountKindLabel(account, accounts)}
-                      </span>
-                    </span>
-                    {problem && (
-                      <CircleAlertIcon
-                        role="img"
-                        aria-label={problem}
-                        className="size-4 shrink-0 text-destructive"
-                      />
-                    )}
-                    <ChevronRightIcon
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+            {(rows) => (
+              <ul
+                aria-label="アカウント"
+                className="flex flex-col divide-y overflow-hidden rounded-lg border"
+              >
+                {rows.map(({ account, nested }) => {
+                  const problem = accountProblems[account.status];
+                  return (
+                    <li key={account.id}>
+                      <button
+                        type="button"
+                        data-settings-account={account.id}
+                        onClick={() => onDetailChange(account.id)}
+                        className={cn(
+                          "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                          nested && "pl-12",
+                        )}
+                      >
+                        <AccountMark accounts={accounts} account={account} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium text-sm">
+                            {account.displayName || account.email}
+                          </span>
+                          <span className="block truncate text-muted-foreground text-xs">
+                            {account.email}
+                          </span>
+                          <span className="block truncate text-muted-foreground text-xs">
+                            {accountKindLabel(account, accounts)}
+                          </span>
+                        </span>
+                        {problem && (
+                          <CircleAlertIcon
+                            role="img"
+                            aria-label={problem}
+                            className="size-4 shrink-0 text-destructive"
+                          />
+                        )}
+                        <ChevronRightIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </AccountCategorySections>
         )
       )}
       <div>
@@ -1750,25 +1766,31 @@ function MailNotificationsPage({ accounts, onAccountUpdated }: Props) {
   return (
     <>
       {accounts && accounts.length > 0 && (
-        <Section title="アカウントごとの通知">
-          <SettingGroup>
-            <div className="px-3 py-2.5">
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                新着メールを通知するアカウントを選べます。
-                {isNativeApp() &&
-                  "通知の音や表示のしかたは、Android の設定の「通知」から、アカウントごとに変えられます。"}
-              </p>
-            </div>
-            {accounts.map((account) => (
-              <SwitchRow
-                key={account.id}
-                label={account.displayName || account.email}
-                description={account.displayName ? account.email : undefined}
-                checked={account.notifyNewMail}
-                onChange={(on) => changeAccountNotify(account, on)}
-              />
-            ))}
-          </SettingGroup>
+        <Section
+          title="アカウントごとの通知"
+          description={`新着メールを通知するアカウントを選べます。${
+            isNativeApp()
+              ? "通知の音や表示のしかたは、Android の設定の「通知」から、アカウントごとに変えられます。"
+              : ""
+          }`}
+        >
+          <AccountCategorySections items={accounts} accountOf={sameAccount}>
+            {(list) => (
+              <SettingGroup>
+                {list.map((account) => (
+                  <SwitchRow
+                    key={account.id}
+                    label={account.displayName || account.email}
+                    description={
+                      account.displayName ? account.email : undefined
+                    }
+                    checked={account.notifyNewMail}
+                    onChange={(on) => changeAccountNotify(account, on)}
+                  />
+                ))}
+              </SettingGroup>
+            )}
+          </AccountCategorySections>
           {accountError && (
             <p role="alert" className="text-destructive text-xs">
               変更を保存できませんでした。通信の状態を確認して、もう一度お試しください。
@@ -2288,6 +2310,8 @@ function currentTimeZone(): string | null {
  */
 function CalendarNotifyList({ accounts }: { accounts: Account[] | null }) {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
+  // アカウントの並びとカテゴリの見出しは、メールのサイドバーに合わせる。
+  const order = useSidebarOrder();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -2304,6 +2328,7 @@ function CalendarNotifyList({ accounts }: { accounts: Account[] | null }) {
   const groups = groupCalendars(shown, accounts ?? [], {
     // アカウントの一覧を取得できていなければ、名前の分からないまとまりも出す。
     unknownAccounts: accounts === null,
+    order,
   }).filter((group) => group.calendars.length > 0);
   // 色はサイドバー (calendar-app の colorOf) と同じ決め方にする。
   const merged = mergeCalendars(calendars);
@@ -2349,41 +2374,50 @@ function CalendarNotifyList({ accounts }: { accounts: Account[] | null }) {
       title="カレンダーごとの通知"
       description="予定のリマインダーと招待を通知するカレンダーを選べます。購読・祝日・誕生日のカレンダーは、最初はオフです。"
     >
-      {groups.map((group) => (
-        <SettingGroup key={group.key}>
-          <div
-            className="flex items-center gap-3 px-3 py-2.5"
-            data-calendar-notify-group={group.key}
-          >
-            <span className="flex size-6 shrink-0 items-center justify-center">
-              <CalendarGroupMark group={group} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium text-sm">{group.name}</p>
-              {group.sub && (
-                <p className="truncate text-muted-foreground text-xs">
-                  {group.sub}
-                </p>
-              )}
-            </div>
+      <AccountCategorySections
+        items={groups}
+        accountOf={(group) => group.mark?.account ?? { id: group.key }}
+      >
+        {(list) => (
+          <div className="flex flex-col gap-3">
+            {list.map((group) => (
+              <SettingGroup key={group.key}>
+                <div
+                  className="flex items-center gap-3 px-3 py-2.5"
+                  data-calendar-notify-group={group.key}
+                >
+                  <span className="flex size-6 shrink-0 items-center justify-center">
+                    <CalendarGroupMark group={group} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-sm">{group.name}</p>
+                    {group.sub && (
+                      <p className="truncate text-muted-foreground text-xs">
+                        {group.sub}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {group.calendars.map((calendar) => (
+                  <SwitchRow
+                    key={calendar.id}
+                    label={calendar.name}
+                    leading={
+                      <span
+                        aria-hidden="true"
+                        className="mt-1 size-3 shrink-0 rounded-sm"
+                        style={{ backgroundColor: colorOf(calendar) }}
+                      />
+                    }
+                    checked={calendar.notify === true}
+                    onChange={(on) => toggle(calendar, on)}
+                  />
+                ))}
+              </SettingGroup>
+            ))}
           </div>
-          {group.calendars.map((calendar) => (
-            <SwitchRow
-              key={calendar.id}
-              label={calendar.name}
-              leading={
-                <span
-                  aria-hidden="true"
-                  className="mt-1 size-3 shrink-0 rounded-sm"
-                  style={{ backgroundColor: colorOf(calendar) }}
-                />
-              }
-              checked={calendar.notify === true}
-              onChange={(on) => toggle(calendar, on)}
-            />
-          ))}
-        </SettingGroup>
-      ))}
+        )}
+      </AccountCategorySections>
       {error && (
         <p role="alert" className="text-destructive text-xs">
           {error}
@@ -2442,27 +2476,33 @@ function SignaturesPage({
           />
         </SettingGroup>
         {accounts && accounts.length > 1 && (
-          <SettingGroup>
-            {accounts.map((account) => (
-              <SelectRow<"default" | ComposeFormat>
-                key={account.id}
-                label={account.displayName || account.email}
-                description={account.displayName ? account.email : undefined}
-                value={account.composeFormat ?? "default"}
-                onChange={(value) =>
-                  changeAccountFormat(
-                    account,
-                    value === "default" ? null : value,
-                  )
-                }
-                options={[
-                  ["default", "既定に従う"],
-                  ["html", "書式付き (HTML)"],
-                  ["text", "テキストのみ"],
-                ]}
-              />
-            ))}
-          </SettingGroup>
+          <AccountCategorySections items={accounts} accountOf={sameAccount}>
+            {(list) => (
+              <SettingGroup>
+                {list.map((account) => (
+                  <SelectRow<"default" | ComposeFormat>
+                    key={account.id}
+                    label={account.displayName || account.email}
+                    description={
+                      account.displayName ? account.email : undefined
+                    }
+                    value={account.composeFormat ?? "default"}
+                    onChange={(value) =>
+                      changeAccountFormat(
+                        account,
+                        value === "default" ? null : value,
+                      )
+                    }
+                    options={[
+                      ["default", "既定に従う"],
+                      ["html", "書式付き (HTML)"],
+                      ["text", "テキストのみ"],
+                    ]}
+                  />
+                ))}
+              </SettingGroup>
+            )}
+          </AccountCategorySections>
         )}
         {formatError && (
           <p role="alert" className="text-destructive text-xs">
@@ -2481,35 +2521,42 @@ function SignaturesPage({
             メールアカウントがありません。
           </p>
         ) : (
-          <ul className="flex flex-col divide-y rounded-lg border">
-            {accounts.map((account) => {
-              const has =
-                account.signatureHtml !== null &&
-                htmlHasContent(account.signatureHtml);
-              return (
-                <li key={account.id} className="flex items-center gap-3 p-3">
-                  <AccountMark accounts={accounts} account={account} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-sm">
-                      {account.displayName || account.email}
-                    </p>
-                    <p className="truncate text-muted-foreground text-xs">
-                      {has ? "設定済み" : "未設定"}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={`${account.email} の署名を${has ? "編集" : "設定"}`}
-                    onClick={() => onEditSignature(account)}
-                  >
-                    <SignatureIcon />
-                    {has ? "編集" : "設定"}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+          <AccountCategorySections items={accounts} accountOf={sameAccount}>
+            {(list) => (
+              <ul className="flex flex-col divide-y rounded-lg border">
+                {list.map((account) => {
+                  const has =
+                    account.signatureHtml !== null &&
+                    htmlHasContent(account.signatureHtml);
+                  return (
+                    <li
+                      key={account.id}
+                      className="flex items-center gap-3 p-3"
+                    >
+                      <AccountMark accounts={accounts} account={account} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-sm">
+                          {account.displayName || account.email}
+                        </p>
+                        <p className="truncate text-muted-foreground text-xs">
+                          {has ? "設定済み" : "未設定"}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`${account.email} の署名を${has ? "編集" : "設定"}`}
+                        onClick={() => onEditSignature(account)}
+                      >
+                        <SignatureIcon />
+                        {has ? "編集" : "設定"}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </AccountCategorySections>
         )}
       </Section>
       {signatureRules}

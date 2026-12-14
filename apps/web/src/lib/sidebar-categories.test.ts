@@ -11,6 +11,7 @@ import {
   removeCategory,
   renameCategory,
   reorderCategories,
+  sectionsByCategory,
   sidebarAccountOrder,
 } from "@/lib/sidebar-categories";
 import { emptyUnifiedFilters, emptyUnifiedScope } from "@/lib/unified";
@@ -233,5 +234,44 @@ describe("sidebarAccountOrder", () => {
           : section.group.accounts.map((item) => item.id),
     );
     expect(ids(sidebarAccountOrder(all, order))).toEqual(shown);
+  });
+});
+
+describe("sectionsByCategory", () => {
+  const item = (id: string, mailEnabled = true) =>
+    ({ id, mailEnabled }) as Account;
+  const work: SidebarCategory = { id: "c1", name: "仕事", items: ["a2", "a3"] };
+  const summary = (list: ReturnType<typeof sectionsByCategory<Account>>) =>
+    list.map((section) => [
+      section.category?.name ?? null,
+      section.items.map((entry) => entry.id),
+    ]);
+
+  it("カテゴリが無ければ 1 つのまとまり", () => {
+    expect(
+      summary(sectionsByCategory([item("a1"), item("a2")], (a) => a, [])),
+    ).toEqual([[null, ["a1", "a2"]]]);
+  });
+
+  it("カテゴリは最初のアカウントの位置に 1 つ、その前後のカテゴリなしは別のまとまり", () => {
+    expect(
+      summary(
+        sectionsByCategory(
+          [item("a1"), item("a2"), item("x", false), item("a3"), item("a4")],
+          (a) => a,
+          [work],
+        ),
+      ),
+    ).toEqual([
+      [null, ["a1"]],
+      ["仕事", ["a2", "a3"]],
+      [null, ["x", "a4"]],
+    ]);
+  });
+
+  it("メールをオフにしたアカウントはカテゴリに入れない", () => {
+    expect(
+      summary(sectionsByCategory([item("a2", false)], (a) => a, [work])),
+    ).toEqual([[null, ["a2"]]]);
   });
 });

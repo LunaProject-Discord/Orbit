@@ -399,3 +399,55 @@ function subscribe(listener: () => void) {
 export function useFoldedCategories(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, readFolded, () => EMPTY);
 }
+
+/** 設定の一覧などで、アカウントをサイドバーのカテゴリごとに分けた 1 まとまり。 */
+export type AccountCategorySection<T> = {
+  key: string;
+  /** カテゴリに入れていないアカウントのまとまりは null。 */
+  category: SidebarCategory | null;
+  items: T[];
+};
+
+/**
+ * サイドバーの順に並べた項目 (sidebarAccountOrder の順) を、サイドバーのカテゴリごとに分ける。
+ * カテゴリのまとまりは、そのカテゴリの最初のアカウントの位置に 1 つだけ置き、カテゴリに
+ * 入れていないアカウントは、続いている分ごとに 1 つのまとまりにする。サイドバーに出ない
+ * アカウント (メールをオフにしたもの) は、サイドバーと同じくカテゴリに入れない扱いにする。
+ * accountOf は項目がどのアカウントの位置に属するか (共有メールボックスの字下げの行は親) を返す。
+ */
+export function sectionsByCategory<T>(
+  items: readonly T[],
+  accountOf: (item: T) => Pick<Account, "id" | "mailEnabled">,
+  categories: readonly SidebarCategory[],
+): AccountCategorySection<T>[] {
+  const index = categoryIndex(categories);
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const sections: AccountCategorySection<T>[] = [];
+  const opened = new Map<string, AccountCategorySection<T>>();
+  for (const item of items) {
+    const account = accountOf(item);
+    const categoryId =
+      account.mailEnabled === false ? undefined : index.get(account.id);
+    const category = categoryId ? byId.get(categoryId) : undefined;
+    if (category) {
+      let section = opened.get(category.id);
+      if (!section) {
+        section = { key: category.id, category, items: [] };
+        opened.set(category.id, section);
+        sections.push(section);
+      }
+      section.items.push(item);
+      continue;
+    }
+    const last = sections.at(-1);
+    if (last && last.category === null) last.items.push(item);
+    else {
+      sections.push({
+        key: `loose:${sections.length}`,
+        category: null,
+        items: [item],
+      });
+    }
+  }
+  return sections;
+}

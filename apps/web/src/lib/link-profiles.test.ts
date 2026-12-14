@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  appLinkProfileChoice,
   type LinkBrowser,
   linkOpenArgs,
   linkProfileChoice,
   matchingProfile,
   parseLinkProfiles,
   resetLinkProfilesForTest,
+  setAppLinkProfileChoice,
   setLinkProfileChoice,
 } from "@/lib/link-profiles";
 
@@ -52,7 +54,7 @@ describe("parseLinkProfiles", () => {
 });
 
 describe("setLinkProfileChoice", () => {
-  it("選んだ内容を端末に保存し、自動に戻すと行を消す", () => {
+  it("選んだ内容を端末に保存し、全体の設定に従うに戻すと行を消す", () => {
     expect(linkProfileChoice("a")).toEqual({ mode: "auto" });
     setLinkProfileChoice("a", {
       mode: "profile",
@@ -66,9 +68,26 @@ describe("setLinkProfileChoice", () => {
       profile: "default-release",
     });
     setLinkProfileChoice("a", { mode: "auto" });
+    expect(linkProfileChoice("a")).toEqual({ mode: "auto" });
+    setLinkProfileChoice("a", null);
     expect(
       JSON.parse(window.localStorage.getItem("orbit.link-profiles.v1") ?? ""),
     ).toEqual({});
+  });
+
+  it("アカウントで選んでいなければ、アプリ全体の設定に従う", () => {
+    expect(appLinkProfileChoice()).toEqual({ mode: "auto" });
+    setAppLinkProfileChoice({ mode: "default" });
+    expect(linkProfileChoice("a")).toEqual({ mode: "default" });
+    setLinkProfileChoice("a", { mode: "auto" });
+    expect(linkProfileChoice("a")).toEqual({ mode: "auto" });
+    expect(linkProfileChoice("b")).toEqual({ mode: "default" });
+    resetLinkProfilesForTest();
+    expect(appLinkProfileChoice()).toEqual({ mode: "default" });
+    setAppLinkProfileChoice({ mode: "auto" });
+    expect(
+      JSON.parse(window.localStorage.getItem("orbit.link-profiles.v1") ?? ""),
+    ).toEqual({ a: { mode: "auto" } });
   });
 });
 
