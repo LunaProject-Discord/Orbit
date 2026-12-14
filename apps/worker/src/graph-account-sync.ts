@@ -187,6 +187,7 @@ export class GraphAccountSync {
     const onDemand = new GraphClient({
       getToken: (force) => this.getToken(force),
       fetchFn: this.fetchFn,
+      log: (message) => this.log(message),
       mailbox: this.sharedMailbox,
     });
     this.attachmentRequests = new AttachmentRequests(
@@ -323,6 +324,7 @@ export class GraphAccountSync {
         const client = new GraphClient({
           getToken: (force) => this.getToken(force),
           fetchFn: this.fetchFn,
+          log: (message) => this.log(message),
           mailbox:
             this.account.sharedSentTo === "parent" ? null : this.sharedMailbox,
         });
@@ -606,6 +608,7 @@ export class GraphAccountSync {
     const client = new GraphClient({
       getToken: (force) => this.getToken(force),
       fetchFn: this.fetchFn,
+      log: (message) => this.log(message),
       onThrottle: () => {
         this.slowdown = Math.min(this.slowdown * 2, MAX_SLOWDOWN);
         this.slowdownAt = Date.now();

@@ -1,4 +1,5 @@
-import { GraphError } from "../../graph-client.js";
+import { describeFetchFailure } from "@orbit/core";
+import { describeRequest, GraphError } from "../../graph-client.js";
 import {
   CalendarAuthError,
   CalendarTransientError,
@@ -64,6 +65,7 @@ export class CalendarGraph {
       // 保存しておいた続きの URL が書き換えられていても、トークンを外へ送らない。
       throw new Error("Microsoft Graph 以外の URL は呼び出せません。");
     }
+    const target = describeRequest(method, url);
     let refreshed = false;
     for (;;) {
       const token = await this.token(refreshed);
@@ -76,17 +78,28 @@ export class CalendarGraph {
         headers["Content-Type"] = "application/json";
       }
       if (options.ifMatch) headers["If-Match"] = options.ifMatch;
-      const response = await this.ctx.fetchFn(url, {
-        method,
-        headers,
-        ...(options.body === undefined
-          ? {}
-          : { body: JSON.stringify(options.body) }),
-        signal: AbortSignal.any([
-          this.ctx.signal,
-          AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        ]),
-      });
+      const startedAt = Date.now();
+      const response = await this.ctx
+        .fetchFn(url, {
+          method,
+          headers,
+          ...(options.body === undefined
+            ? {}
+            : { body: JSON.stringify(options.body) }),
+          signal: AbortSignal.any([
+            this.ctx.signal,
+            AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          ]),
+        })
+        .catch((error: unknown) => {
+          // 止められたのでなければ、つながらなかった理由を残す。
+          if (!this.ctx.signal.aborted) {
+            this.ctx.log(
+              `Microsoft Graph に接続できませんでした: ${target}: ${describeFetchFailure(error)} (${Date.now() - startedAt} ミリ秒)`,
+            );
+          }
+          throw error;
+        });
       if (response.ok) {
         if (response.status === 204 || response.status === 202) {
           await response.body?.cancel().catch(() => {});
@@ -116,7 +129,16 @@ export class CalendarGraph {
         response.status,
         failure.error?.code ?? "",
         failure.error?.message ?? "",
+        target,
+        response.headers.get("request-id") ?? "",
       );
+      // 追跡できるよう、失敗した呼び出しと request-id を残す。消えていた (404 / 410) と
+      // 書き込みの行き違い (412) は、ふだんから起きるので残さない。
+      if (![404, 410, 412].includes(response.status)) {
+        this.ctx.log(
+          `Microsoft Graph の呼び出しに失敗しました: ${error.detail}`,
+        );
+      }
       if ([429, 503, 504].includes(response.status)) {
         const seconds = Number(response.headers.get("retry-after"));
         if (Number.isFinite(seconds) && seconds >= 0) {

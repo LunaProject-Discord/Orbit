@@ -1,3 +1,5 @@
+import { describeFetchFailure } from "@orbit/core";
+
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const REQUEST_TIMEOUT_MS = 60_000;
 /** 添付ファイルの取得は本文を読み終えるまでが対象なので、長めに待つ。 */
@@ -85,6 +87,12 @@ type Options = {
    * "/users/{アドレス}/..." に置き換え、ログインした本人ではなくそのメールボックスを読み書きする。
    */
   mailbox?: string | null;
+  /**
+   * 失敗の記録先。渡すと、やり直した応答 (429 / 5xx)、あきらめた失敗、接続の失敗を、
+   * 呼び出し先と Microsoft の request-id を添えて 1 行ずつ残す。
+   * 「無ければ無いでよい」確認で日常的に返る 404 / 410 は残さない。
+   */
+  log?: (message: string) => void;
 };
 
 /**
@@ -99,7 +107,7 @@ export function mailboxPath(path: string, mailbox: string | null): string {
 }
 
 /** 記録用に、呼び出した先をクエリ (差分取得の続きの印など) を除いた形にする。 */
-function describeRequest(method: string, url: string): string {
+export function describeRequest(method: string, url: string): string {
   try {
     return `${method} ${new URL(url).pathname.replace(/^\/v1\.0/, "")}`;
   } catch {
@@ -117,8 +125,10 @@ export class GraphClient {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly onThrottle: (() => void) | undefined;
   private readonly mailbox: string | null;
+  private readonly log: ((message: string) => void) | undefined;
 
   constructor(options: Options) {
+    this.log = options.log;
     this.onThrottle = options.onThrottle;
     this.mailbox = options.mailbox ?? null;
     this.getToken = options.getToken;
@@ -178,9 +188,11 @@ export class GraphClient {
       // 保存しておいた続きの URL が書き換えられていても、トークンを外へ送らない。
       throw new Error("Microsoft Graph 以外の URL は呼び出せません。");
     }
+    const target = describeRequest(method, url);
     let refreshed = false;
     for (let attempt = 0; ; attempt++) {
       const token = await this.getToken(false);
+      const startedAt = Date.now();
       const response = await this.fetchFn(url, {
         method,
         headers: {
@@ -198,8 +210,17 @@ export class GraphClient {
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
           : AbortSignal.timeout(timeoutMs),
+      }).catch((error: unknown) => {
+        // 止められた (アカウントの停止など) のでなければ、つながらなかった理由を残す。
+        if (!signal?.aborted) {
+          this.log?.(
+            `Microsoft Graph に接続できませんでした: ${target}: ${describeFetchFailure(error)} (${Date.now() - startedAt} ミリ秒)`,
+          );
+        }
+        throw error;
       });
       if (response.ok) return response;
+      const requestId = response.headers.get("request-id") ?? "";
       if (response.status === 401 && !refreshed) {
         refreshed = true;
         await this.getToken(true);
@@ -214,19 +235,27 @@ export class GraphClient {
             ? retryAfter * 1000
             : 2 ** attempt * 2_000;
         await response.body?.cancel().catch(() => {});
-        await this.sleep(Math.min(wait, MAX_RETRY_WAIT_MS));
+        const waitMs = Math.min(wait, MAX_RETRY_WAIT_MS);
+        this.log?.(
+          `Microsoft Graph が HTTP ${response.status} を返しました。${Math.round(waitMs / 1000)} 秒後にやり直します (${attempt + 1}/${MAX_RETRIES} 回目): ${target}${requestId ? `, request-id ${requestId}` : ""}`,
+        );
+        await this.sleep(waitMs);
         continue;
       }
       const failure = (await response.json().catch(() => ({}))) as {
         error?: { code?: string; message?: string };
       };
-      throw new GraphError(
+      const error = new GraphError(
         response.status,
         failure.error?.code ?? "",
         failure.error?.message ?? "",
-        describeRequest(method, url),
-        response.headers.get("request-id") ?? "",
+        target,
+        requestId,
       );
+      if (response.status !== 404 && response.status !== 410) {
+        this.log?.(`Microsoft Graph の呼び出しに失敗しました: ${error.detail}`);
+      }
+      throw error;
     }
   }
 }
