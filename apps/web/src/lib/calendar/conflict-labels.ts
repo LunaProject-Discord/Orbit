@@ -5,6 +5,7 @@ import type {
   Reminder,
 } from "@/lib/calendar/api";
 import { formatOccurrenceWhen, toLocal } from "@/lib/calendar/dates";
+import { reminderTimeText } from "@/lib/calendar/notification-settings";
 import type {
   ConflictAction,
   ConflictItem,
@@ -69,17 +70,7 @@ export function fieldListLabel(fields: readonly FieldName[]): string {
 }
 
 function reminderText(reminder: Reminder): string {
-  const { minutes } = reminder;
-  const unit =
-    minutes === 0
-      ? "予定の時刻"
-      : minutes % 10080 === 0
-        ? `${minutes / 10080} 週間前`
-        : minutes % 1440 === 0
-          ? `${minutes / 1440} 日前`
-          : minutes % 60 === 0
-            ? `${minutes / 60} 時間前`
-            : `${minutes} 分前`;
+  const unit = reminderTimeText(reminder.minutes);
   return reminder.method === "email" ? `${unit}にメール` : `${unit}に通知`;
 }
 

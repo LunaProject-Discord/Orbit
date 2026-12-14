@@ -71,13 +71,45 @@ export function allDayReminderText(minutes: number): string {
   return `${allDayDaysLabel(daysBefore)} ${formatTime({ hour, minute })}`;
 }
 
-/** 時刻のある予定の通知の時刻 (「予定の時刻」「10 分前」「1 時間前」「1 日前」「1 週間前」)。 */
+/** 複合表記の単位 (大きい順)。 */
+const COMPOUND_UNITS: readonly {
+  unit: ReminderUnit;
+  minutes: number;
+  text: string;
+}[] = [
+  { unit: "week", minutes: 10080, text: "週間" },
+  { unit: "day", minutes: 1440, text: "日" },
+  { unit: "hour", minutes: 60, text: "時間" },
+  { unit: "minute", minutes: 1, text: "分" },
+];
+
+/**
+ * 時刻のある予定の通知の分を、大きい単位から順に分ける (90 → 1 時間 + 30 分、1500 → 1 日 + 1 時間)。
+ * 0 の単位は含めない。0 分は空。
+ */
+export function timedReminderComponents(
+  minutes: number,
+): { unit: ReminderUnit; amount: number }[] {
+  let rest = Math.max(0, Math.round(minutes));
+  const result: { unit: ReminderUnit; amount: number }[] = [];
+  for (const item of COMPOUND_UNITS) {
+    const amount = Math.floor(rest / item.minutes);
+    if (amount > 0) result.push({ unit: item.unit, amount });
+    rest -= amount * item.minutes;
+  }
+  return result;
+}
+
+/** 時刻のある予定の通知の時刻 (「予定の時刻」「10 分前」「1 時間前」「1 時間 30 分前」「1 週間前」)。 */
 export function reminderTimeText(minutes: number): string {
   if (minutes === 0) return "予定の時刻";
-  if (minutes % 10080 === 0) return `${minutes / 10080} 週間前`;
-  if (minutes % 1440 === 0) return `${minutes / 1440} 日前`;
-  if (minutes % 60 === 0) return `${minutes / 60} 時間前`;
-  return `${minutes} 分前`;
+  const text = timedReminderComponents(minutes)
+    .map(({ unit, amount }) => {
+      const label = COMPOUND_UNITS.find((item) => item.unit === unit)?.text;
+      return `${amount} ${label}`;
+    })
+    .join(" ");
+  return `${text}前`;
 }
 
 /** 時刻のある予定の通知の単位 (「N 分前」「N 時間前」「N 日前」「N 週前」)。 */

@@ -96,7 +96,7 @@ describe("終日の予定の通知の値", () => {
 
   it("既定の通知を「10 分前、1 時間前」のように並べる", () => {
     expect(reminderTimeText(0)).toBe("予定の時刻");
-    expect(reminderTimeText(90)).toBe("90 分前");
+    expect(reminderTimeText(90)).toBe("1 時間 30 分前");
     expect(reminderTimeText(120)).toBe("2 時間前");
     expect(defaultMinutesText([60, 10, 60], false)).toBe("10 分前、1 時間前");
     expect(defaultMinutesText([900, -540], true)).toBe("当日 9:00、前日 9:00");
@@ -384,5 +384,14 @@ describe("新しい予定に書き込む既定の通知", () => {
     expect(
       newEventDefaultMinutes(calendar({ source: "local" }), false, withTimed),
     ).toBeNull();
+  });
+});
+
+describe("reminderTimeText の複合表記", () => {
+  it("割り切れない値は大きい単位から並べる", () => {
+    expect(reminderTimeText(60)).toBe("1 時間前");
+    expect(reminderTimeText(90)).toBe("1 時間 30 分前");
+    expect(reminderTimeText(1500)).toBe("1 日 1 時間前");
+    expect(reminderTimeText(10080)).toBe("1 週間前");
   });
 });
