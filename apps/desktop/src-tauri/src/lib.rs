@@ -490,7 +490,17 @@ pub fn run() {
         )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        // opener の「target=_blank のリンクを押したらブラウザーで開く」スクリプトは入れない。
+        // Windows では初期化スクリプトが埋め込みの枠 (iframe) の中にも入るため、予定の地図
+        // (Google マップの埋め込み) の「マップで開く」などで、このスクリプトがクリックを止めてから
+        // 枠のオリジン (google.com) からアプリのコマンドを呼ぼうとし、許可されずに何も起きなかった。
+        // アプリの画面のリンクは画面側 (lib/external-links.ts) で受け、枠の中の target=_blank は
+        // on_new_window で受けてブラウザーへ渡すので、このスクリプトは要らない。
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             notify_new_mail,
             dismiss_notifications,
