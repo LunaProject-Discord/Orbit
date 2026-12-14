@@ -127,6 +127,66 @@ describe("GraphClient", () => {
     );
   });
 
+  it("やり直しとあきらめた失敗を、呼び出しと request-id を添えて記録する", async () => {
+    const logs: string[] = [];
+    const responses = [
+      new Response(null, { status: 503, headers: { "request-id": "r-1" } }),
+      Response.json(
+        { error: { code: "UnknownError", message: "" } },
+        { status: 503, headers: { "request-id": "r-2" } },
+      ),
+    ];
+    const client = new GraphClient({
+      getToken: async () => "token",
+      fetchFn: (async () =>
+        responses.shift() ??
+        new Response(null, { status: 503 })) as typeof fetch,
+      sleep: async () => {},
+      log: (message) => logs.push(message),
+    });
+    // 1 回目はやり直しの後に 2 回目の応答、以降は説明の無い 503 が続く。
+    await expect(
+      client.get("/me/mailFolders/inbox/messages/delta?$deltatoken=secret"),
+    ).rejects.toBeInstanceOf(GraphError);
+    expect(logs).toEqual([
+      "Microsoft Graph が HTTP 503 を返しました。2 秒後にやり直します (1/3 回目): GET /me/mailFolders/inbox/messages/delta, request-id r-1",
+      "Microsoft Graph が HTTP 503 を返しました。4 秒後にやり直します (2/3 回目): GET /me/mailFolders/inbox/messages/delta, request-id r-2",
+      "Microsoft Graph が HTTP 503 を返しました。8 秒後にやり直します (3/3 回目): GET /me/mailFolders/inbox/messages/delta",
+      "Microsoft Graph の呼び出しに失敗しました: HTTP 503, GET /me/mailFolders/inbox/messages/delta",
+    ]);
+    expect(logs.join("\n")).not.toContain("secret");
+  });
+
+  it("無ければ無いでよい 404 は記録せず、接続の失敗は理由を記録する", async () => {
+    const logs: string[] = [];
+    const client = new GraphClient({
+      getToken: async () => "token",
+      fetchFn: (async (url: unknown) => {
+        if (String(url).endsWith("/archive")) {
+          return new Response(null, { status: 404 });
+        }
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNRESET"), {
+            code: "ECONNRESET",
+          }),
+        });
+      }) as typeof fetch,
+      log: (message) => logs.push(message),
+    });
+    await expect(client.get("/me/mailFolders/archive")).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(logs).toEqual([]);
+    await expect(client.get("/me/mailFolders/inbox")).rejects.toThrow(
+      "fetch failed",
+    );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(
+      "Microsoft Graph に接続できませんでした: GET /me/mailFolders/inbox: ",
+    );
+    expect(logs[0]).toContain("ECONNRESET");
+  });
+
   it("差分取得の続きが無効になったことを判別できる", async () => {
     const { client } = setup([
       Response.json(
