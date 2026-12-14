@@ -15,7 +15,11 @@
  */
 
 import { invokeDesktop, isDesktopApp } from "@/lib/desktop/app";
-import { linkOpenArgs, linkProfileChoice } from "@/lib/link-profiles";
+import {
+  appLinkProfileChoice,
+  linkOpenArgs,
+  linkProfileChoice,
+} from "@/lib/link-profiles";
 import { isNativeApp } from "@/lib/native/app";
 import { peekSidebar } from "@/lib/offline";
 
@@ -143,6 +147,7 @@ export function interceptExternalLinks(
  *
  * accountId を渡すと、デスクトップ版ではそのアカウントに選んだブラウザーのプロファイルで開く
  * (自動なら同じアドレスでサインインしているプロファイル。無ければ既定のブラウザー)。
+ * アカウントで選んでいないときと、accountId が無いときは、アプリ全体の設定に従う。
  */
 export function openExternally(
   url: string,
@@ -154,9 +159,10 @@ export function openExternally(
     navigate(url);
     return;
   }
+  // アカウントに結び付かないリンクは、アプリ全体の設定で開く。
   const args = accountId
     ? linkOpenArgs(linkProfileChoice(accountId), accountAddress(accountId))
-    : {};
+    : linkOpenArgs(appLinkProfileChoice(), null);
   void invoke<boolean>("open_external_url", { url, ...args }).then((opened) => {
     if (opened !== true) navigate(url);
   });

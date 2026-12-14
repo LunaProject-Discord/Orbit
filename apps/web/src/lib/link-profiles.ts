@@ -6,9 +6,11 @@ import { invokeDesktop } from "@/lib/desktop/app";
 // メール本文や予定のリンクを、そのアカウントに選んだブラウザーのプロファイルで開く。
 // プロファイルのフォルダー名は端末ごとに違うので、端末 (localStorage) にだけ保存する。
 // 選び方:
-// - auto (既定): アカウントと同じアドレスでサインインしているプロファイル。無ければ既定のブラウザー。
+// - auto: アカウントと同じアドレスでサインインしているプロファイル。無ければ既定のブラウザー。
 // - default: 常に既定のブラウザー。
 // - profile: 選んだブラウザーとプロファイル。見つからなければ既定のブラウザー。
+// アプリ全体の選び方 (既定は auto) と、アカウントごとの選び方がある。アカウントで選んで
+// いなければ (行が無ければ)、アプリ全体の選び方に従う。
 // 実際に探して起動するのはアプリ側 (apps/desktop/src-tauri/src/link_browsers.rs)。
 // ---------------------------------------------------------------------------
 
@@ -33,6 +35,11 @@ export type LinkBrowserProfile = {
 };
 
 const STORAGE_KEY = "orbit.link-profiles.v1";
+/**
+ * アプリ全体の選び方を置く行 (アカウントの行と同じ保存先に置く)。アカウントの ID は UUID なので
+ * 重ならない。この行を知らない古い画面では、どのアカウントにも当たらないので無視される。
+ */
+export const APP_DEFAULT_KEY = "*";
 const AUTO: LinkProfileChoice = { mode: "auto" };
 const EMPTY: Readonly<Record<string, LinkProfileChoice>> = Object.freeze({});
 
@@ -112,19 +119,23 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** アカウントのリンクを開く先の選び方。選んでいなければ自動。 */
+/**
+ * アカウントのリンクを開く先の選び方。アカウントで選んでいなければアプリ全体の選び方、
+ * それも選んでいなければ自動。
+ */
 export function linkProfileChoice(accountId: string): LinkProfileChoice {
-  return read()[accountId] ?? AUTO;
+  const saved = read();
+  return saved[accountId] ?? saved[APP_DEFAULT_KEY] ?? AUTO;
 }
 
-/** アカウントのリンクを開く先を選ぶ。自動に戻すときは行を消す。 */
-export function setLinkProfileChoice(
-  accountId: string,
-  choice: LinkProfileChoice,
-): void {
-  const next = { ...read() };
-  if (choice.mode === "auto") delete next[accountId];
-  else next[accountId] = choice;
+/** アプリ全体の選び方 (選んでいなければ自動)。 */
+export function appLinkProfileChoice(
+  saved: Readonly<Record<string, LinkProfileChoice>> = read(),
+): LinkProfileChoice {
+  return saved[APP_DEFAULT_KEY] ?? AUTO;
+}
+
+function save(next: Record<string, LinkProfileChoice>) {
   current = next;
   try {
     storage()?.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -134,7 +145,31 @@ export function setLinkProfileChoice(
   notify();
 }
 
-/** アカウント ID → 選び方。変わると、使っている部品を描き直す。 */
+/**
+ * アカウントのリンクを開く先を選ぶ。null はアプリ全体の設定に従う (行を消す)。
+ */
+export function setLinkProfileChoice(
+  accountId: string,
+  choice: LinkProfileChoice | null,
+): void {
+  const next = { ...read() };
+  if (choice === null) delete next[accountId];
+  else next[accountId] = choice;
+  save(next);
+}
+
+/** アプリ全体のリンクを開く先を選ぶ。自動 (既定) に戻すときは行を消す。 */
+export function setAppLinkProfileChoice(choice: LinkProfileChoice): void {
+  const next = { ...read() };
+  if (choice.mode === "auto") delete next[APP_DEFAULT_KEY];
+  else next[APP_DEFAULT_KEY] = choice;
+  save(next);
+}
+
+/**
+ * アカウント ID → 選び方 (アプリ全体の選び方は APP_DEFAULT_KEY の行)。変わると、使っている
+ * 部品を描き直す。
+ */
 export function useLinkProfileChoices(): Readonly<
   Record<string, LinkProfileChoice>
 > {

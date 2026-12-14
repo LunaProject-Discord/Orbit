@@ -151,6 +151,32 @@ describe("openExternally", () => {
     restore();
   });
 
+  it("アカウントで選んでいなければ・アカウントが無ければ、アプリ全体の設定で開く", async () => {
+    const restore = asDesktop();
+    window.localStorage.setItem(
+      "orbit.link-profiles.v1",
+      JSON.stringify({
+        "*": { mode: "profile", browser: "chrome", profile: "Default" },
+      }),
+    );
+    resetLinkProfilesForTest();
+    const invoke = vi.fn().mockResolvedValue(true);
+    openExternally("https://example.com/", "acc-1", invoke, vi.fn());
+    openExternally("https://example.com/b", null, invoke, vi.fn());
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    expect(invoke).toHaveBeenCalledWith("open_external_url", {
+      url: "https://example.com/",
+      target: { browser: "chrome", profile: "Default" },
+    });
+    expect(invoke).toHaveBeenCalledWith("open_external_url", {
+      url: "https://example.com/b",
+      target: { browser: "chrome", profile: "Default" },
+    });
+    window.localStorage.clear();
+    resetLinkProfilesForTest();
+    restore();
+  });
+
   it("コマンドが無い古いデスクトップ版では、画面を移動させて開く", async () => {
     const restore = asDesktop();
     const invoke = vi.fn().mockResolvedValue(null);

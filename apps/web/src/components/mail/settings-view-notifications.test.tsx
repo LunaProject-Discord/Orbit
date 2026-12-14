@@ -28,6 +28,8 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   getSettings: () => Promise.reject(new Error("offline")),
+  // サイドバーのカテゴリ (アカウントの見出し) は無し。
+  listUnified: () => Promise.reject(new Error("offline")),
 }));
 
 vi.mock("@/lib/calendar/api", async (original) => ({
