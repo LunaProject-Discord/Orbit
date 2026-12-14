@@ -90,7 +90,7 @@ function Field({
 
 /** 参加者の欄を囲む枠 (Input と同じ見た目)。 */
 const ATTENDEE_BOX =
-  "flex min-h-9 w-full min-w-0 items-center rounded-md border border-input bg-transparent px-1.5 py-1 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30";
+  "flex min-h-9 pointer-coarse:min-h-11 w-full min-w-0 items-center rounded-md border border-input bg-transparent px-2.5 py-0.5 pointer-coarse:py-0 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30";
 
 /**
  * 終日 ⇄ 時刻ありを切り替えたときの、予定ごとの通知 (レビュー L10)。分の意味が変わる
@@ -507,7 +507,7 @@ export function EventEditor({
                 )}
               >
                 {form.attendees.list.length === 0 && (
-                  <span className="px-1 text-muted-foreground text-sm">
+                  <span className="text-muted-foreground text-sm">
                     参加者を追加
                   </span>
                 )}
