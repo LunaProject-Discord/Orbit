@@ -19,6 +19,7 @@ import {
   parseTimeInput,
   REMINDER_UNITS,
   type ReminderUnit,
+  timedReminderComponents,
   timedReminderMaxAmount,
   timedReminderParts,
   timedReminderValue,
@@ -107,11 +108,53 @@ export function TimedReminderInput({
   disabled?: boolean;
   onChange: (minutes: number) => void;
 }) {
-  // 入力中の単位 (60 分を「1 時間」に直さない)。値で割り切れなければ、値から決め直す。
-  const [unit, setUnit] = useState<ReminderUnit>(
-    () => timedReminderParts(minutes).unit,
+  // 値は常に割り切れる最大の単位に揃える (60 分は 1 時間)。0 だけは選んだ単位を保つ。
+  const [zeroUnit, setZeroUnit] = useState<ReminderUnit>("minute");
+  const parts = timedReminderParts(
+    minutes,
+    minutes === 0 ? zeroUnit : undefined,
   );
-  const parts = timedReminderParts(minutes, unit);
+  const components = timedReminderComponents(minutes);
+  // 90 分のように 1 つの単位で表せない値は、「1 時間 30 分 前」のように単位ごとの入力に分ける。
+  // どれかを 0 にすれば消え、1 つになれば数 + 単位の選択に戻る。
+  if (components.length > 1) {
+    return (
+      <div
+        className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm"
+        data-timed-reminder
+        data-compound
+      >
+        {components.map(({ unit, amount }) => {
+          const item = REMINDER_UNITS.find((entry) => entry.value === unit);
+          const label = unit === "week" ? "週間" : item?.label;
+          return (
+            <span key={unit} className="flex items-center gap-1.5">
+              <AmountInput
+                label={`通知の時間 (${label})`}
+                value={amount}
+                min={0}
+                max={timedReminderMaxAmount(unit)}
+                disabled={disabled}
+                onCommit={(next) =>
+                  onChange(
+                    Math.min(
+                      Math.max(
+                        0,
+                        minutes + (next - amount) * (item?.minutes ?? 1),
+                      ),
+                      timedReminderMaxAmount("minute"),
+                    ),
+                  )
+                }
+              />
+              <span>{label}</span>
+            </span>
+          );
+        })}
+        <span>前</span>
+      </div>
+    );
+  }
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm"
@@ -135,7 +178,7 @@ export function TimedReminderInput({
         }))}
         onChange={(value) => {
           const next = value as ReminderUnit;
-          setUnit(next);
+          setZeroUnit(next);
           const amount = Math.min(parts.amount, timedReminderMaxAmount(next));
           onChange(timedReminderValue(amount, next));
         }}

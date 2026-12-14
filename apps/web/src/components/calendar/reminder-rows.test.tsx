@@ -143,6 +143,32 @@ describe("既定の通知の行 (DefaultReminderRows)", () => {
     expect(latest).toEqual([{ minutes: 672 * 60, enabled: true }]);
   });
 
+  it("割り切れる最大の単位で表示する (60 分は 1 時間、1440 分は 1 日、10080 分は 1 週)", () => {
+    render(false, [
+      { minutes: 60, enabled: true },
+      { minutes: 1440, enabled: true },
+      { minutes: 10080, enabled: true },
+      { minutes: 90, enabled: true },
+    ]);
+    const compound = [
+      ...container.querySelectorAll<HTMLInputElement>("[data-compound] input"),
+    ].map((input) => input.value);
+    expect(compound).toEqual(["1", "30"]);
+    expect(container.querySelector("[data-compound]")?.textContent).toBe(
+      "時間分前",
+    );
+    const amounts = [
+      ...container.querySelectorAll<HTMLInputElement>(
+        'input[aria-label="通知の時間"]',
+      ),
+    ].map((input) => input.value);
+    const units = [
+      ...container.querySelectorAll<HTMLElement>('[aria-label="通知の単位"]'),
+    ].map((element) => element.textContent?.replace("▼", "").trim());
+    expect(amounts).toEqual(["1", "1", "1"]);
+    expect(units).toEqual(["時間", "日", "週"]);
+  });
+
   it("0 は「予定の開始時」", () => {
     render(false, [{ minutes: 0, enabled: true }]);
     expect(container.textContent).toContain("予定の開始時");
