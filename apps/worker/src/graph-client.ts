@@ -11,9 +11,30 @@ export class GraphError extends Error {
     /** ErrorItemNotFound など、Graph が返すエラーコード。取れなければ空文字。 */
     readonly code: string,
     message: string,
+    /** 失敗した呼び出し ("GET /me/mailFolders/…/messages/delta" の形、クエリは含めない)。記録用。 */
+    readonly request = "",
+    /** Microsoft へ問い合わせるときに使う、応答の request-id。記録用。 */
+    readonly requestId = "",
   ) {
     super(message || code || `HTTP ${status}`);
     this.name = "GraphError";
+  }
+
+  /** Microsoft 側の障害 (5xx)。こちらの呼び出し方を変えても直らず、時間をおくと直ることが多い。 */
+  get serverFault() {
+    return this.status >= 500;
+  }
+
+  /** 記録 (ログ) 用の説明。どの呼び出しが失敗したかを添える。画面には出さない。 */
+  get detail() {
+    const parts = [`HTTP ${this.status}`];
+    if (this.code) parts.push(this.code);
+    if (this.request) parts.push(this.request);
+    if (this.requestId) parts.push(`request-id ${this.requestId}`);
+    const summary = parts.join(", ");
+    return this.message === `HTTP ${this.status}` || this.message === this.code
+      ? summary
+      : `${this.message} (${summary})`;
   }
 
   /** 対象が存在しない (消された、移動された)。 */
@@ -77,9 +98,18 @@ export function mailboxPath(path: string, mailbox: string | null): string {
   return `/users/${encodeURIComponent(mailbox)}${path.slice(match[0].length)}`;
 }
 
+/** 記録用に、呼び出した先をクエリ (差分取得の続きの印など) を除いた形にする。 */
+function describeRequest(method: string, url: string): string {
+  try {
+    return `${method} ${new URL(url).pathname.replace(/^\/v1\.0/, "")}`;
+  } catch {
+    return method;
+  }
+}
+
 /**
  * Microsoft Graph の呼び出し。トークンの付与、期限切れ時の取り直し、
- * 制限 (429) や一時的な障害 (503 / 504) の再試行をまとめて扱う。
+ * 制限 (429) や一時的な障害 (502 / 503 / 504) の再試行をまとめて扱う。
  */
 export class GraphClient {
   private readonly getToken: Options["getToken"];
@@ -176,7 +206,7 @@ export class GraphClient {
         continue;
       }
       if (response.status === 429) this.onThrottle?.();
-      const retryable = [429, 503, 504].includes(response.status);
+      const retryable = [429, 502, 503, 504].includes(response.status);
       if (retryable && attempt < MAX_RETRIES) {
         const retryAfter = Number(response.headers.get("retry-after"));
         const wait =
@@ -194,6 +224,8 @@ export class GraphClient {
         response.status,
         failure.error?.code ?? "",
         failure.error?.message ?? "",
+        describeRequest(method, url),
+        response.headers.get("request-id") ?? "",
       );
     }
   }
