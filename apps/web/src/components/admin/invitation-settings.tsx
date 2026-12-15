@@ -471,7 +471,10 @@ function CreateDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh]"
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>招待リンクを作成</DialogTitle>
@@ -592,7 +595,10 @@ function IssuedDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh]"
+      >
         <DialogHeader>
           <DialogTitle>招待リンクを作成しました</DialogTitle>
           <DialogDescription>

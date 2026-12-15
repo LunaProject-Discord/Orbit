@@ -127,7 +127,10 @@ export function ScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh] sm:max-w-sm"
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>

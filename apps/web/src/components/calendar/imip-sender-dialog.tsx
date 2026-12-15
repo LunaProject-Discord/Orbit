@@ -75,8 +75,10 @@ export function ImipSenderDialog({
         if (!next && !busy) onClose();
       }}
     >
-      {/* 入力するフォームなので、スマホ幅でも中央のダイアログにする (Mail のフォームと同じ)。 */}
-      <DialogContent className="gap-4 sm:max-w-[440px]">
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh] gap-4 sm:max-w-[440px]"
+      >
         <DialogHeader>
           <DialogTitle>招待メールの送信元</DialogTitle>
           <DialogDescription>
