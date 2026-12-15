@@ -53,7 +53,11 @@ export function CategoryDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-sm">
+      {/* スマホ幅では、画面の下に貼り付くシートにする。 */}
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh] sm:max-w-sm"
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>
