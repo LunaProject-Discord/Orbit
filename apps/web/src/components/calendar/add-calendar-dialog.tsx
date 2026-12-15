@@ -81,8 +81,11 @@ export function AddCalendarDialog({
         if (!next && !busy) onClose();
       }}
     >
-      {/* 入力するフォームなので、スマホ幅でも中央のダイアログにする。 */}
-      <DialogContent>
+      {/* スマホ幅では、画面の下に貼り付くシートにする。 */}
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh]"
+      >
         <DialogHeader>
           <DialogTitle>カレンダーを追加</DialogTitle>
           <DialogDescription>{DESCRIPTIONS[mode]}</DialogDescription>
