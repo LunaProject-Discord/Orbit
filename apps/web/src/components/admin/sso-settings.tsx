@@ -594,7 +594,10 @@ function ProviderDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <DialogContent className="gap-5 sm:max-w-[560px]">
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh] gap-5 sm:max-w-[560px]"
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>

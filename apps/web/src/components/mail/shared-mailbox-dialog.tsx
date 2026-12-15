@@ -170,7 +170,11 @@ function SharedMailboxForm({
   };
 
   return (
-    <DialogContent showCloseButton={false} className="gap-5 sm:max-w-[520px]">
+    <DialogContent
+      showCloseButton={false}
+      sheet
+      className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh] gap-5 sm:max-w-[520px]"
+    >
       <form onSubmit={submit} className="flex flex-col gap-5">
         <DialogHeader>
           <DialogTitle className="font-semibold text-lg">

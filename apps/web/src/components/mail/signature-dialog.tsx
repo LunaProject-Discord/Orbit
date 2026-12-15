@@ -177,7 +177,10 @@ export function SignatureDialog({
         }
       }}
     >
-      <DialogContent className="overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        sheet
+        className="max-sm:[--sheet-pad:1rem] max-sm:[--sheet-max-height:92dvh] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
