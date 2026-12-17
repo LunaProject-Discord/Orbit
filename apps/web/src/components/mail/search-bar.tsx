@@ -41,6 +41,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { formatDateValue, parseDateValue } from "@/components/ui/date-picker";
 import type { Account, MailboxSummary, SearchParams } from "@/lib/api";
 import { keepEdgeArrowKey } from "@/lib/edge-arrow-key";
+import { isImeKey } from "@/lib/ime";
 import {
   type ContactSuggestion,
   useSearchContacts,
@@ -728,7 +729,7 @@ export function SearchBox<T extends { text: string }>({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event.nativeEvent)) return;
     switch (event.key) {
       case "ArrowDown":
       case "ArrowUp": {

@@ -6,6 +6,7 @@ import {
   indentLines,
   markerOf,
   normalizeColor,
+  paragraphEnterKind,
   stripSentinel,
   toggleQuote,
 } from "@/lib/editor-format";
@@ -213,5 +214,41 @@ describe("exitQuoteFromEmptyLine", () => {
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(range);
     expect(exitQuoteFromEmptyLine(editor)).toBe(false);
+  });
+});
+
+describe("paragraphEnterKind", () => {
+  it("段落の中ならそのまま分ける", () => {
+    const editor = editorWith("<p>一</p>");
+    select(editor, "一", 1);
+    expect(paragraphEnterKind(editor)).toBe("split");
+  });
+
+  it("目印の無い 1 行の div と本文の直下の文字は、段落にしてから分ける", () => {
+    const editor = editorWith(
+      '<div>一</div><div style="text-align: center;">二</div>三',
+    );
+    select(editor, "一", 1);
+    expect(paragraphEnterKind(editor)).toBe("convert");
+    select(editor, "二", 1);
+    expect(paragraphEnterKind(editor)).toBe("convert");
+    select(editor, "三", 1);
+    expect(paragraphEnterKind(editor)).toBe("convert");
+  });
+
+  it("リスト・引用の直下・署名・見た目のまま引用した部分はブラウザーに任せる", () => {
+    const editor = editorWith(
+      '<ul><li>一</li></ul><blockquote>二</blockquote><div data-signature="">三</div><div data-original=""><p>四</p></div><h1>五</h1>',
+    );
+    for (const text of ["一", "二", "三", "四", "五"]) {
+      select(editor, text, 1);
+      expect(paragraphEnterKind(editor)).toBeNull();
+    }
+  });
+
+  it("行を入れ子に持つ div は段落にしない", () => {
+    const editor = editorWith("<div>一<div>二</div></div>");
+    select(editor, "一", 1);
+    expect(paragraphEnterKind(editor)).toBeNull();
   });
 });

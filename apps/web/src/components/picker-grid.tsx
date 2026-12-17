@@ -20,6 +20,7 @@ import {
 import { Hint } from "@/components/hint";
 import { Button } from "@/components/ui/button";
 import { useNarrowScreen } from "@/components/ui/menu-sheet";
+import { isImeKey } from "@/lib/ime";
 import { layoutPickerRows, type PickerRow } from "@/lib/picker";
 
 /** 1 個分のマスの大きさ (rem)。Tailwind の size-9 に合わせる。 */
@@ -331,7 +332,7 @@ export function PickerGrid({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || !layout || layout.count === 0) return;
+    if (isImeKey(event.nativeEvent) || !layout || layout.count === 0) return;
     switch (event.key) {
       case "ArrowDown": {
         event.preventDefault();

@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { type FontKind, matchesFontKind } from "@/lib/font-kind";
+import { isImeKey } from "@/lib/ime";
 import {
   type LocalFont,
   loadLocalFonts,
@@ -235,7 +236,7 @@ export function FontPicker({
             virtualizer.scrollToOffset(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (isImeKey(event.nativeEvent)) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               move(active + 1);

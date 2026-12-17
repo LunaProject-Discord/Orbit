@@ -13,6 +13,7 @@ import { AuthGate, AuthProvider } from "@/components/auth-provider";
 import { DesktopBoot } from "@/components/desktop/desktop-boot";
 import { DesktopTextContextMenu } from "@/components/desktop/text-context-menu";
 import { DesktopTitleBar } from "@/components/desktop/title-bar";
+import { ImeEnterGuard } from "@/components/ime-enter-guard";
 import { NativeBoot } from "@/components/native-boot";
 import { OfflineBoot } from "@/components/offline-boot";
 import { PreferencesEffect } from "@/components/preferences-effect";
@@ -94,6 +95,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </ThemeProvider>
         <AppUpdateBoot />
         <AppAutofillGuard />
+        <ImeEnterGuard />
         <AppPageZoomGuard />
       </body>
     </html>

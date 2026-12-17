@@ -19,6 +19,7 @@ import {
   type RecipientField,
 } from "@/lib/compose";
 import { addressFull } from "@/lib/format";
+import { isImeKey } from "@/lib/ime";
 
 type Props = {
   id: string;
@@ -75,7 +76,7 @@ export function RecipientInput({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (combobox.handleKeyDown(event)) return;
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event.nativeEvent)) return;
     if (
       (event.key === "Enter" && !event.ctrlKey && !event.metaKey) ||
       event.key === "," ||

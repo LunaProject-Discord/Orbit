@@ -7,6 +7,7 @@ import { Hint } from "@/components/hint";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { insertIntoField } from "@/lib/emoji/insert";
+import { isImeKey } from "@/lib/ime";
 
 type Props = {
   /** 返信の宛先になる相手の名前。 */
@@ -82,7 +83,7 @@ export function QuickReply({ recipient, from, onSend, onExpand }: Props) {
         placeholder={`${recipient} に返信…`}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (isImeKey(event.nativeEvent)) return;
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
             void send();

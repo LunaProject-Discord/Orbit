@@ -14,6 +14,7 @@ import { SenderAvatar } from "@/components/mail/sender-avatar";
 import { Input } from "@/components/ui/input";
 import type { Contact } from "@/lib/api";
 import { useContactSuggestions } from "@/lib/contacts";
+import { isImeKey } from "@/lib/ime";
 import { usePreferences } from "@/lib/preferences";
 
 type Options = {
@@ -57,7 +58,7 @@ export function useContactCombobox({ query, exclude, onPick, limit }: Options) {
 
   /** 候補を操作するキーなら処理して true を返す。 */
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): boolean {
-    if (!open || event.nativeEvent.isComposing) return false;
+    if (!open || isImeKey(event.nativeEvent)) return false;
     const move = (delta: number) => {
       event.preventDefault();
       setActive(

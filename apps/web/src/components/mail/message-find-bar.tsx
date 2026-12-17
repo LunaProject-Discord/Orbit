@@ -25,6 +25,7 @@ import {
 } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { keepEdgeArrowKey } from "@/lib/edge-arrow-key";
+import { isImeKey } from "@/lib/ime";
 import {
   clearFind,
   type FindMatch,
@@ -132,7 +133,7 @@ function handleFindKey(
   step: (delta: 1 | -1) => void,
   toggleCase: () => void,
 ): boolean {
-  if (event.nativeEvent.isComposing) return false;
+  if (isImeKey(event.nativeEvent)) return false;
   if (event.key === "Enter") {
     event.preventDefault();
     step(event.shiftKey ? -1 : 1);

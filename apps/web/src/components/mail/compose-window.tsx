@@ -101,6 +101,7 @@ import {
 import { useDateStyle } from "@/lib/date-format-settings";
 import { insertIntoField } from "@/lib/emoji/insert";
 import { formatScheduledDate, formatShortTime, formatSize } from "@/lib/format";
+import { isImeKey } from "@/lib/ime";
 import { useKeyboardInset } from "@/lib/keyboard-inset";
 import { sendMailOrQueue, useOnline } from "@/lib/offline";
 import { PAGE_TITLE_PRIORITY, usePageTitle } from "@/lib/page-title";
@@ -318,27 +319,31 @@ export function ComposeWindow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 形式を切り替えたときは書き始めの位置に戻さない (plain は入れない)
   useEffect(() => {
     if (!open || minimized || !draftKey) return;
-    if (mode === "reply" && plain) {
+    if (mode === "reply") focusBodyStart();
+    else toRef.current?.focus();
+  }, [open, minimized, draftKey, mode]);
+
+  /** 本文の先頭にカーソルを置く。 */
+  function focusBodyStart() {
+    if (plain) {
       const text = textRef.current;
       if (!text) return;
       text.focus();
       text.setSelectionRange(0, 0);
       text.scrollTop = 0;
-    } else if (mode === "reply") {
-      const editor = editorRef.current;
-      if (!editor) return;
-      editor.focus();
-      const range = document.createRange();
-      range.setStart(editor, 0);
-      range.collapse(true);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      editor.scrollTop = 0;
-    } else {
-      toRef.current?.focus();
+      return;
     }
-  }, [open, minimized, draftKey, mode]);
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    const range = document.createRange();
+    range.setStart(editor, 0);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    editor.scrollTop = 0;
+  }
 
   // 転送では、元のメールの添付ファイルを送信用に複製してもらう。
   // サーバーがメールサーバーから取得し終えるまで待つので、その間は「取得中」として並べる。
@@ -635,7 +640,7 @@ export function ComposeWindow({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event.nativeEvent)) return;
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       void handleSubmit();
@@ -1251,6 +1256,21 @@ export function ComposeWindow({
             maxLength={998}
             value={draft.subject}
             onChange={(event) => set("subject", event.target.value)}
+            onKeyDown={(event) => {
+              // Outlook と同じく、件名で Enter を押しても送らず本文へ移る
+              // (フォームの暗黙の送信で、書きかけのまま送ってしまわないように)。
+              // Ctrl+Enter (⌘+Enter) の送信はフォームの keydown に任せる。
+              if (
+                event.key !== "Enter" ||
+                isImeKey(event.nativeEvent) ||
+                event.ctrlKey ||
+                event.metaKey
+              ) {
+                return;
+              }
+              event.preventDefault();
+              focusBodyStart();
+            }}
             disabled={sending}
             className="h-7 min-w-0 pointer-coarse:h-10 flex-1 bg-transparent font-medium text-base outline-none md:text-sm"
           />
