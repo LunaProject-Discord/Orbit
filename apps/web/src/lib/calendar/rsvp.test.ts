@@ -4,6 +4,7 @@ import { calendar, event } from "@/lib/calendar/offline/test-support";
 import {
   canRespondTo,
   needsAccounts,
+  rsvpExtras,
   serverHandlesRsvp,
 } from "@/lib/calendar/rsvp";
 
@@ -92,5 +93,50 @@ describe("出欠を返してよいか (review-invites の 3 と 6)", () => {
       }),
     ).toBe(true);
     expect(needsAccounts({ ...shared, accessRole: "owner" })).toBe(false);
+  });
+});
+
+describe("コメントと知らせない返事を出すか (rsvpExtras)", () => {
+  const sender = { id: ACCOUNT, email: "me@example.com" };
+  it("Google・Microsoft はどちらも出す", () => {
+    for (const source of ["google", "microsoft"] as const) {
+      expect(
+        rsvpExtras(invited(), calendar({ source, scheduling: "server" }), []),
+      ).toEqual({ comment: true, silent: true });
+    }
+  });
+  it("Orbit が返事のメールを送るカレンダーはどちらも出す", () => {
+    expect(
+      rsvpExtras(
+        invited(),
+        calendar({ source: "caldav", scheduling: "mail" }),
+        [sender],
+      ),
+    ).toEqual({ comment: true, silent: true });
+  });
+  it("返事をサーバーが送る CalDAV と、主催者に届かないカレンダーでは出さない", () => {
+    const none = { comment: false, silent: false };
+    expect(
+      rsvpExtras(
+        invited(),
+        calendar({ source: "caldav", scheduling: "server" }),
+        [sender],
+      ),
+    ).toEqual(none);
+    expect(
+      rsvpExtras(
+        invited(),
+        calendar({ source: "caldav", scheduling: "none" }),
+        [sender],
+      ),
+    ).toEqual(none);
+    expect(
+      rsvpExtras(
+        invited(),
+        calendar({ source: "caldav", scheduling: "mail" }),
+        [],
+      ),
+    ).toEqual(none);
+    expect(rsvpExtras(invited(), undefined, [sender])).toEqual(none);
   });
 });

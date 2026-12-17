@@ -213,7 +213,7 @@ export type CalendarClient = {
   ): void;
   deleteEvent(id: string): void;
   deleteOccurrence(masterId: string, recurrenceId: string): void;
-  respond(id: string, status: AttendeeStatus): void;
+  respond(id: string, status: AttendeeStatus, options?: RespondOptions): void;
   /**
    * 予定 (繰り返しならすべての回) を別のカレンダーへ移す。予定の ID は変わらない。
    * 例外の行や仮の回を渡したときは、その原本を移す。
@@ -246,3 +246,14 @@ export type CalendarClient = {
    */
   storageFailed(): boolean;
 };
+
+/** 出欠の返事に添えるもの (respond の 3 つ目の引数、送信待ちの body にも入る)。 */
+export type RespondOptions = {
+  /** 返事のコメント。省けばいまのコメントを残す。 */
+  comment?: string | null;
+  /** 主催者に返事を知らせるか。省けば知らせる。 */
+  notify?: boolean;
+};
+
+/** 送信待ちの respond の body。 */
+export type RespondBody = { status: AttendeeStatus } & RespondOptions;

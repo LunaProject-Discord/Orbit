@@ -33,7 +33,9 @@ export type InviteErrorCode =
   | "not_organizer"
   | "no_scheduling"
   /** 招待メールの送信数の上限 (1 時間・1 日) を超える変更 (409)。予定も保存しない。 */
-  | "invite_limit";
+  | "invite_limit"
+  /** 主催者に知らせない返事を、返事をサーバーが送る CalDAV で求めた (止められない)。 */
+  | "notify_required";
 
 /** カレンダーの応答に足す、招待メールの項目 (設計 10.1)。 */
 export type CalendarImipFields = {

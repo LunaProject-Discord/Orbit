@@ -162,6 +162,7 @@ import {
   saveCalendarsSnapshot,
   useCalendarData,
 } from "@/lib/calendar/offline";
+import type { RespondOptions } from "@/lib/calendar/offline/types";
 import {
   findOpeningItem,
   nextOpeningStep,
@@ -1276,13 +1277,17 @@ export function CalendarApp({ user }: { user: User }) {
     }
   };
 
-  const respond = (item: DisplayItem, status: RsvpChoice) => {
+  const respond = (
+    item: DisplayItem,
+    status: RsvpChoice,
+    options?: RespondOptions,
+  ) => {
     if (!client) {
       showNotice("返事を送れませんでした。もう一度お試しください。");
       return;
     }
     try {
-      client.respond((currentItem(item) ?? item).event.id, status);
+      client.respond((currentItem(item) ?? item).event.id, status, options);
     } catch (error) {
       showNotice(
         error instanceof OfflineUnavailableError
@@ -2205,7 +2210,7 @@ export function CalendarApp({ user }: { user: User }) {
         }
         onRespond={
           selectedItem && !selectedItem.readOnly
-            ? (status) => respond(selectedItem, status)
+            ? (status, options) => respond(selectedItem, status, options)
             : null
         }
         accounts={accounts}

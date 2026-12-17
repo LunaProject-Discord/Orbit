@@ -477,6 +477,8 @@ const eventRespond = z.object({
   status: z.enum(["accepted", "tentative", "declined"]),
   /** 省けばいまのコメントを残す。null で消す。 */
   comment: z.string().max(RSVP_COMMENT_MAX).nullable().optional(),
+  /** 主催者に返事を知らせるか。省けば知らせる。false なら出欠だけを書き換える。 */
+  notify: z.boolean().optional(),
   /** 端末で返事をした時刻。同じ返事の再送は同じ値で送る (outbox の冪等キーになる)。 */
   respondedAt: isoTime,
   clientNow,

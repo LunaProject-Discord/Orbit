@@ -289,6 +289,11 @@ export type EventRespondPayload = {
   status: "accepted" | "tentative" | "declined";
   comment: string | null;
   /**
+   * 主催者に返事を知らせるか。false なら出欠だけを書き換え、サービスにも知らせさせない
+   * (Google は sendUpdates none、Graph は sendResponse false)。省いた (古い行) ときは true。
+   */
+  notify?: boolean;
+  /**
    * 受け付けた時点の、相手側での所在。「不参加で返事をして削除」では、返事を書き戻す前に
    * 予定の行が消えるので、行が無いときはこれで返事をする。段取り 8 より前に積んだ行には無い。
    */

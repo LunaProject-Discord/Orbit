@@ -234,6 +234,17 @@ export async function dispatchInvites(
   }
 }
 
+/**
+ * 主催者に知らせずに出欠だけを変えられるカレンダーか。招待と返事をサーバーが送る CalDAV
+ * (scheduling が server) だけは、出欠を書き換えるとサーバーが REPLY を送るので止められない。
+ */
+export function silentRespondSupported(
+  source: string,
+  scheduling: string,
+): boolean {
+  return !(source === "caldav" && scheduling === "server");
+}
+
 export type RespondStatus = "accepted" | "tentative" | "declined";
 
 export type RespondInput = {
@@ -243,6 +254,12 @@ export type RespondInput = {
   /** 端末で返事をした時刻 (ISO 8601)。同じ返事の再送は同じ値で送る。 */
   respondedAt: string;
   clientNow?: string;
+  /**
+   * 主催者に返事を知らせるか。省けば true。false なら自分の出欠だけを書き換え、REPLY のメールも
+   * サービスからの返事も送らない。招待と返事をサーバーが送る CalDAV では止められないので断る
+   * (error: notify_required)。
+   */
+  notify?: boolean;
   /**
    * 書き戻しと REPLY の冪等キーを作る値。省けば respondedAt (/respond の動き)。
    * 通知からの返事で respondedAt が無く idempotencyKey があるときに使う。
@@ -255,7 +272,11 @@ export type RespondInput = {
   skipIfSame?: boolean;
 };
 
-export type RespondErrorCode = "organizer" | "not_attendee" | "cancelled";
+export type RespondErrorCode =
+  | "organizer"
+  | "not_attendee"
+  | "cancelled"
+  | "notify_required";
 
 export type RespondResult =
   | "not_found"
@@ -317,16 +338,30 @@ export async function respondToEvent(
     if (!selfIsMe(attendees, identity)) return { error: "not_attendee" };
     if (row.status === "cancelled") return { error: "cancelled" };
     const info = await loadSchedulingInfo(tx, calendar, false);
+    const wantsNotify = input.notify !== false;
+    // RFC 6638 のサーバーは出欠の変更から REPLY を自分で送るので、知らせない返事はできない。
+    if (
+      !wantsNotify &&
+      !silentRespondSupported(calendar.source, info.scheduling)
+    ) {
+      return { error: "notify_required" };
+    }
     // 主催者へ知らせる方法 (imip-design 10.2)。mail は、自分の ATTENDEE のアドレスの
     // 送信できるアカウントがあるときだけ (From と ATTENDEE をそろえる。4.2)。
     const me = attendees.find((attendee) => attendee.self);
     const replySender =
-      info.scheduling === "mail" && me
+      wantsNotify && info.scheduling === "mail" && me
         ? pickImipSenderForAddress(info.accounts, me.email, calendar)
         : null;
-    const notify: RespondNotify =
-      info.scheduling === "server" ? "server" : replySender ? "mail" : "none";
+    const notify: RespondNotify = !wantsNotify
+      ? "none"
+      : info.scheduling === "server"
+        ? "server"
+        : replySender
+          ? "mail"
+          : "none";
     const notifyBlocked: NotifyBlocked | null =
+      wantsNotify &&
       notify === "none" &&
       (info.scheduling === "mail" ||
         info.blocked === "no_sender" ||
@@ -405,6 +440,7 @@ export async function respondToEvent(
             calendarId: calendar.id,
             status: input.status,
             comment: input.comment ?? null,
+            ...(wantsNotify ? {} : { notify: false }),
             // 「不参加で返事をして削除」で、書き戻す前に行が消えても返事できるように。
             target: {
               eventId: row.id,

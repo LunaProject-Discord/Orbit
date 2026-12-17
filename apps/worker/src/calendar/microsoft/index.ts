@@ -688,7 +688,12 @@ export function createMicrosoftProvider(
         await graph.request(
           "POST",
           `/me/events/${encodeURIComponent(ref.remoteId)}/${action}`,
-          { body: { comment: response.comment ?? "", sendResponse: true } },
+          {
+            // 知らせないときは、コメントも主催者に届かないので送らない。
+            body: response.notify
+              ? { comment: response.comment ?? "", sendResponse: true }
+              : { sendResponse: false },
+          },
         );
       } catch (error) {
         return writeFailure(error);

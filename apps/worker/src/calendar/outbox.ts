@@ -1269,6 +1269,7 @@ async function applyRespond(
     const result = await deps.provider.respond(deps.ctx, calendar, ref, {
       status: payload.status,
       comment: payload.comment,
+      notify: payload.notify !== false,
     });
     if (result.status === "ok") {
       await applyWriteResult(
@@ -1317,6 +1318,7 @@ async function respondWithoutRow(
     const result = await deps.provider.respond(deps.ctx, calendar, ref, {
       status: payload.status,
       comment: payload.comment,
+      notify: payload.notify !== false,
     });
     if (result.status === "ok") {
       const etag = findRemote(result.events, ref)?.etag ?? null;

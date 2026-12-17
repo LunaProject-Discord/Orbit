@@ -127,3 +127,28 @@ export function rsvpDelivery(
         : "calendar_only",
   };
 }
+
+/**
+ * 出欠のボタンに足すもの。comment はコメントを付けられるか、silent は主催者に知らせない返事を
+ * 選べるか。どちらも主催者に返事が届くカレンダーだけ:
+ * - Google・Microsoft: サービスが返事にコメントを載せ、知らせないこともできる。
+ * - Orbit が返事のメールを送る (mail): コメントは REPLY の COMMENT に載り、送らないこともできる。
+ * - 招待と返事をサーバーが送る CalDAV: コメントを書き込まず、知らせない返事もできない (サーバーが送る)。
+ * - 主催者に届かない (none): そもそも送らないので、どちらも出さない。
+ */
+export function rsvpExtras(
+  event: Pick<CalendarEvent, "attendees">,
+  calendar:
+    | Pick<Calendar, "source" | "scheduling" | "schedulingBlocked">
+    | undefined,
+  accounts: readonly ImipAccount[] | null | undefined,
+): { comment: boolean; silent: boolean } {
+  if (!calendar) return { comment: false, silent: false };
+  if (calendar.source === "google" || calendar.source === "microsoft") {
+    return { comment: true, silent: true };
+  }
+  const delivery = rsvpDelivery(event, calendar, accounts);
+  return delivery.via === "mail"
+    ? { comment: true, silent: true }
+    : { comment: false, silent: false };
+}

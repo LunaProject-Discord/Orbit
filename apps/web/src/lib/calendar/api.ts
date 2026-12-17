@@ -593,6 +593,8 @@ export async function respondToEvent(
   input: {
     status: AttendeeStatus;
     comment?: string | null;
+    /** 主催者に返事を知らせるか。省けば知らせる (false なら出欠だけを変える)。 */
+    notify?: boolean;
     respondedAt: Date | string;
     clientNow?: Date;
   },
@@ -602,6 +604,7 @@ export async function respondToEvent(
     body: {
       status: input.status,
       ...(input.comment !== undefined ? { comment: input.comment } : {}),
+      ...(input.notify === false ? { notify: false } : {}),
       respondedAt: iso(input.respondedAt),
       clientNow: iso(input.clientNow ?? new Date()),
     },

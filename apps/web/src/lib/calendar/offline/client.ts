@@ -65,6 +65,8 @@ import type {
   MoveEventBody,
   PendingUndo,
   QueuedOp,
+  RespondBody,
+  RespondOptions,
 } from "@/lib/calendar/offline/types";
 import type { EventSearchSort } from "@/lib/calendar/search-sort";
 import type { LocalStore, WriteOp } from "@/lib/offline/store";
@@ -723,15 +725,18 @@ export class OfflineCalendarClient implements CalendarClient {
     });
   }
 
-  respond(id: string, status: AttendeeStatus): void {
+  respond(id: string, status: AttendeeStatus, options?: RespondOptions): void {
     const event = this.view().events.get(id);
+    const body: RespondBody = { status };
+    if (options?.comment !== undefined) body.comment = options.comment;
+    if (options?.notify === false) body.notify = false;
     const at = this.now().toISOString();
     this.push({
       kind: "respond",
       calendarId: event?.calendarId ?? this.calendarOfOp(id),
       eventId: id,
       recurrenceId: null,
-      body: { status },
+      body,
       changedAt: {},
       at,
       before: null,

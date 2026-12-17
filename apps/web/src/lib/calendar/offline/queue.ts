@@ -1,16 +1,12 @@
 import { ApiError, NetworkError } from "@/lib/api";
 import type * as calendarApi from "@/lib/calendar/api";
-import type {
-  AttendeeStatus,
-  Calendar,
-  CalendarEvent,
-  EventFields,
-} from "@/lib/calendar/api";
+import type { Calendar, CalendarEvent, EventFields } from "@/lib/calendar/api";
 import type {
   CalendarChanges,
   CreateEventInput,
   MoveEventBody,
   QueuedOp,
+  RespondBody,
 } from "@/lib/calendar/offline/types";
 
 /**
@@ -409,8 +405,11 @@ export async function sendOp(
         );
         return { type: "done" };
       case "respond": {
+        const body = op.body as RespondBody;
         const event = await api.respondToEvent(op.eventId as string, {
-          status: (op.body as { status: AttendeeStatus }).status,
+          status: body.status,
+          ...(body.comment !== undefined ? { comment: body.comment } : {}),
+          ...(body.notify === false ? { notify: false } : {}),
           respondedAt: op.at,
           clientNow: now,
         });

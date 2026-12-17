@@ -2,7 +2,6 @@ import { normalizeRecurrenceId } from "@orbit/core/recurrence";
 import { Temporal } from "temporal-polyfill";
 import type {
   Attendee,
-  AttendeeStatus,
   Calendar,
   CalendarEvent,
   EventFields,
@@ -12,6 +11,7 @@ import type {
   CreateEventInput,
   MoveEventBody,
   QueuedOp,
+  RespondBody,
 } from "@/lib/calendar/offline/types";
 
 /**
@@ -361,11 +361,17 @@ export function applyOpToEvents(
       if (!op.eventId) return;
       const existing = events.get(op.eventId);
       if (!existing) return;
-      const status = (op.body as { status: AttendeeStatus }).status;
+      const { status, comment } = op.body as RespondBody;
       events.set(op.eventId, {
         ...existing,
         attendees: existing.attendees.map((attendee) =>
-          attendee.self ? { ...attendee, status } : attendee,
+          attendee.self
+            ? {
+                ...attendee,
+                status,
+                ...(comment !== undefined ? { comment } : {}),
+              }
+            : attendee,
         ),
       });
       return;

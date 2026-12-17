@@ -757,7 +757,7 @@ export function createGoogleProvider(
         eventsPath(target.calendarId, item.id),
         {
           method: "PATCH",
-          query: { sendUpdates: "all" },
+          query: { sendUpdates: response.notify ? "all" : "none" },
           body: {
             attendeesOmitted: true,
             attendees: [
