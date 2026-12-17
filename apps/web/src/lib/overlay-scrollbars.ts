@@ -1,3 +1,4 @@
+import { parseCssLength } from "@/lib/desktop/title-bar-height";
 import { SCROLLBAR_HIDE_DELAY } from "@/lib/scrollbar-hover";
 
 /**
@@ -64,6 +65,20 @@ export function thumbMetrics(
   if (travel <= 0) return null;
   const position = Math.min(1, Math.max(0, offset / max));
   return { size, start: travel * position, ratio: max / travel };
+}
+
+/**
+ * デスクトップ版で、右上のキャプションボタンや上部の行 (タイトルバーを兼ねる) が占める高さ (px)。
+ * 縦のバーはこの下から始め、タイトルバーの横にバーがかからないようにする。ブラウザーとスマホアプリでは 0。
+ */
+function captionHeight(): number {
+  const root = document.documentElement;
+  if (!root.hasAttribute("data-desktop")) return 0;
+  const style = getComputedStyle(root);
+  return parseCssLength(
+    style.getPropertyValue("--desktop-caption-height"),
+    Number.parseFloat(style.fontSize) || 16,
+  );
 }
 
 /** CSS の px の値を、画面の画素 (拡大率 ratio) の境目に合わせる。 */
@@ -233,13 +248,20 @@ export function installOverlayScrollbars(): () => void {
     let bar = entry[axis];
     const vertical = axis === "y";
     const viewport = vertical ? container.clientHeight : container.clientWidth;
+    // 縦のバーは、タイトルバーにかかる分を除いて、その下から始める。
+    const clip = vertical
+      ? Math.min(
+          Math.max(0, captionHeight() - container.getBoundingClientRect().top),
+          viewport / 2,
+        )
+      : 0;
     const metrics =
       wanted && scrollsOn(getComputedStyle(container), axis)
         ? thumbMetrics(
             viewport,
             vertical ? container.scrollHeight : container.scrollWidth,
             vertical ? container.scrollTop : container.scrollLeft,
-            viewport - TRACK_INSET * 2,
+            viewport - clip - TRACK_INSET * 2,
           )
         : null;
     if (!metrics) {
@@ -264,8 +286,8 @@ export function installOverlayScrollbars(): () => void {
     style.setProperty("--device-px", `${1 / ratio}px`);
     if (vertical) {
       style.left = px(left + container.clientWidth);
-      style.top = px(top);
-      style.height = px(viewport);
+      style.top = px(top + clip);
+      style.height = px(viewport - clip);
       thumb.height = px(metrics.size);
       thumb.transform = `translateY(${px(TRACK_INSET + metrics.start)})`;
     } else {
@@ -284,7 +306,7 @@ export function installOverlayScrollbars(): () => void {
         ? exposed(
             bar,
             left + container.clientWidth - 6,
-            top + TRACK_INSET + metrics.start + metrics.size / 2,
+            top + clip + TRACK_INSET + metrics.start + metrics.size / 2,
           )
         : exposed(
             bar,
