@@ -79,6 +79,7 @@ import {
   canRespondTo,
   needsAccounts,
   type RsvpAccount,
+  rsvpExtras,
 } from "@/lib/calendar/rsvp";
 import { listAccounts } from "@/lib/offline";
 import { useOnline } from "@/lib/offline/network";
@@ -506,6 +507,10 @@ export function InviteCard({
     givenAccounts,
     needsAccounts(calendar) && givenAccounts === undefined,
   );
+  // 予定がまだ無い (追加して返事する) ときは、届け方が決まらないのでコメントなどは出さない。
+  const extras = event
+    ? rsvpExtras(event, calendar, accounts)
+    : { comment: false, silent: false };
 
   // カレンダーに同じ予定があれば、表示はカレンダーの値を使う (9 章)。ただし更新を
   // 反映する前の「更新を反映」では、メールの新しい内容を見せる。
@@ -1005,9 +1010,11 @@ export function InviteCard({
           <RsvpButtons
             value={me && me.status !== "needs_action" ? me.status : null}
             disabled={buttonsDisabled}
-            onChange={(status) => {
-              if (eventId) client?.respond(eventId, status);
+            onChange={(status, options) => {
+              if (eventId) client?.respond(eventId, status, options);
             }}
+            allowComment={extras.comment}
+            allowSilent={extras.silent}
             note={
               event?.rrule
                 ? "すべての回に返事します"

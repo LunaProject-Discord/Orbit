@@ -127,9 +127,57 @@ describe("出欠のボタン", () => {
     act(() => button("未定")?.click());
     expect(onChange).not.toHaveBeenCalled();
     act(() => button("不参加")?.click());
-    expect(onChange).toHaveBeenCalledWith("declined");
+    expect(onChange).toHaveBeenCalledWith("declined", {});
     expect(container.textContent).toContain("出席しますか?");
     expect(container.textContent).toContain("注記");
+  });
+
+  it("RsvpButtons: コメントを付けて送り、いまの出欠でもコメントだけ送り直せる。チェックを外すと notify: false", () => {
+    const onChange = vi.fn();
+    act(() =>
+      root.render(
+        <RsvpButtons
+          value="accepted"
+          onChange={onChange}
+          note={(notify) => (notify ? null : "知らせない")}
+          allowComment
+          allowSilent
+        />,
+      ),
+    );
+    act(() => button("コメントを付ける")?.click());
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(textarea, "  遅れます ");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => button("参加")?.click());
+    expect(onChange).toHaveBeenLastCalledWith("accepted", {
+      comment: "遅れます",
+    });
+    // 送ったらコメント欄を閉じる。コメントが無ければ、いまの出欠は押しても何もしない。
+    expect(container.querySelector("textarea")).toBeNull();
+    act(() => button("参加")?.click());
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    const checkbox = container.querySelector(
+      '[role="checkbox"]',
+    ) as HTMLElement;
+    act(() => checkbox.click());
+    expect(container.textContent).toContain("知らせない");
+    // 知らせないときはコメントを付けられない。
+    expect(button("コメントを付ける")).toBeFalsy();
+    act(() => button("不参加")?.click());
+    expect(onChange).toHaveBeenLastCalledWith("declined", { notify: false });
+  });
+
+  it("RsvpButtons: 主催者に届かないカレンダーではコメントもチェックも出さない", () => {
+    act(() => root.render(<RsvpButtons value={null} onChange={() => {}} />));
+    expect(button("コメントを付ける")).toBeFalsy();
+    expect(container.querySelector('[role="checkbox"]')).toBeNull();
   });
 
   it("RsvpButtons: 未返信はどれも塗らず、disabled では押せない", () => {
@@ -147,7 +195,7 @@ describe("出欠のボタン", () => {
     renderDetail(itemOf(invited), onRespond);
     expect(document.body.textContent).toContain("出席しますか?");
     act(() => button("参加")?.click());
-    expect(onRespond).toHaveBeenCalledWith("accepted");
+    expect(onRespond).toHaveBeenCalledWith("accepted", {});
   });
 
   it("いまの出欠を塗る (自分の行の status)", () => {

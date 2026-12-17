@@ -887,6 +887,7 @@ describe("Microsoft への書き戻し", () => {
     const result = await provider.respond(ctx, calendar, ref, {
       status: "declined",
       comment: null,
+      notify: true,
     });
     expect(result).toEqual({ status: "ok", events: [] });
     expect(graph.events.has(stored.id)).toBe(false);
@@ -902,9 +903,44 @@ describe("Microsoft への書き戻し", () => {
       ctx,
       calendar,
       { ...ref, remoteId: other.id },
-      { status: "accepted", comment: null },
+      { status: "accepted", comment: null, notify: true },
     );
     expect(accepted.status).toBe("ok");
+  });
+
+  it("知らせない返事は sendResponse false でコメントを付けない", async () => {
+    const { graph, provider, ctx, calendar } = setup();
+    const stored = graph.put("cal-1", {
+      subject: "招待",
+      start: { dateTime: "2026-12-01T01:00:00.0000000", timeZone: "UTC" },
+      end: { dateTime: "2026-12-01T02:00:00.0000000", timeZone: "UTC" },
+    });
+    const ref = {
+      remoteId: stored.id,
+      etag: null,
+      uid: "u",
+      recurrenceId: null,
+      parentRemoteId: null,
+    };
+    await provider.respond(ctx, calendar, ref, {
+      status: "accepted",
+      comment: "よろしくお願いします",
+      notify: false,
+    });
+    await provider.respond(ctx, calendar, ref, {
+      status: "tentative",
+      comment: "遅れるかもしれません",
+      notify: true,
+    });
+    const actions = graph.requests.filter(
+      (request) =>
+        request.method === "POST" &&
+        /\/(accept|tentativelyAccept|decline)$/.test(request.url),
+    );
+    expect(actions.map((request) => request.body)).toEqual([
+      { sendResponse: false },
+      { comment: "遅れるかもしれません", sendResponse: true },
+    ]);
   });
 
   it("会議室など (non_participant) の参加者は resource で送る", async () => {
@@ -987,7 +1023,7 @@ describe("Microsoft への書き戻し", () => {
         recurrenceId: null,
         parentRemoteId: null,
       },
-      { status: "tentative", comment: "たぶん" },
+      { status: "tentative", comment: "たぶん", notify: true },
     );
     expect(result.status).toBe("ok");
     const post = graph.requests.find((r) => r.method === "POST");
@@ -1022,7 +1058,7 @@ describe("Microsoft への書き戻し", () => {
         recurrenceId: null,
         parentRemoteId: null,
       },
-      { status: "accepted", comment: null },
+      { status: "accepted", comment: null, notify: true },
     );
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;

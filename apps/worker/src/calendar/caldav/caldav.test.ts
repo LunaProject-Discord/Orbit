@@ -572,6 +572,7 @@ describe("CalDAV の書き込み", () => {
     const replied = await provider.respond(ctx, calendar, ref, {
       status: "accepted",
       comment: null,
+      notify: true,
     });
     expect(replied.status).toBe("ok");
     if (replied.status !== "ok") return;
@@ -828,7 +829,7 @@ describe("CalDAV の招待と出欠 (段取り 8)", () => {
         recurrenceId: null,
         parentRemoteId: null,
       },
-      { status: "declined", comment: null },
+      { status: "declined", comment: null, notify: true },
     );
     expect(replied.status).toBe("ok");
     const data = (

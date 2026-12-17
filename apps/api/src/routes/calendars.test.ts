@@ -2311,6 +2311,41 @@ describe.skipIf(!adminUrl)("予定の API", () => {
       expect(await queuedFor(row.id)).toHaveLength(1);
     });
 
+    it("知らせない返事: 出欠は変わり、書き戻しに notify: false が載る。返事をサーバーが送る CalDAV では断る", async () => {
+      const row = await invitation();
+      const result = await send("POST", `/events/${row.id}/respond`, {
+        status: "accepted",
+        notify: false,
+        respondedAt: ago(0),
+      });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({
+        applied: true,
+        notifiesOrganizer: false,
+        notify: "none",
+        notifyBlocked: null,
+      });
+      expect(attendeesOf(result.body)[1]?.[1]).toBe("accepted");
+      const queued = await queuedFor(row.id);
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        kind: "event_respond",
+        payload: { status: "accepted", notify: false },
+      });
+
+      const server = await invitation(caldavServerId);
+      const refused = await send("POST", `/events/${server.id}/respond`, {
+        status: "accepted",
+        notify: false,
+        respondedAt: ago(0),
+      });
+      expect(refused).toMatchObject({
+        status: 409,
+        body: { error: "notify_required" },
+      });
+      expect(await queuedFor(server.id)).toEqual([]);
+    });
+
     it("主催者の印の無い古い行は、アカウントのアドレスとの比較で補う", async () => {
       const legacy = await seedEvent({
         calendarId: googleId,

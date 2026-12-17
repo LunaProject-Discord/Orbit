@@ -45,11 +45,13 @@ import {
   reminderTimeText,
   useCalendarNotificationSettings,
 } from "@/lib/calendar/notification-settings";
+import type { RespondOptions } from "@/lib/calendar/offline/types";
 import { describeRule } from "@/lib/calendar/recurrence-label";
 import {
   canRespondTo,
   type RsvpAccount,
   rsvpDelivery,
+  rsvpExtras,
 } from "@/lib/calendar/rsvp";
 import { useDateStyle } from "@/lib/date-format-settings";
 
@@ -103,11 +105,15 @@ export function rsvpNote(
   },
   calendar: Calendar | undefined,
   accounts: readonly ImipAccount[] | null = null,
+  /** 「主催者に返事を送る」の状態。false なら、届け方の代わりに知らせないことを添える。 */
+  notify = true,
 ): string | null {
   const notes: string[] = [];
   if (item.event.parentId) notes.push("この回だけに返事します");
   else if (item.repeating) notes.push("すべての回に返事します");
-  if (calendar?.source === "caldav" || calendar?.source === "local") {
+  if (!notify) {
+    notes.push("主催者には知らせず、出欠だけを変えます");
+  } else if (calendar?.source === "caldav" || calendar?.source === "local") {
     const delivery = rsvpDelivery(
       { attendees: item.event.attendees ?? [] },
       calendar,
@@ -169,7 +175,7 @@ type DetailProps = {
   onEdit: (() => void) | null;
   onDelete: (() => void) | null;
   /** 出欠を返す (返せない予定・画面では null)。 */
-  onRespond?: ((status: RsvpChoice) => void) | null;
+  onRespond?: ((status: RsvpChoice, options: RespondOptions) => void) | null;
   /**
    * アカウントの一覧 (self の参加者がアカウントの持ち主かの判定と、返事のメールの
    * 送信元に使う)。
@@ -199,6 +205,7 @@ function DetailBody({
     !item.readOnly &&
     event.status !== "cancelled" &&
     canRespondTo(event, calendar, accounts);
+  const extras = rsvpExtras(event, calendar, accounts);
   const notificationSettings = useCalendarNotificationSettings();
   // 既定の通知を使う予定は、利用者ごとの既定 (設定) を出すことがある。
   useEffect(() => {
@@ -450,7 +457,9 @@ function DetailBody({
           <RsvpButtons
             value={myStatus(event)}
             onChange={onRespond}
-            note={rsvpNote(item, calendar, accounts)}
+            note={(notify) => rsvpNote(item, calendar, accounts, notify)}
+            allowComment={extras.comment}
+            allowSilent={extras.silent}
           />
         </div>
       )}

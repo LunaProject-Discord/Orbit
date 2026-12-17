@@ -280,6 +280,8 @@ export interface CalendarProvider {
     response: {
       status: "accepted" | "tentative" | "declined";
       comment: string | null;
+      /** 主催者に返事を知らせるか (false なら出欠だけを書き換える)。 */
+      notify: boolean;
     },
   ): Promise<WriteResult>;
   /**

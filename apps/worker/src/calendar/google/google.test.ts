@@ -699,7 +699,7 @@ describe("Google への書き込み", () => {
         recurrenceId: null,
         parentRemoteId: null,
       },
-      { status: "declined", comment: "出張中です" },
+      { status: "declined", comment: "出張中です", notify: true },
     );
     expect(result.status).toBe("ok");
     const patch = server.requests.find((request) => request.method === "PATCH");
@@ -718,6 +718,44 @@ describe("Google への書き込み", () => {
         result.events[0]?.attendees.find((attendee) => attendee.self)?.status,
       ).toBe("declined");
     }
+  });
+
+  it("知らせない返事は sendUpdates none で書く (知らせる返事は all)", async () => {
+    const { server, provider, ctx, calendar } = setup();
+    server.put(PRIMARY, {
+      id: "inv",
+      summary: "招待",
+      start: { date: "2026-12-01" },
+      end: { date: "2026-12-02" },
+      attendees: [
+        { email: "boss@example.com", organizer: true },
+        { email: "me@example.com", self: true, responseStatus: "needsAction" },
+      ],
+    });
+    const ref = {
+      remoteId: "inv",
+      etag: null,
+      uid: "inv@google.com",
+      recurrenceId: null,
+      parentRemoteId: null,
+    };
+    await provider.respond(ctx, calendar, ref, {
+      status: "accepted",
+      comment: null,
+      notify: false,
+    });
+    await provider.respond(ctx, calendar, ref, {
+      status: "tentative",
+      comment: null,
+      notify: true,
+    });
+    const patches = server.requests.filter(
+      (request) => request.method === "PATCH",
+    );
+    expect(patches.map((p) => p.url.searchParams.get("sendUpdates"))).toEqual([
+      "none",
+      "all",
+    ]);
   });
 
   it("主催者の印は organizer.self (副カレンダーの ID のアドレスでも self で決まる)", () => {

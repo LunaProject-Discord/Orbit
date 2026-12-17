@@ -199,7 +199,7 @@ describe("メールの招待カード", () => {
     expect(text()).toContain("カレンダーで開く");
     expect(button("参加")?.getAttribute("aria-pressed")).toBe("false");
     act(() => button("不参加")?.click());
-    expect(respond).toHaveBeenCalledWith(EVENT_ID, "declined");
+    expect(respond).toHaveBeenCalledWith(EVENT_ID, "declined", {});
   });
 
   it("いまの出欠のボタンを選ばれた見た目にする", () => {
