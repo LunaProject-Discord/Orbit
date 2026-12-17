@@ -460,3 +460,71 @@ describe("ComposeWindow の下に会話を続けるとき (flow)", () => {
     expect(send?.getAttribute("form")).toBe(form?.id);
   });
 });
+
+describe("ComposeWindow の件名で Enter を押す", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(async () => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    mocks.sent.length = 0;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <Harness
+          onDraft={() => {}}
+          initial={() => ({
+            ...newDraft(account.id),
+            to: { list: [{ address: "you@example.test" }], text: "" },
+            subject: "件名",
+          })}
+        />,
+      );
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  function pressEnter(init: KeyboardEventInit & { keyCode?: number } = {}) {
+    const subject = container.querySelector<HTMLInputElement>(
+      'input[id$="-subject"]',
+    );
+    if (!subject) throw new Error("件名の欄が無い");
+    subject.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    if (init.keyCode !== undefined) {
+      Object.defineProperty(event, "keyCode", { value: init.keyCode });
+    }
+    subject.dispatchEvent(event);
+    return event;
+  }
+
+  it("送らずに本文へ移る (フォームの暗黙の送信を止める)", async () => {
+    let event: KeyboardEvent | undefined;
+    await act(async () => {
+      event = pressEnter();
+    });
+    expect(event?.defaultPrevented).toBe(true);
+    expect(mocks.sent).toHaveLength(0);
+    expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+  });
+
+  it("変換を確定する Enter では本文へ移らない", async () => {
+    await act(async () => {
+      pressEnter({ keyCode: 229 });
+    });
+    expect(document.activeElement?.id).toMatch(/-subject$/);
+  });
+});

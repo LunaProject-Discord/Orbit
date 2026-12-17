@@ -182,6 +182,7 @@ import {
   removeImageSender,
   useRemoteImageSettings,
 } from "@/lib/image-senders";
+import { isImeKey } from "@/lib/ime";
 import { preloadLocalFonts, useFontListSupport } from "@/lib/local-fonts";
 import { isNativeApp } from "@/lib/native/app";
 import {
@@ -2933,7 +2934,7 @@ function AccountDetail({
               onChange={(event) => setName(event.target.value)}
               onBlur={saveName}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                if (event.key === "Enter" && !isImeKey(event.nativeEvent)) {
                   event.currentTarget.blur();
                 }
               }}
@@ -3472,7 +3473,7 @@ function DateFormatRow(props: {
             onChange={(event) => setDraft(event.target.value)}
             onBlur={commit}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !isImeKey(event.nativeEvent)) {
                 event.currentTarget.blur();
               }
             }}
@@ -3763,7 +3764,7 @@ function CustomFontRow(props: {
           props.onChange(cleaned);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && !isImeKey(event.nativeEvent)) {
             event.currentTarget.blur();
           }
         }}

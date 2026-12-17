@@ -19,6 +19,7 @@ import {
   useEventLocations,
   usePlaceSearch,
 } from "@/lib/calendar/locations";
+import { isImeKey } from "@/lib/ime";
 
 type Item =
   | { kind: "past"; key: string; label: string }
@@ -159,7 +160,7 @@ export function LocationInput({
   }, [open, activeIndex]);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || event.nativeEvent.isComposing) return false;
+    if (!open || isImeKey(event.nativeEvent)) return false;
     const move = (delta: number) => {
       event.preventDefault();
       if (items.length === 0) return true;

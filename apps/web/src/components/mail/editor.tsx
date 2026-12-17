@@ -55,16 +55,22 @@ import {
 import { sanitizeHtml } from "@/lib/compose";
 import { popupCollisionPadding } from "@/lib/desktop/title-bar-height";
 import {
+  insertTextWithLinks,
+  linkWordBeforeCaret,
+} from "@/lib/editor-autolink";
+import {
   consumeLineMarker,
   editorRange,
   exitQuoteFromEmptyLine,
   indentLines,
   inListItem,
+  paragraphEnterKind,
   quoteAt,
   stripSentinel,
   toggleQuote,
 } from "@/lib/editor-format";
 import { insertIntoField } from "@/lib/emoji/insert";
+import { isImeKey } from "@/lib/ime";
 import { linkHrefFromInput } from "@/lib/link-href";
 import { isNativeApp } from "@/lib/native/app";
 import {
@@ -667,16 +673,26 @@ export function Editor({
     }
     // ほかの画面の書式を持ち込まないよう、文字だけを貼り付ける。
     event.preventDefault();
-    document.execCommand(
-      "insertText",
-      false,
-      event.clipboardData.getData("text/plain"),
-    );
+    const text = event.clipboardData.getData("text/plain");
+    const editor = editorRef.current;
+    // 貼り付けた URL とメールアドレスは、Outlook と同じくリンクにする。
+    if (editor) insertTextWithLinks(editor, text);
+    else document.execCommand("insertText", false, text);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || disabled) return;
+    if (isImeKey(event.nativeEvent) || disabled) return;
     const mod = isMac() ? event.metaKey : event.ctrlKey;
+    // Enter / Shift+Enter で行を終えたら、直前の URL やメールアドレスをリンクにする (Outlook と同じ)。
+    if (
+      event.key === "Enter" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      editorRef.current
+    ) {
+      linkWordBeforeCaret(editorRef.current);
+    }
     // 引用の最後の空行で Enter を押したら、引用を抜ける。
     if (
       event.key === "Enter" &&
@@ -690,6 +706,28 @@ export function Editor({
       emit();
       refreshActive();
       return;
+    }
+    // Outlook と同じく、Enter は段落を分け (段落のあいだが少し空く)、Shift+Enter は段落の中で改行する
+    // (Shift+Enter はブラウザーの標準の動きで <br> が入る)。
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      editorRef.current
+    ) {
+      const kind = paragraphEnterKind(editorRef.current);
+      if (kind) {
+        event.preventDefault();
+        if (kind === "convert") {
+          document.execCommand("formatBlock", false, "p");
+        }
+        document.execCommand("insertParagraph");
+        emit();
+        refreshActive();
+        return;
+      }
     }
     let command: FormatCommand | null = null;
     if (mod && event.shiftKey && !event.altKey) {
@@ -730,6 +768,8 @@ export function Editor({
         document.execCommand("insertUnorderedList");
       }
       if (marker) refreshActive();
+      // 空白を打ったら、その前の URL やメールアドレスをリンクにする (Outlook と同じ)。
+      else linkWordBeforeCaret(editor, 1);
     }
     emit();
   }
@@ -894,7 +934,7 @@ export function Editor({
             event.preventDefault();
         }}
         className={cn(
-          "min-h-40 max-sm:min-h-0 break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td:not([data-original]_td)]:pr-3 [&_td:not([data-original]_td)]:align-top [&_th:not([data-original]_th)]:pr-3 [&_th:not([data-original]_th)]:text-left [&_[data-original]]:max-w-full [&_[data-original]]:overflow-x-auto [&_[data-original]]:text-neutral-900 dark:[&_[data-original]]:rounded-md dark:[&_[data-original]]:bg-white dark:[&_[data-original]]:p-2 [&_[data-original]_img]:inline [&_img[data-orbit-src]]:bg-neutral-200 [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900",
+          "min-h-40 max-sm:min-h-0 break-words px-4 py-3 text-base leading-relaxed outline-none md:text-sm [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:font-semibold [&_h2]:text-base [&_h3]:font-semibold [&_hr]:my-2 [&_ol]:list-decimal [&_p:not([data-original]_p)]:mb-[1em] [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_td:not([data-original]_td)]:pr-3 [&_td:not([data-original]_td)]:align-top [&_th:not([data-original]_th)]:pr-3 [&_th:not([data-original]_th)]:text-left [&_[data-original]]:max-w-full [&_[data-original]]:overflow-x-auto [&_[data-original]]:text-neutral-900 dark:[&_[data-original]]:rounded-md dark:[&_[data-original]]:bg-white dark:[&_[data-original]]:p-2 [&_[data-original]_img]:inline [&_img[data-orbit-src]]:bg-neutral-200 [&_ul]:list-disc [&_ul]:pl-6 dark:[&_[style*=background-color]]:text-neutral-900",
           flow ? "flex-none" : "flex-1 overflow-y-auto",
           hasQuote && !quoteShown && "[&_[data-quote]]:hidden",
         )}
@@ -987,7 +1027,7 @@ export function Editor({
                 value={linkUrl}
                 onChange={(event) => setLinkUrl(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
+                  if (isImeKey(event.nativeEvent)) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     event.stopPropagation();

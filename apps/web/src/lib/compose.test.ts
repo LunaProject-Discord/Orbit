@@ -9,6 +9,7 @@ import {
   hasFormatting,
   htmlToText,
   newDraft,
+  PARAGRAPH_STYLE,
   parseAddressList,
   replaceSignature,
   replaceTextSignature,
@@ -435,6 +436,19 @@ describe("書式の整形 (色・大きさ・インデント)", () => {
     expect(sanitizeHtml(body)).toBe(
       '<div style="text-align:center">赤<s>消</s>青</div>',
     );
+  });
+
+  it("段落 (p) には、相手のメールソフトでも段落のあいだが空くよう余白を書く", () => {
+    expect(
+      sanitizeHtml(
+        '<p>一<br>二</p><p style="margin-left: 40px; text-align: center;">三</p>',
+        { rich: true },
+      ),
+    ).toBe(
+      `<p style="${PARAGRAPH_STYLE}">一<br>二</p><p style="${PARAGRAPH_STYLE};margin-left:40px;text-align:center">三</p>`,
+    );
+    // 引用する元のメールの段落には付けない (送るとき rich で整えたときに付く)。
+    expect(sanitizeHtml("<p>一</p>")).toBe("<p>一</p>");
   });
 
   it("決まった形以外の値は落とす", () => {

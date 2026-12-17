@@ -647,6 +647,13 @@ const QUOTE_STYLE =
 const CELL_STYLE = "padding:0 1em 0 0;vertical-align:top";
 
 /**
+ * 段落 (作成画面で Enter を押して分けたもの) の余白。Outlook のように、段落のあいだを少し空ける。
+ * 相手のメールソフトの標準の余白 (上下 1em など) に左右されないよう、送る本文に直接書く。
+ * 作成画面の見た目 (editor.tsx の [&_p]) と合わせること。
+ */
+export const PARAGRAPH_STYLE = "margin:0 0 1em";
+
+/**
  * 残す style の項目。値は決まった語だけを通すので、url() などは入らない。
  * 色・大きさ・インデントは、作成画面で自分が付けたもの (rich) だけに残す。受け取ったメールを
  * 引用するときは落とす (暗い画面の作成画面で読めなくなったり、文字が極端に大きくなったりするため)。
@@ -926,6 +933,12 @@ function sanitizeNode(
         .map(([name, value]) => `;${name}:${value}`)
         .join("");
       html += `<${tag}${attributes} style="${CELL_STYLE}${kept}">${inner}</${tag}>`;
+    } else if (tag === "p" && options.rich && !inOriginal) {
+      const kept = declarations
+        .filter(([name, value]) => allowed[name]?.test(value))
+        .map(([name, value]) => `;${name}:${value}`)
+        .join("");
+      html += `<p style="${PARAGRAPH_STYLE}${kept}">${inner}</p>`;
     } else if (tag === "span") {
       // 何も付かない span は、中身だけにする。
       const style = styleOf(declarations);

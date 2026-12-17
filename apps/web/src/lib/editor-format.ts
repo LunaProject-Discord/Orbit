@@ -520,3 +520,41 @@ export function exitQuoteFromEmptyLine(editor: HTMLElement): boolean {
   placeCaret(line, 0);
   return true;
 }
+
+/**
+ * Enter で段落を分けるときの扱い (Outlook と同じく、Enter は段落、Shift+Enter は段落の中の改行)。
+ * - "split": カーソルは段落 (p) の中。そのまま段落を分ける。
+ * - "convert": カーソルは目印の無い 1 行の div か、本文の直下の文字。先に段落 (p) にしてから分ける。
+ * - null: リスト・引用の直下・署名や引用の目印の付いた div・見出し・表・見た目のまま引用した部分など。
+ *   ブラウザーの標準の動きに任せる (段落にすると、目印や引用が外れてしまうため)。
+ */
+export function paragraphEnterKind(
+  editor: HTMLElement,
+): "split" | "convert" | null {
+  const range = editorRange(editor);
+  if (!range) return null;
+  const start = boundaryNode(range.startContainer, range.startOffset);
+  const element =
+    start.nodeType === 1 ? (start as Element) : start.parentElement;
+  if (!element || element.closest("[data-original]")) return null;
+  const line = lineOf(editor, start);
+  if (!line) {
+    // 本文の直下の文字だけを段落にする (引用や表の直下の文字はそのまま)。
+    for (
+      let current = start.parentNode;
+      current && current !== editor;
+      current = current.parentNode
+    ) {
+      if (isBlock(current)) return null;
+    }
+    return editor.contains(start) ? "convert" : null;
+  }
+  if (line.tagName === "P") return "split";
+  if (line.tagName !== "DIV") return null;
+  // 署名・引用などの目印 (data-*) が付いた div は、段落にすると目印が外れる。
+  if ([...line.attributes].some((attribute) => attribute.name !== "style")) {
+    return null;
+  }
+  if ([...line.children].some((child) => isBlock(child))) return null;
+  return "convert";
+}
