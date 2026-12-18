@@ -128,7 +128,10 @@ import { hardenBodyDocument, isInsideLink } from "@/lib/body-document";
 import {
   bindPinch,
   bodyZoom,
+  clampPinchScale,
   keepPoint,
+  pinchOffset,
+  rubberPinchScale,
   scrollParentOf,
   setBodyFitOverride,
   useBodyFitOverride,
@@ -1968,6 +1971,9 @@ function MessageToolbar({
 }
 
 /** 本文に埋め込む画像 1 枚の上限。これより大きいものは埋め込まない。 */
+/** ピンチで範囲の外まで広げ (縮め) て離したとき、端の倍率へ戻す時間。 */
+const PINCH_SETTLE_MS = 220;
+
 const MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function toDataUrl(blob: Blob, type: string): Promise<string> {
@@ -2109,11 +2115,49 @@ function BodyFrame({
   const scale = useRef(1);
   /** 文書に付けた、指で拡大縮小する処理を外す。 */
   const unbindPinch = useRef<(() => void) | null>(null);
+  /**
+   * 2 本指でピンチしている途中の状態。途中は、本文の枠を transform で拡大してずらして描くだけにし、
+   * 高さやスクロール位置 (レイアウトを計算し直す) は指を離したときにまとめて変える。
+   * 毎回レイアウトし直すと、スマホでは指の動きに付いていけず、カクカクする。
+   */
+  const pinch = useRef<{
+    /** 始めたときの倍率。 */
+    from: number;
+    /** 指で押さえた中身の位置 (拡大していないときの、枠の左上から)。 */
+    pointX: number;
+    pointY: number;
+    /** ずらす前の枠の左上 (画面の座標)。 */
+    originX: number;
+    originY: number;
+    /** 本文の文書の表示領域の、枠の左上からの位置 (拡大していないとき)。 */
+    insetX: number;
+    insetY: number;
+    /** 始めたときのスクロール位置と、縦にスクロールしている外側の枠。 */
+    scrollLeft: number;
+    scrollTop: number;
+    maxTop: number;
+    parent: Element | null;
+    /** 枠の幅と、拡大していないときの高さ。 */
+    width: number;
+    base: number;
+    /** いま描いている倍率とずらした量。 */
+    scale: number;
+    x: number;
+    y: number;
+    /** 始めたときの指の間の距離 (画面の上の長さ)。 */
+    distance: number;
+    /** 最後の指の間の位置 (画面の座標)。 */
+    fingerX: number;
+    fingerY: number;
+    /** 指を離したあと、範囲の端へ戻している動き。 */
+    settle: number;
+  } | null>(null);
   /** 倍率を枠に反映する。拡大した分の高さは、外側の枠で確保する (外側の縦のスクロールで見る)。 */
   const applyScale = () => {
     const element = frame.current;
     const outer = wrap.current;
-    if (!element || !outer) return;
+    // ピンチの途中は、指を離したときにまとめて反映する。
+    if (!element || !outer || pinch.current) return;
     const value = scale.current;
     if (Math.abs(value - 1) < 0.001) {
       element.style.transform = "";
@@ -2150,15 +2194,187 @@ function BodyFrame({
     if (parent) parent.scrollTop = keepPoint(scrollTop, pointY, from, next);
   };
   const resetScale = () => {
+    cancelPinch();
     scale.current = 1;
     applyScale();
     if (wrap.current) wrap.current.scrollLeft = 0;
+  };
+  /** 倍率 value で、指の間の位置に合わせて本文をずらす量を決める (スクロールで再現できる範囲に収める)。 */
+  const pinchPlace = (
+    state: NonNullable<typeof pinch.current>,
+    value: number,
+    fingerX: number,
+    fingerY: number,
+  ) => {
+    const spare = state.width * value - state.width;
+    const x = pinchOffset({
+      point: state.pointX,
+      finger: fingerX,
+      origin: state.originX,
+      scale: value,
+      min: Math.min(0, -spare),
+      max: Math.max(0, -spare),
+    });
+    // 縦は外側の枠のスクロールで再現する。拡大した分だけ、スクロールできる量も増える。
+    const maxTop = Math.max(
+      0,
+      state.maxTop + state.base * (value - state.from),
+    );
+    const y = pinchOffset({
+      point: state.pointY,
+      finger: fingerY,
+      origin: state.originY,
+      scale: value,
+      min: state.scrollTop - maxTop,
+      max: state.scrollTop,
+    });
+    return { x, y };
+  };
+  const drawPinch = (state: NonNullable<typeof pinch.current>) => {
+    const element = frame.current;
+    if (!element) return;
+    element.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+  };
+  /** ピンチの途中の見た目を、倍率と (横・縦の) スクロール位置に置き換える。見た目は変えない。 */
+  const commitPinch = () => {
+    const state = pinch.current;
+    const element = frame.current;
+    const outer = wrap.current;
+    if (!state) return;
+    if (state.settle) cancelAnimationFrame(state.settle);
+    pinch.current = null;
+    if (!element || !outer) return;
+    element.style.willChange = "";
+    outer.style.overflowX = "";
+    outer.style.overflowY = "";
+    scale.current = Math.abs(state.scale - 1) < 0.001 ? 1 : state.scale;
+    applyScale();
+    outer.scrollLeft = Math.max(0, -state.x);
+    if (state.parent) state.parent.scrollTop = state.scrollTop - state.y;
+  };
+  /** 本文が変わったときなど、ピンチの途中の見た目を捨てる。 */
+  const cancelPinch = () => {
+    const state = pinch.current;
+    if (!state) return;
+    if (state.settle) cancelAnimationFrame(state.settle);
+    pinch.current = null;
+    if (frame.current) frame.current.style.willChange = "";
+    if (wrap.current) {
+      wrap.current.style.overflowX = "";
+      wrap.current.style.overflowY = "";
+    }
+  };
+  /**
+   * 2 本指のピンチを始める。distance は指の間の距離、x / y は指の間の位置
+   * (本文の文書の座標。表示領域の左上から)。
+   */
+  const beginPinch = (distance: number, x: number, y: number) => {
+    commitPinch();
+    const element = frame.current;
+    const outer = wrap.current;
+    if (!element || !outer) return;
+    const from = scale.current;
+    const style = getComputedStyle(element);
+    const insetX =
+      element.clientLeft + (Number.parseFloat(style.paddingLeft) || 0);
+    const insetY =
+      element.clientTop + (Number.parseFloat(style.paddingTop) || 0);
+    const parent = scrollParentOf(outer);
+    const scrollLeft = outer.scrollLeft;
+    const scrollTop = parent?.scrollTop ?? 0;
+    const maxTop = parent ? parent.scrollHeight - parent.clientHeight : 0;
+    const base =
+      Number.parseFloat(element.style.height) || element.offsetHeight;
+    // 途中は横のスクロールをやめ、拡大した本文を枠の外 (上下) にも描く (指を離すと戻す)。
+    // ずらす量に、いまの横のスクロール位置を含めるので、見た目は変わらない。
+    outer.style.overflowX = "clip";
+    outer.style.overflowY = "visible";
+    element.style.willChange = "transform";
+    element.style.transformOrigin = "0 0";
+    element.style.transform = `scale(${from})`;
+    const rect = element.getBoundingClientRect();
+    const state = {
+      from,
+      pointX: insetX + x,
+      pointY: insetY + y,
+      originX: rect.left,
+      originY: rect.top,
+      insetX,
+      insetY,
+      scrollLeft,
+      scrollTop,
+      maxTop,
+      parent,
+      width: element.offsetWidth,
+      base,
+      scale: from,
+      x: -scrollLeft,
+      y: 0,
+      distance: distance * from,
+      fingerX: rect.left - scrollLeft + (insetX + x) * from,
+      fingerY: rect.top + (insetY + y) * from,
+      settle: 0,
+    };
+    pinch.current = state;
+    drawPinch(state);
+  };
+  /**
+   * ピンチの途中 (値は beginPinch と同じ)。本文の文書の座標は、いま描いている倍率で縮んで
+   * 見えるので、画面の上の長さに直してから使う (直さないと、倍率が指の動きに付いてこない)。
+   */
+  const movePinch = (distance: number, x: number, y: number) => {
+    const state = pinch.current;
+    if (!state || state.settle || state.distance < 1) return;
+    const ratio = (distance * state.scale) / state.distance;
+    state.fingerX = state.originX + state.x + (state.insetX + x) * state.scale;
+    state.fingerY = state.originY + state.y + (state.insetY + y) * state.scale;
+    state.scale = rubberPinchScale(state.from * ratio);
+    const place = pinchPlace(state, state.scale, state.fingerX, state.fingerY);
+    state.x = place.x;
+    state.y = place.y;
+    drawPinch(state);
+  };
+  /** 指を離した。範囲の外まで広げ (縮め) ていたら、端の倍率へなめらかに戻してから反映する。 */
+  const endPinch = () => {
+    const state = pinch.current;
+    if (!state) return;
+    const target = clampPinchScale(state.scale);
+    if (Math.abs(target - state.scale) < 0.001) {
+      commitPinch();
+      return;
+    }
+    const from = { scale: state.scale, x: state.x, y: state.y };
+    const to = {
+      scale: target,
+      ...pinchPlace(state, target, state.fingerX, state.fingerY),
+    };
+    const started = performance.now();
+    const step = (now: number) => {
+      if (pinch.current !== state) return;
+      const t = Math.min(1, (now - started) / PINCH_SETTLE_MS);
+      // 速く動き出して、ゆっくり止まる。
+      const eased = 1 - (1 - t) ** 3;
+      state.scale = from.scale + (to.scale - from.scale) * eased;
+      state.x = from.x + (to.x - from.x) * eased;
+      state.y = from.y + (to.y - from.y) * eased;
+      drawPinch(state);
+      if (t < 1) {
+        state.settle = requestAnimationFrame(step);
+        return;
+      }
+      state.settle = 0;
+      commitPinch();
+    };
+    state.settle = requestAnimationFrame(step);
   };
   useEffect(
     () => () => {
       observer.current?.disconnect();
       unbindSwipe.current?.();
       unbindPinch.current?.();
+      // 指を離したあとの戻る動きの途中なら止める。
+      const settle = pinch.current?.settle;
+      if (settle) cancelAnimationFrame(settle);
     },
     [],
   );
@@ -2289,7 +2505,13 @@ function BodyFrame({
     unbindPinch.current?.();
     unbindPinch.current = bindPinch(doc, {
       scale: () => scale.current,
-      scaleTo: (next, x, y) => scaleToLatest.current(next, x, y),
+      scaleTo: (next, x, y) => {
+        // 2 本指で動かしている途中のホイールは、受け付けない。
+        if (!pinch.current) scaleToLatest.current(next, x, y);
+      },
+      begin: (distance, x, y) => pinchLatest.current.begin(distance, x, y),
+      move: (distance, x, y) => pinchLatest.current.move(distance, x, y),
+      end: () => pinchLatest.current.end(),
     });
     // body の大きさが変わらない (高さを固定している) 本文でも、画像を読み込んだら測り直す。
     doc.addEventListener(
@@ -2305,6 +2527,12 @@ function BodyFrame({
   measureLatest.current = measure;
   const scaleToLatest = useRef(scaleTo);
   scaleToLatest.current = scaleTo;
+  const pinchLatest = useRef({
+    begin: beginPinch,
+    move: movePinch,
+    end: endPinch,
+  });
+  pinchLatest.current = { begin: beginPinch, move: movePinch, end: endPinch };
 
   /**
    * 本文は、倍率と高さを決め終えるまで見せない。

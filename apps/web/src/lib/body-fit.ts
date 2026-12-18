@@ -159,6 +159,47 @@ export function clampPinchScale(scale: number): number {
 }
 
 /**
+ * 指で広げすぎた (縮めすぎた) ときの倍率。範囲の外へは、指の動きより小さく、引っ張られるように
+ * 動かす (指を離すと範囲の端へ戻す)。範囲の中はそのまま。
+ */
+export function rubberPinchScale(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  if (raw < 1) return raw ** RUBBER_POWER;
+  if (raw > MAX_PINCH_SCALE) {
+    return MAX_PINCH_SCALE * (raw / MAX_PINCH_SCALE) ** RUBBER_POWER;
+  }
+  return raw;
+}
+
+/** 範囲の外へ引っ張ったときの効き方 (小さいほど重い)。 */
+const RUBBER_POWER = 0.15;
+
+/**
+ * ピンチの途中で、本文をどれだけずらして描くか (1 つの向きの分)。
+ * 指で押さえた中身の位置 (point: 拡大していないときの、本文の枠の左上から) が、
+ * 指の間 (finger: 画面の座標) に来るようにする。origin はずらす前の本文の枠の左上 (画面の座標)。
+ * 指を離したあとスクロールで同じ見た目にできる範囲 (min〜max) に収める。
+ */
+export function pinchOffset({
+  point,
+  finger,
+  origin,
+  scale,
+  min,
+  max,
+}: {
+  point: number;
+  finger: number;
+  origin: number;
+  scale: number;
+  min: number;
+  max: number;
+}): number {
+  const offset = finger - point * scale - origin;
+  return Math.min(Math.max(min, offset), Math.max(min, max));
+}
+
+/**
  * 倍率を from から to へ変えたあとも、指の間にあった中身が同じ場所に残るよう、スクロール位置を決める。
  * scroll は変える前のスクロール位置、point は拡大していないときの中身の位置
  * (枠の左上から、指の間まで)。
@@ -185,8 +226,20 @@ export function wheelZoomFactor(deltaY: number, deltaMode: number): number {
 type PinchTarget = {
   /** いまの倍率。 */
   scale: () => number;
-  /** 倍率を変える。x / y は指の間の位置 (本文の文書の表示領域の左上から、CSS px)。 */
+  /**
+   * 倍率を変える (トラックパッドのピンチ、Ctrl+ホイール)。
+   * x / y は指の間の位置 (本文の文書の表示領域の左上から、CSS px)。
+   */
   scaleTo: (scale: number, x: number, y: number) => void;
+  /**
+   * 2 本指のピンチを始める。distance は指の間の距離、x / y は指の間の位置
+   * (どちらも本文の文書の座標。本文を拡大して描いていると、画面の上の長さとは違う)。
+   */
+  begin: (distance: number, x: number, y: number) => void;
+  /** 2 本指のピンチの途中 (値は begin と同じ)。描画のたびに 1 回にまとめて呼ぶ。 */
+  move: (distance: number, x: number, y: number) => void;
+  /** 2 本指のピンチを終える (指を離した)。 */
+  end: () => void;
 };
 
 /** Safari の拡大縮小の動き (GestureEvent)。型の定義に無いので、使う分だけ書く。 */
@@ -208,19 +261,32 @@ export function bindPinch(doc: Document, target: PinchTarget): () => void {
   const view = doc.defaultView;
   // 2 本指の動きでブラウザーが画面全体を拡大しないようにする (1 本指のスクロールはそのまま)。
   root.style.touchAction = "pan-x pan-y";
-  let start: { distance: number; scale: number } | null = null;
+  let start = false;
   let gestureScale: number | null = null;
   let frame = 0;
   let pending: { scale: number; x: number; y: number } | null = null;
-  const schedule = (scale: number, x: number, y: number) => {
-    pending = { scale: clampPinchScale(scale), x, y };
+  /** 2 本指のピンチの、まだ反映していない動き。 */
+  let pendingMove: { distance: number; x: number; y: number } | null = null;
+  const flush = () => {
+    if (frame && view) view.cancelAnimationFrame(frame);
+    frame = 0;
+    const next = pending;
+    pending = null;
+    if (next) target.scaleTo(next.scale, next.x, next.y);
+    const moved = pendingMove;
+    pendingMove = null;
+    if (moved && start) target.move(moved.distance, moved.x, moved.y);
+  };
+  const request = () => {
     if (frame || !view) return;
     frame = view.requestAnimationFrame(() => {
       frame = 0;
-      const next = pending;
-      pending = null;
-      if (next) target.scaleTo(next.scale, next.x, next.y);
+      flush();
     });
+  };
+  const schedule = (scale: number, x: number, y: number) => {
+    pending = { scale: clampPinchScale(scale), x, y };
+    request();
   };
   const measure = (touches: TouchList) => {
     const a = touches[0];
@@ -232,21 +298,31 @@ export function bindPinch(doc: Document, target: PinchTarget): () => void {
       y: (a.clientY + b.clientY) / 2,
     };
   };
+  const finish = () => {
+    if (!start) return;
+    // 離す前の最後の動きを反映してから終える。
+    flush();
+    start = false;
+    target.end();
+  };
   const onStart = (event: TouchEvent) => {
     if (event.touches.length !== 2) return;
     const pinch = measure(event.touches);
     if (!pinch || pinch.distance < 1) return;
-    start = { distance: pinch.distance, scale: target.scale() };
+    finish();
+    start = true;
+    target.begin(pinch.distance, pinch.x, pinch.y);
   };
   const onMove = (event: TouchEvent) => {
     if (!start || event.touches.length < 2) return;
     if (event.cancelable) event.preventDefault();
     const pinch = measure(event.touches);
     if (!pinch) return;
-    schedule((start.scale * pinch.distance) / start.distance, pinch.x, pinch.y);
+    pendingMove = pinch;
+    request();
   };
   const onEnd = (event: TouchEvent) => {
-    if (event.touches.length < 2) start = null;
+    if (event.touches.length < 2) finish();
   };
   const onWheel = (event: WheelEvent) => {
     if (!event.ctrlKey) return;
@@ -283,6 +359,13 @@ export function bindPinch(doc: Document, target: PinchTarget): () => void {
   doc.addEventListener("gestureend", onGestureEnd);
   return () => {
     if (frame && view) view.cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+    pendingMove = null;
+    if (start) {
+      start = false;
+      target.end();
+    }
     doc.removeEventListener("touchstart", onStart);
     doc.removeEventListener("touchmove", onMove);
     doc.removeEventListener("touchend", onEnd);
