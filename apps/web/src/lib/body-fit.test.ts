@@ -8,7 +8,9 @@ import {
   MAX_PINCH_SCALE,
   MIN_FIT_ZOOM,
   parseOverrides,
+  pinchOffset,
   resetBodyFitForTest,
+  rubberPinchScale,
   setBodyFitOverride,
   wheelZoomFactor,
   zoomStyle,
@@ -27,6 +29,53 @@ describe("指での拡大", () => {
     expect(keepPoint(0, 100, 1, 2)).toBe(100);
     expect(keepPoint(100, 100, 2, 1)).toBe(0);
     expect(keepPoint(10, 100, 2, 1)).toBe(0);
+  });
+
+  it("範囲の外へは引っ張られるように小さく動く", () => {
+    expect(rubberPinchScale(2)).toBe(2);
+    expect(rubberPinchScale(1)).toBe(1);
+    const under = rubberPinchScale(0.5);
+    expect(under).toBeGreaterThan(0.5);
+    expect(under).toBeLessThan(1);
+    const over = rubberPinchScale(MAX_PINCH_SCALE * 2);
+    expect(over).toBeGreaterThan(MAX_PINCH_SCALE);
+    expect(over).toBeLessThan(MAX_PINCH_SCALE * 2);
+    expect(rubberPinchScale(Number.NaN)).toBe(1);
+  });
+
+  it("ピンチの途中は、押さえた中身が指の間に来るようにずらし、範囲に収める", () => {
+    // 枠の左上が画面の 10px、中身の 100px の位置を 2 倍にして指の間 (150px) に置く。
+    expect(
+      pinchOffset({
+        point: 100,
+        finger: 150,
+        origin: 10,
+        scale: 2,
+        min: -1000,
+        max: 0,
+      }),
+    ).toBe(-60);
+    // スクロールで再現できない向き (左端より右) へは動かさない。
+    expect(
+      pinchOffset({
+        point: 10,
+        finger: 150,
+        origin: 0,
+        scale: 2,
+        min: -400,
+        max: 0,
+      }),
+    ).toBe(0);
+    expect(
+      pinchOffset({
+        point: 400,
+        finger: 0,
+        origin: 0,
+        scale: 2,
+        min: -400,
+        max: 0,
+      }),
+    ).toBe(-400);
   });
 
   it("マウスのホイールは 1 目盛りで約 1.1 倍、トラックパッドは細かく", () => {
