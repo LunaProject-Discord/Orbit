@@ -231,11 +231,13 @@ function DetailBody({
   const when = formatOccurrenceWhen(local, undefined, dateStyle);
   return (
     <div
-      className="flex flex-col gap-3"
+      // 高さが足りないとき (スマホのシートは画面の 80% まで) は、見出しと出欠のボタンを残して
+      // 間の詳細だけをスクロールする。シートの外へはみ出すと出欠のボタンが画面の下に隠れて押せない。
+      className="flex min-h-0 flex-col gap-3"
       // 会議の URL などのリンクを、このアカウントに選んだブラウザーのプロファイルで開く (デスクトップ版)。
       data-link-account={calendar?.accountId ?? undefined}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex shrink-0 items-start gap-3">
         <span
           className="mt-1.5 size-3 shrink-0 rounded-sm"
           style={{ background: item.color }}
@@ -292,168 +294,170 @@ function DetailBody({
           </Button>
         </div>
       </div>
-      <PendingBadge
-        state={pending}
-        offline={offline}
-        onShowDetails={onShowConflicts}
-        className="ml-6"
-      />
-      <div className="flex flex-col gap-2 text-sm">
-        {item.repeating && (
-          <p className="flex items-center gap-3">
-            <RepeatIcon className="size-4 shrink-0 text-muted-foreground" />
-            {describeRule(item.event.rrule) ?? "繰り返し"}
-          </p>
-        )}
-        {event.conferenceUrl && (
-          <p className="flex min-w-0 items-center gap-3">
-            <VideoIcon className="size-4 shrink-0 text-muted-foreground" />
-            <a
-              href={event.conferenceUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="truncate text-primary underline-offset-4 hover:underline"
-            >
-              オンライン会議に参加
-            </a>
-          </p>
-        )}
-        {event.location && (
-          <div className="flex items-start gap-3">
-            <MapPinIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <span className="break-words" data-selectable>
-                {event.location}
-              </span>
-              <LocationMap location={event.location} />
+      <div className="-mx-4 flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-4">
+        <PendingBadge
+          state={pending}
+          offline={offline}
+          onShowDetails={onShowConflicts}
+          className="ml-6"
+        />
+        <div className="flex flex-col gap-2 text-sm">
+          {item.repeating && (
+            <p className="flex items-center gap-3">
+              <RepeatIcon className="size-4 shrink-0 text-muted-foreground" />
+              {describeRule(item.event.rrule) ?? "繰り返し"}
+            </p>
+          )}
+          {event.conferenceUrl && (
+            <p className="flex min-w-0 items-center gap-3">
+              <VideoIcon className="size-4 shrink-0 text-muted-foreground" />
+              <a
+                href={event.conferenceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="truncate text-primary underline-offset-4 hover:underline"
+              >
+                オンライン会議に参加
+              </a>
+            </p>
+          )}
+          {event.location && (
+            <div className="flex items-start gap-3">
+              <MapPinIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <span className="break-words" data-selectable>
+                  {event.location}
+                </span>
+                <LocationMap location={event.location} />
+              </div>
             </div>
-          </div>
-        )}
-        {reminders.length > 0 && (
-          <p className="flex items-start gap-3">
-            <BellIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <span>
-              <span className={cn(muted && "text-muted-foreground")}>
-                {reminders.join("、")}
+          )}
+          {reminders.length > 0 && (
+            <p className="flex items-start gap-3">
+              <BellIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <span>
+                <span className={cn(muted && "text-muted-foreground")}>
+                  {reminders.join("、")}
+                </span>
+                {muted && (
+                  <span className="block text-muted-foreground text-xs">
+                    このカレンダーの通知はオフです
+                  </span>
+                )}
               </span>
-              {muted && (
-                <span className="block text-muted-foreground text-xs">
-                  このカレンダーの通知はオフです
-                </span>
-              )}
-            </span>
+            </p>
+          )}
+          <p className="flex items-center gap-3">
+            <CalendarDaysIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate">{calendarLabel}</span>
           </p>
-        )}
-        <p className="flex items-center gap-3">
-          <CalendarDaysIcon className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate">{calendarLabel}</span>
-        </p>
-        {event.attendees.length > 0 && (
-          <div className="flex items-start gap-3">
-            <UsersIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <p>
-                参加者 {event.attendees.length} 人{" "}
-                <span className="text-muted-foreground text-xs">
-                  {(
-                    [
-                      "accepted",
-                      "tentative",
-                      "declined",
-                      "needs_action",
-                    ] as const
-                  )
-                    .filter((status) => counts[status])
-                    .map(
-                      (status) => `${STATUS[status].label} ${counts[status]}`,
+          {event.attendees.length > 0 && (
+            <div className="flex items-start gap-3">
+              <UsersIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <p>
+                  参加者 {event.attendees.length} 人{" "}
+                  <span className="text-muted-foreground text-xs">
+                    {(
+                      [
+                        "accepted",
+                        "tentative",
+                        "declined",
+                        "needs_action",
+                      ] as const
                     )
-                    .join(" · ")}
-                </span>
-              </p>
-              <ul className="mt-1.5 flex flex-col gap-1">
-                {event.attendees.map((attendee) => {
-                  const name = attendee.name || attendee.email;
-                  const organizer =
-                    event.organizer?.email.toLowerCase() ===
-                    attendee.email.toLowerCase();
-                  const comment = attendee.comment?.trim();
-                  return (
-                    <li
-                      key={attendee.email}
-                      className="flex items-start gap-2 text-sm"
-                    >
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px]">
-                        <UserRoundIcon className="size-3.5 text-muted-foreground" />
-                      </span>
-                      <span className="flex min-h-6 min-w-0 flex-1 flex-col justify-center">
-                        <span className="truncate">
-                          {name}
-                          {attendee.self && " (自分)"}{" "}
-                          {organizer && (
-                            <span className="text-muted-foreground text-xs">
-                              主催者
+                      .filter((status) => counts[status])
+                      .map(
+                        (status) => `${STATUS[status].label} ${counts[status]}`,
+                      )
+                      .join(" · ")}
+                  </span>
+                </p>
+                <ul className="mt-1.5 flex flex-col gap-1">
+                  {event.attendees.map((attendee) => {
+                    const name = attendee.name || attendee.email;
+                    const organizer =
+                      event.organizer?.email.toLowerCase() ===
+                      attendee.email.toLowerCase();
+                    const comment = attendee.comment?.trim();
+                    return (
+                      <li
+                        key={attendee.email}
+                        className="flex items-start gap-2 text-sm"
+                      >
+                        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px]">
+                          <UserRoundIcon className="size-3.5 text-muted-foreground" />
+                        </span>
+                        <span className="flex min-h-6 min-w-0 flex-1 flex-col justify-center">
+                          <span className="truncate">
+                            {name}
+                            {attendee.self && " (自分)"}{" "}
+                            {organizer && (
+                              <span className="text-muted-foreground text-xs">
+                                主催者
+                              </span>
+                            )}
+                          </span>
+                          {comment && (
+                            <span
+                              className="line-clamp-3 whitespace-pre-wrap break-words text-muted-foreground text-xs"
+                              data-selectable
+                            >
+                              {comment}
                             </span>
                           )}
                         </span>
-                        {comment && (
-                          <span
-                            className="line-clamp-3 whitespace-pre-wrap break-words text-muted-foreground text-xs"
-                            data-selectable
-                          >
-                            {comment}
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        className={cn(
-                          "shrink-0 text-xs leading-6",
-                          STATUS[attendee.status].tone,
-                        )}
+                        <span
+                          className={cn(
+                            "shrink-0 text-xs leading-6",
+                            STATUS[attendee.status].tone,
+                          )}
+                        >
+                          {STATUS[attendee.status].label}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {delivery && (
+                  <p
+                    className={cn(
+                      "mt-1.5 flex flex-wrap items-center gap-x-2 text-xs",
+                      event.inviteDelivery === "failed"
+                        ? "text-destructive"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {delivery}
+                    {event.inviteDelivery === "failed" && onShowConflicts && (
+                      <button
+                        type="button"
+                        onClick={onShowConflicts}
+                        className="text-primary underline-offset-4 outline-none hover:underline focus-visible:underline"
                       >
-                        {STATUS[attendee.status].label}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              {delivery && (
-                <p
-                  className={cn(
-                    "mt-1.5 flex flex-wrap items-center gap-x-2 text-xs",
-                    event.inviteDelivery === "failed"
-                      ? "text-destructive"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {delivery}
-                  {event.inviteDelivery === "failed" && onShowConflicts && (
-                    <button
-                      type="button"
-                      onClick={onShowConflicts}
-                      className="text-primary underline-offset-4 outline-none hover:underline focus-visible:underline"
-                    >
-                      確認する
-                    </button>
-                  )}
-                </p>
-              )}
+                        確認する
+                      </button>
+                    )}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-        {event.description && (
-          <p className="flex items-start gap-3">
-            <ClockIcon className="invisible size-4 shrink-0" />
-            <span
-              className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground"
-              data-selectable
-            >
-              {plainText(event.description)}
-            </span>
-          </p>
-        )}
+          )}
+          {event.description && (
+            <p className="flex items-start gap-3">
+              <ClockIcon className="invisible size-4 shrink-0" />
+              <span
+                className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground"
+                data-selectable
+              >
+                {plainText(event.description)}
+              </span>
+            </p>
+          )}
+        </div>
       </div>
       {canRespond && onRespond && (
-        <div className="border-t pt-3">
+        <div className="shrink-0 border-t pt-3">
           <RsvpButtons
             value={myStatus(event)}
             onChange={onRespond}
@@ -568,7 +572,7 @@ export function EventDetail({
           side={side}
           align="start"
           sideOffset={8}
-          className="w-[380px] max-w-[calc(100vw-2rem)] p-4"
+          className="max-h-(--available-height) w-[380px] max-w-[calc(100vw-2rem)] p-4"
         >
           <DetailBody item={item} onClose={onClose} {...rest} />
         </PopoverContent>
