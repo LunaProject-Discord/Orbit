@@ -4,6 +4,9 @@
 mod bindings;
 
 #[cfg(windows)]
+mod marshal;
+
+#[cfg(windows)]
 fn main() {
     probe::run();
 }
@@ -19,7 +22,7 @@ mod probe {
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
     use crate::bindings::Microsoft::Windows::Widgets::Providers::{
-        IWidgetContext, IWidgetContext_Impl, IWidgetProvider, WidgetContext, WidgetManager,
+        IWidgetContext, IWidgetContext_Impl, IWidgetProvider, WidgetContext,
     };
     use crate::bindings::Microsoft::Windows::Widgets::WidgetSize;
 
@@ -60,8 +63,8 @@ mod probe {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED).unwrap() };
         report("ウィジェットの配り手の一覧を読む", list());
         report(
-            "ウィジェットの管理 (WidgetManager) を使う",
-            WidgetManager::GetDefault().and_then(|manager| manager.GetWidgetIds()),
+            "IWidgetProvider の橋渡しを登録する",
+            crate::marshal::register(),
         );
         let provider: Option<IWidgetProvider> =
             report("COM で配り手を起動する (IWidgetProvider)", unsafe {

@@ -26,14 +26,14 @@ Exec { cargo build --release --locked }
 Pop-Location
 Copy-Item "$root/target/release/orbit-widgets.exe", "$root/target/release/orbit-widgets-probe.exe" $Out
 
-# Windows App SDK のウィジェットの DLL。実行環境を別に入れなくて済むよう、横に置く。
+# Windows App SDK のウィジェットの DLL と型の情報。実行環境を別に入れなくて済むよう、横に置く。
 $sdkVersion = "2.7.2"
 $sdkHash = "ddffb412c45f0b42005ca181167b12ec9a60e02f9fe6cbbed36a93e08abd9b0f"
 $sdk = Join-Path $work "widgets.zip"
 Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.widgets/$sdkVersion/microsoft.windowsappsdk.widgets.$sdkVersion.nupkg" -OutFile $sdk
 if ((Get-FileHash $sdk).Hash -ne $sdkHash) { throw "Windows App SDK のハッシュが違います" }
 Expand-Archive $sdk (Join-Path $work "sdk")
-Copy-Item "$work/sdk/runtimes-framework/win-$arch/native/Microsoft.Windows.Widgets.dll" $Out
+Copy-Item "$work/sdk/runtimes-framework/win-$arch/native/Microsoft.Windows.Widgets.dll", "$work/sdk/metadata/Microsoft.Windows.Widgets.winmd" $Out
 
 $package = Join-Path $work "package"
 Copy-Item -Recurse "$root/package" $package
