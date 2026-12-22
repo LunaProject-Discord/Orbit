@@ -7,7 +7,8 @@ param(
 $ErrorActionPreference = "Stop"
 if (-not $env:CI) { throw "CI でだけ動かします" }
 $installDir = Join-Path $env:LOCALAPPDATA "Orbit"
-$providerLog = Join-Path $env:LOCALAPPDATA "Orbit Widgets Prototype\provider.log"
+# パッケージの ID で動くので、AppData への書き込みはパッケージの置き場へ移される。
+$providerLog = "$env:LOCALAPPDATA\Packages\LunaProject.OrbitWidgets_abrswg727xaf6\LocalCache\Local\Orbit Widgets Prototype\provider.log"
 $name = "LunaProject.OrbitWidgets"
 $failures = @()
 function Check([bool]$ok, [string]$what) {
@@ -15,11 +16,7 @@ function Check([bool]$ok, [string]$what) {
 }
 function Show-Log {
   if (Test-Path $providerLog) { Get-Content $providerLog | ForEach-Object { Write-Host "  log: $_" }; Remove-Item $providerLog }
-  else {
-    Write-Host "  log: 無し"
-    Get-ChildItem $env:LOCALAPPDATA, "C:\Users", "C:\Windows\System32\config\systemprofile" -Recurse -Filter provider.log -ErrorAction SilentlyContinue |
-      ForEach-Object { Write-Host "  別の場所: $($_.FullName)"; Get-Content $_ | ForEach-Object { Write-Host "    $_" } }
-  }
+  else { Write-Host "  log: 無し" }
 }
 function Probe([string]$label) {
   $output = & "$Build/orbit-widgets-probe.exe" 2>&1 | Out-String

@@ -31,10 +31,49 @@ function Elements([string]$label) {
 
 Add-AppxPackage -Register "$Build/package/AppxManifest.xml" -ExternalLocation $installDir
 Shoot "desktop"
+
+function Find-Item([string]$pattern) {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  foreach ($window in $root.FindAll("Children", [System.Windows.Automation.Condition]::TrueCondition)) {
+    if ($window.Current.ClassName -ne "WindowsDashboard") { continue }
+    foreach ($item in $window.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition)) {
+      if ($item.Current.Name -match $pattern -and $item.Current.ControlType.ProgrammaticName -match "Button|ListItem|TreeItem") { return $item }
+    }
+  }
+}
+function Press([string]$pattern, [int]$seconds = 20) {
+  for ($i = 0; $i -lt $seconds; $i++) {
+    $item = Find-Item $pattern
+    if ($item) {
+      Write-Host "押す: $($item.Current.Name)"
+      foreach ($p in "Invoke", "SelectionItem") {
+        $found = $null
+        $type = "System.Windows.Automation.${p}Pattern" -as [type]
+        if ($item.TryGetCurrentPattern($type::Pattern, [ref]$found)) {
+          if ($p -eq "Invoke") { $found.Invoke() } else { $found.Select() }
+          return $true
+        }
+      }
+    }
+    Start-Sleep -Seconds 1
+  }
+  Write-Host "見つからない: $pattern"
+  return $false
+}
+
 Start-Process "ms-widgetboard:"
-Start-Sleep -Seconds 12
+if (Press "^Install$" 20) {
+  # ウィジェットの土台 (Microsoft のパッケージ) が入るのを待つ。
+  for ($i = 0; $i -lt 45 -and -not (Get-AppxPackage *WidgetsPlatformRuntime*); $i++) { Start-Sleep -Seconds 2 }
+  Get-AppxPackage | Where-Object Name -Match "Widget" | ForEach-Object { Write-Host "  $($_.PackageFullName)" }
+  Start-Sleep -Seconds 8
+}
 Shoot "board"
 Elements "ボードを開いた後"
-Get-Process | Where-Object Name -Match "widget" | Format-Table Name, Id, SessionId | Out-String | Write-Host
-$log = Join-Path $env:LOCALAPPDATA "Orbit Widgets Prototype\provider.log"
+if (Press "Add widgets|ウィジェットを追加" 15) {
+  Start-Sleep -Seconds 4
+  Shoot "picker"
+  Elements "追加の画面"
+}
+$log = "$env:LOCALAPPDATA\Packages\LunaProject.OrbitWidgets_abrswg727xaf6\LocalCache\Local\Orbit Widgets Prototype\provider.log"
 if (Test-Path $log) { Get-Content $log }

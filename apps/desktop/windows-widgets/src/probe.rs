@@ -2,6 +2,8 @@
 #[cfg(windows)]
 #[allow(warnings)]
 mod bindings;
+#[cfg(windows)]
+mod proxy;
 
 #[cfg(windows)]
 fn main() {
@@ -13,13 +15,9 @@ fn main() {}
 
 #[cfg(windows)]
 mod probe {
-    use windows::core::{implement, IUnknown, Interface, Result, GUID, HRESULT, HSTRING};
+    use windows::core::{implement, Interface, Result, GUID, HSTRING};
     use windows::ApplicationModel::AppExtensions::AppExtensionCatalog;
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoRegisterClassObject, CoRegisterPSClsid, CLSCTX_INPROC_SERVER,
-        CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE,
-    };
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
     use crate::bindings::Microsoft::Windows::Widgets::Providers::{
@@ -63,7 +61,10 @@ mod probe {
     pub fn run() {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED).unwrap() };
         report("ウィジェットの配り手の一覧を読む", list());
-        report("IWidgetProvider の橋渡しを登録する", register_proxy());
+        report(
+            "IWidgetProvider の橋渡しを登録する",
+            crate::proxy::register(),
+        );
         let provider: Option<IWidgetProvider> =
             report("COM で配り手を起動する (IWidgetProvider)", unsafe {
                 CoCreateInstance(&CLSID_PROVIDER, None, CLSCTX_LOCAL_SERVER)
@@ -84,35 +85,6 @@ mod probe {
                 provider.CreateWidget(&context),
             );
         }
-    }
-
-    /// ウィジェット ボードは自分で持っている、IWidgetProvider のプロセス間の橋渡し (proxy / stub) を登録する。
-    fn register_proxy() -> Result<()> {
-        const CLSID_PROXY: GUID = GUID::from_u128(0x93022121_b6c9_4a22_90db_763e24fd99e1);
-        type GetClassObject = unsafe extern "system" fn(
-            *const GUID,
-            *const GUID,
-            *mut *mut core::ffi::c_void,
-        ) -> HRESULT;
-        unsafe {
-            let library = LoadLibraryW(windows::core::w!("Microsoft.Windows.Widgets.dll"))?;
-            let get = GetProcAddress(library, windows::core::s!("DllGetClassObject"))
-                .ok_or_else(windows::core::Error::from_thread)?;
-            let get: GetClassObject = core::mem::transmute(get);
-            let mut factory = core::ptr::null_mut();
-            get(&CLSID_PROXY, &IUnknown::IID, &mut factory).ok()?;
-            let factory = IUnknown::from_raw(factory);
-            CoRegisterClassObject(
-                &CLSID_PROXY,
-                &factory,
-                CLSCTX_INPROC_SERVER,
-                REGCLS_MULTIPLEUSE,
-            )?;
-            for iid in [IWidgetProvider::IID, IWidgetContext::IID] {
-                CoRegisterPSClsid(&iid, &CLSID_PROXY)?;
-            }
-        }
-        Ok(())
     }
 
     fn list() -> Result<()> {

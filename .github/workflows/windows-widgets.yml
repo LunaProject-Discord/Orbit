@@ -48,7 +48,7 @@ jobs:
       - name: ウィジェット ボードに置いてみる
         if: always() && matrix.os == 'windows-11-arm'
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: ./apps/desktop/windows-widgets/scripts/board.ps1 -Build "$env:RUNNER_TEMP/widgets" -Out "$env:RUNNER_TEMP/screens"
       - uses: actions/upload-artifact@v7
         if: always() && matrix.os == 'windows-11-arm'
