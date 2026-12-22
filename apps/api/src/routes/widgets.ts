@@ -81,6 +81,10 @@ async function loadDateFormat(db: Database, userId: string) {
 const isoTime = (value: string | null) =>
   value === null ? null : new Date(value).toISOString();
 
+/** 会議の URL。端末がそのまま開くので、Web のリンク (http / https) だけを渡す。 */
+const webUrl = (value: string | null) =>
+  value !== null && /^https?:\/\/\S+$/i.test(value) ? value : null;
+
 /**
  * 日付を休日の色にする祝日のカレンダーか。いちばん上の国や地域の祝日だけ (画面の
  * lib/calendar/holiday-settings.ts の colorsDaysAsHoliday と同じ)。
@@ -159,6 +163,7 @@ async function eventItems(
         calendarId: calendar.id,
         title: event.summary?.trim() ?? "",
         location: event.location?.trim() ?? "",
+        conferenceUrl: webUrl(event.conferenceUrl),
         allDay: occurrence.allDay,
         startAt: isoTime(occurrence.startAt),
         endAt: isoTime(occurrence.endAt),
@@ -264,7 +269,7 @@ export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
   });
 
   /**
-   * 月のカレンダーに出す予定。形は agenda と同じで、場所は出さないので省き、dayOff (その日を
+   * 月のカレンダーに出す予定。形は agenda と同じで、場所と会議の URL は出さないので省き、dayOff (その日を
    * 休日の色にする祝日か) を添える。
    */
   app.get("/month", zValidator("query", rangeQuery), async (c) => {
@@ -279,7 +284,7 @@ export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
     return c.json({
       events: items
         .slice(0, MAX_MONTH_EVENTS)
-        .map(({ location: _, ...item }) => ({
+        .map(({ location: _, conferenceUrl: __, ...item }) => ({
           ...item,
           title: item.title.slice(0, MAX_MONTH_TITLE),
         })),

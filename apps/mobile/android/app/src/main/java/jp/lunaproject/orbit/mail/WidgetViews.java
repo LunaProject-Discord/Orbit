@@ -60,6 +60,8 @@ final class WidgetViews {
     static final int REQUEST_MAIL_ROW = 0x57490003;
     static final int REQUEST_CALENDAR = 0x57490004;
     static final int REQUEST_EVENT_ROW = 0x57490005;
+    static final int REQUEST_NEXT_LINK = 0x57490006;
+    static final int REQUEST_NEXT_MAP = 0x57490007;
 
     /** 置いてある大きさごとに作る数の上限 (ウィジェットの更新で送れる量に限りがある)。 */
     private static final int MAX_EXACT_SIZES = 4;

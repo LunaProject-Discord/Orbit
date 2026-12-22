@@ -11,9 +11,11 @@ import android.os.Bundle;
 import android.widget.RemoteViews;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,7 +30,8 @@ import org.json.JSONObject;
  *   - アプリを裏へ回したとき (MainActivity.onStop) と、ログイン・ログアウト・カレンダーの表示の
  *     切り替え (AppShellPlugin)
  *   - 月のカレンダーの矢印を押したとき (showMonth。その月だけ)
- *   - 今日の予定が終わるときと、日が変わるとき (scheduleNextChange のアラーム)
+ *   - 今日の予定が終わるときと、日が変わるとき (scheduleNextChange のアラーム)。「次の予定」を
+ *     置いていれば、予定が始まるときなど (WidgetNextEvent.nextChange) も
  */
 final class Widgets {
 
@@ -96,9 +99,11 @@ final class Widgets {
 
     private static void refreshNow(Context context, EnumSet<WidgetKind> kinds) {
         synchronized (LOCK) {
+            Set<String> fetched = new HashSet<>();
             for (WidgetKind kind : kinds) {
                 for (Map.Entry<String, String> source : sources(context, kind).entrySet()) {
-                    fetch(context, source.getKey(), source.getValue());
+                    // 控えを共有する種類は、1 回だけ取得する。
+                    if (fetched.add(source.getKey())) fetch(context, source.getKey(), source.getValue());
                 }
                 renderNow(context, EnumSet.of(kind));
             }
@@ -115,6 +120,7 @@ final class Widgets {
                 sources.put(kind.key, WidgetApi.mailPath());
                 break;
             case AGENDA:
+            case NEXT_EVENT:
                 sources.put(kind.key, WidgetApi.agendaPath(dates, now));
                 break;
             case MONTH:
@@ -188,6 +194,8 @@ final class Widgets {
         switch (kind) {
             case MAIL:
                 return MailWidget.build(context, options, now);
+            case NEXT_EVENT:
+                return NextEventWidget.build(context, options, now);
             case AGENDA:
                 return AgendaWidget.build(context, options, now);
             default:
@@ -216,12 +224,17 @@ final class Widgets {
         long now = System.currentTimeMillis();
         JSONObject agenda = WidgetStore.data(context, WidgetKind.AGENDA);
         WidgetDates dates = new WidgetDates(TimeZone.getDefault(), null);
-        long next = WidgetAgenda.nextChange(
-            WidgetAgenda.parse(agenda == null ? new JSONObject() : agenda, WidgetStore.calendars(context), dates),
-            now,
+        List<WidgetAgenda.Event> events = WidgetAgenda.parse(
+            agenda == null ? new JSONObject() : agenda,
+            WidgetStore.calendars(context),
             dates
         );
-        alarms.set(AlarmManager.RTC, next + TICK_MARGIN_MS, pending);
+        long next = WidgetAgenda.nextChange(events, now, dates) + TICK_MARGIN_MS;
+        if (placed(context).contains(WidgetKind.NEXT_EVENT)) {
+            next = Math.min(next, WidgetNextEvent.nextChange(events, now, dates) + TICK_MARGIN_MS);
+            next = WidgetNextEvent.alarmAt(now, next);
+        }
+        alarms.set(AlarmManager.RTC, next, pending);
     }
 
     /** ログイン・ログアウト・利用者の切り替えがあった。前の利用者の内容を消して取得し直す。 */

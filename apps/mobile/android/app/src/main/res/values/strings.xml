@@ -37,6 +37,8 @@
     <string name="widget_month_previous">前の月</string>
     <string name="widget_month_next">次の月</string>
     <string name="widget_month_today">今日</string>
+    <string name="widget_next_name">次の予定</string>
+    <string name="widget_next_description">次の予定と、開始までの時間を表示します</string>
     <string name="widget_inbox">受信トレイ</string>
     <string name="widget_unread">未読</string>
     <string name="widget_unread_unit">通の未読</string>
@@ -50,6 +52,15 @@
     <string name="widget_no_messages">メールはありません</string>
     <string name="widget_no_events">予定はありません</string>
     <string name="widget_no_events_today">今日の予定はありません</string>
+    <!-- 「次の予定」。残り時間の %1$s は「24:31」のような形で、端末が 1 秒ごとに書き換える。 -->
+    <string name="widget_countdown">あと %1$s</string>
+    <string name="widget_hours_later">約 %1$d 時間後</string>
+    <string name="widget_ongoing">進行中</string>
+    <string name="widget_join">会議に参加</string>
+    <string name="widget_join_short">参加</string>
+    <string name="widget_open_link">リンクを開く</string>
+    <string name="widget_open_link_short">リンク</string>
+    <string name="widget_open_map">地図</string>
     <string name="widget_signed_out">Orbit にログインしてください</string>
     <string name="widget_unsupported">サーバーの更新が必要です</string>
     <string name="widget_failed">読み込めませんでした</string>
@@ -68,5 +79,8 @@
     <string name="widget_preview_event_3">デザインレビュー</string>
     <string name="widget_preview_event_detail_3">16:00〜17:00</string>
     <string name="widget_preview_month">2026年12月</string>
+    <string name="widget_preview_countdown">あと 24:30</string>
+    <string name="widget_preview_next_time">10:00〜11:00</string>
+    <string name="widget_preview_next_place">オンライン</string>
     <string name="widget_preview_weekday">火曜日</string>
 </resources>

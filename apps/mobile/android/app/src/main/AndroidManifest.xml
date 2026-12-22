@@ -137,7 +137,7 @@
         </receiver>
 
         <!--
-            ホーム画面のウィジェット「メール」「予定」「月のカレンダー」(Widgets.java)。ホームのアプリから見えるように
+            ホーム画面のウィジェット「メール」「予定」「次の予定」「月のカレンダー」(Widgets.java)。ホームのアプリから見えるように
             exported にする。APPWIDGET_UPDATE は、Android (システム) だけが送れる。
         -->
         <receiver
@@ -162,6 +162,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_agenda_info" />
+        </receiver>
+
+        <receiver
+            android:name=".NextEventWidget"
+            android:exported="true"
+            android:label="@string/widget_next_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_info" />
         </receiver>
 
         <receiver
