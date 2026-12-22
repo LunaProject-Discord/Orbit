@@ -171,7 +171,16 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
 
   afterAll(async () => {
     await pool?.end();
-    await admin?.query(`drop database if exists ${dbName} with (force)`);
+    // 接続を閉じ終わるまで消せないので、少し待って繰り返す (force で消すと、閉じかけの接続が
+    // 切られてテストの実行全体が失敗することがある)。
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        await admin?.query(`drop database if exists ${dbName}`);
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
     await admin?.end();
   });
 
