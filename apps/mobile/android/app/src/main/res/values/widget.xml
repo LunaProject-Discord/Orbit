@@ -18,6 +18,29 @@
     <color name="widget_saturday">#0284C7</color>
     <color name="widget_other_month">#8A8894</color>
 
+    <!-- 月のカレンダーの見本 (widget_month_preview.xml) の、日付と予定の帯。 -->
+    <style name="WidgetMonthDate">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">22dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:textSize">11dp</item>
+    </style>
+    <style name="WidgetMonthChip">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">14dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/widget_chip</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">9.5dp</item>
+    </style>
+
     <dimen name="widget_radius">24dp</dimen>
 
     <!-- 表示するフォルダを選ぶ画面 (MailWidgetConfigActivity)。values-night にも同じものがある。 -->

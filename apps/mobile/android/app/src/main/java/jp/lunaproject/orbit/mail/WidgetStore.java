@@ -30,6 +30,7 @@ final class WidgetStore {
 
     private static final String PREFERENCES = "orbit_widgets";
     private static final String KEY_CALENDARS = "calendars";
+    private static final String KEY_SHOWN_MONTH = "shownMonth.";
 
     private WidgetStore() {}
 
@@ -105,6 +106,24 @@ final class WidgetStore {
         if (next.equals(preferences(context).getString(KEY_CALENDARS, null))) return false;
         preferences(context).edit().putString(KEY_CALENDARS, next).apply();
         return true;
+    }
+
+    // -----------------------------------------------------------------------
+    // 月のカレンダー
+    // -----------------------------------------------------------------------
+
+    /** 矢印で移した月 ("2026-12")。移していないか、移したのが今日でなければ null。 */
+    static String month(Context context, int id, long today) {
+        String[] stored = preferences(context).getString(KEY_SHOWN_MONTH + id, "").split("@");
+        return stored.length == 2 && stored[1].equals(String.valueOf(today)) ? stored[0] : null;
+    }
+
+    /** 出す月を覚える。month が null なら忘れる。 */
+    static void saveMonth(Context context, int id, String month, long today) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        if (month == null) editor.remove(KEY_SHOWN_MONTH + id);
+        else editor.putString(KEY_SHOWN_MONTH + id, month + "@" + today);
+        editor.apply();
     }
 
     static void clear(Context context) {

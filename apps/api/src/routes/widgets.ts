@@ -2,10 +2,17 @@ import { zValidator } from "@hono/zod-validator";
 import { isAccountHolidaysCalendar } from "@orbit/core";
 import { readDateFormats } from "@orbit/core/date-format";
 import {
+  type HolidaySettings,
+  holidayIcsUrl,
+  holidayRegion,
+  isHolidayObservance,
+} from "@orbit/core/holiday-regions";
+import {
   accounts,
   CALENDAR_COLOR_CUSTOM,
   calendars,
   type Database,
+  loadHolidaySettings,
   mailboxes,
   messageMailboxes,
   messages,
@@ -32,6 +39,7 @@ import {
   widgetSourceKey,
 } from "../lib/widget-sources.js";
 import {
+  type EventRangeQuery,
   eventsInRange,
   isAccountDefaultCalendar,
   rangeQuery,
@@ -53,8 +61,24 @@ const mailQuery = z.object({
 const MAX_AGENDA_DAYS = 31;
 /** 返す予定の数の上限 (端末が隠しているカレンダーの分も含む)。 */
 const MAX_AGENDA_EVENTS = 200;
+/** 月のカレンダーで一度に読む日数の上限 (前後の月の日を含む 6 週)。 */
+const MAX_MONTH_DAYS = 42;
+/** 月のカレンダーで返す予定の数の上限。始まる順に切るので、月の終わりが欠けないよう多めにする。 */
+const MAX_MONTH_EVENTS = 1500;
+/** 月のカレンダーの題名の長さの上限。日の幅には数文字しか入らない。 */
+const MAX_MONTH_TITLE = 60;
 /** 本文の冒頭の長さの上限。1 行だけ出すので、これで足りる。 */
 const MAX_SNIPPET = 120;
+
+/** 期間の誤り。無ければ null。 */
+function rangeError(range: EventRangeQuery, maxDays: number) {
+  if (range.to <= range.from) return "invalid_range";
+  const days =
+    (Date.parse(`${range.to}T00:00:00Z`) -
+      Date.parse(`${range.from}T00:00:00Z`)) /
+    86_400_000;
+  return days > maxDays ? "range_too_long" : null;
+}
 
 /** 利用者の日付と時刻の書式。listDate は、一覧で一昨日より前の日付に時刻も付けるか。 */
 async function loadDateFormat(db: Database, userId: string) {
@@ -155,6 +179,110 @@ const isoTime = (value: string | null) =>
 const webUrl = (value: string | null) =>
   value !== null && /^https?:\/\/\S+$/i.test(value) ? value : null;
 
+/**
+ * 日付を休日の色にする祝日のカレンダーか。いちばん上の国や地域の祝日だけ (画面の
+ * lib/calendar/holiday-settings.ts の colorsDaysAsHoliday と同じ)。
+ */
+function colorsDaysAsHoliday(
+  calendar: { source: string; url: string | null },
+  settings: HolidaySettings,
+): boolean {
+  if (calendar.source !== "holidays") return false;
+  const first = settings.regions.flatMap((id) => holidayRegion(id) ?? [])[0];
+  if (!first) return false;
+  if (!calendar.url) return true;
+  return (
+    calendar.url ===
+    holidayIcsUrl(first, settings.language, settings.observances)
+  );
+}
+
+/**
+ * 期間内の予定 (始まる順)。自分が不参加と返事をした予定は除く。
+ * 隠しているカレンダーは端末ごとに違うので除かず、visible (端末で切り替えていないときの値) を添える。
+ */
+async function eventItems(
+  db: Database,
+  userId: string,
+  range: EventRangeQuery,
+) {
+  const [calendarRows, accountRows, found, holidaySettings] = await Promise.all(
+    [
+      db
+        .select()
+        .from(calendars)
+        .where(eq(calendars.userId, userId))
+        .orderBy(
+          sql`${calendars.sortOrder} asc nulls last`,
+          asc(calendars.createdAt),
+          asc(calendars.id),
+        ),
+      db
+        .select({ id: accounts.id, color: accounts.color })
+        .from(accounts)
+        .where(eq(accounts.userId, userId))
+        .orderBy(asc(accounts.createdAt), asc(accounts.id)),
+      eventsInRange(db, userId, range),
+      loadHolidaySettings(db, userId),
+    ],
+  );
+  // 国や地域の分かるアカウントの祝日は、画面と同じく Orbit の祝日で出すので除く。
+  const shown = calendarRows.filter((row) => !isAccountHolidaysCalendar(row));
+  const colors = widgetCalendarColors(
+    shown.map((row) => ({
+      id: row.id,
+      accountId: row.accountId,
+      source: row.source,
+      color: row.color,
+      colorCustom: row.providerState?.[CALENDAR_COLOR_CUSTOM] === true,
+      accountDefault: isAccountDefaultCalendar(row),
+    })),
+    accountRows,
+  );
+  const calendarById = new Map(shown.map((row) => [row.id, row]));
+  const eventById = new Map(found.events.map((event) => [event.id, event]));
+
+  const items = found.occurrences.flatMap((occurrence) => {
+    const event = eventById.get(occurrence.eventId);
+    const calendar = event && calendarById.get(event.calendarId);
+    if (!event || !calendar) return [];
+    const declined = event.attendees.some(
+      (attendee) => attendee.self && attendee.status === "declined",
+    );
+    if (declined) return [];
+    return [
+      {
+        eventId: occurrence.eventId,
+        recurrenceId: occurrence.recurrenceId,
+        calendarId: calendar.id,
+        title: event.summary?.trim() ?? "",
+        location: event.location?.trim() ?? "",
+        conferenceUrl: webUrl(event.conferenceUrl),
+        allDay: occurrence.allDay,
+        startAt: isoTime(occurrence.startAt),
+        endAt: isoTime(occurrence.endAt),
+        startDate: occurrence.startDate,
+        endDate: occurrence.endDate,
+        color: colors.get(calendar.id) as string,
+        visible: calendar.visible,
+        /** 誕生日・祝日。同じ日に同じ名前のものは、端末が 1 つにまとめる。 */
+        merged: mergedKind(calendar),
+        dayOff:
+          colorsDaysAsHoliday(calendar, holidaySettings) &&
+          !isHolidayObservance(event),
+      },
+    ];
+  });
+  const startOf = (item: (typeof items)[number]) =>
+    item.startAt ?? `${item.startDate}T00:00:00.000Z`;
+  items.sort(
+    (a, b) =>
+      Date.parse(startOf(a)) - Date.parse(startOf(b)) ||
+      a.title.localeCompare(b.title, "ja"),
+  );
+  return items;
+}
+
 export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
   const app = new Hono<AppEnv>();
 
@@ -208,84 +336,42 @@ export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
   app.get("/agenda", zValidator("query", rangeQuery), async (c) => {
     const range = c.req.valid("query");
     const userId = c.var.user.id;
-    if (range.to <= range.from) return c.json({ error: "invalid_range" }, 400);
-    const days =
-      (Date.parse(`${range.to}T00:00:00Z`) -
-        Date.parse(`${range.from}T00:00:00Z`)) /
-      86_400_000;
-    if (days > MAX_AGENDA_DAYS) {
-      return c.json({ error: "range_too_long" }, 400);
-    }
-    const [dateFormat, calendarRows, accountRows, found] = await Promise.all([
+    const error = rangeError(range, MAX_AGENDA_DAYS);
+    if (error) return c.json({ error }, 400);
+    const [dateFormat, items] = await Promise.all([
       loadDateFormat(db, userId),
-      db
-        .select()
-        .from(calendars)
-        .where(eq(calendars.userId, userId))
-        .orderBy(
-          sql`${calendars.sortOrder} asc nulls last`,
-          asc(calendars.createdAt),
-          asc(calendars.id),
-        ),
-      db
-        .select({ id: accounts.id, color: accounts.color })
-        .from(accounts)
-        .where(eq(accounts.userId, userId))
-        .orderBy(asc(accounts.createdAt), asc(accounts.id)),
-      eventsInRange(db, userId, range),
+      eventItems(db, userId, range),
     ]);
-    // 国や地域の分かるアカウントの祝日は、画面と同じく Orbit の祝日で出すので除く。
-    const shown = calendarRows.filter((row) => !isAccountHolidaysCalendar(row));
-    const colors = widgetCalendarColors(
-      shown.map((row) => ({
-        id: row.id,
-        accountId: row.accountId,
-        source: row.source,
-        color: row.color,
-        colorCustom: row.providerState?.[CALENDAR_COLOR_CUSTOM] === true,
-        accountDefault: isAccountDefaultCalendar(row),
-      })),
-      accountRows,
-    );
-    const calendarById = new Map(shown.map((row) => [row.id, row]));
-    const eventById = new Map(found.events.map((event) => [event.id, event]));
-
-    const items = found.occurrences.flatMap((occurrence) => {
-      const event = eventById.get(occurrence.eventId);
-      const calendar = event && calendarById.get(event.calendarId);
-      if (!event || !calendar) return [];
-      const declined = event.attendees.some(
-        (attendee) => attendee.self && attendee.status === "declined",
-      );
-      if (declined) return [];
-      return [
-        {
-          eventId: occurrence.eventId,
-          recurrenceId: occurrence.recurrenceId,
-          calendarId: calendar.id,
-          title: event.summary?.trim() ?? "",
-          location: event.location?.trim() ?? "",
-          conferenceUrl: webUrl(event.conferenceUrl),
-          allDay: occurrence.allDay,
-          startAt: isoTime(occurrence.startAt),
-          endAt: isoTime(occurrence.endAt),
-          startDate: occurrence.startDate,
-          endDate: occurrence.endDate,
-          color: colors.get(calendar.id) as string,
-          visible: calendar.visible,
-          /** 誕生日・祝日。同じ日に同じ名前のものは、端末が 1 つにまとめる。 */
-          merged: mergedKind(calendar),
-        },
-      ];
+    return c.json({
+      events: items
+        .slice(0, MAX_AGENDA_EVENTS)
+        .map(({ dayOff: _, ...item }) => item),
+      dateFormat,
     });
-    const startOf = (item: (typeof items)[number]) =>
-      item.startAt ?? `${item.startDate}T00:00:00.000Z`;
-    items.sort(
-      (a, b) =>
-        Date.parse(startOf(a)) - Date.parse(startOf(b)) ||
-        a.title.localeCompare(b.title, "ja"),
-    );
-    return c.json({ events: items.slice(0, MAX_AGENDA_EVENTS), dateFormat });
+  });
+
+  /**
+   * 月のカレンダーに出す予定。形は agenda と同じで、場所と会議の URL は出さないので省き、dayOff (その日を
+   * 休日の色にする祝日か) を添える。
+   */
+  app.get("/month", zValidator("query", rangeQuery), async (c) => {
+    const range = c.req.valid("query");
+    const userId = c.var.user.id;
+    const error = rangeError(range, MAX_MONTH_DAYS);
+    if (error) return c.json({ error }, 400);
+    const [dateFormat, items] = await Promise.all([
+      loadDateFormat(db, userId),
+      eventItems(db, userId, range),
+    ]);
+    return c.json({
+      events: items
+        .slice(0, MAX_MONTH_EVENTS)
+        .map(({ location: _, conferenceUrl: __, ...item }) => ({
+          ...item,
+          title: item.title.slice(0, MAX_MONTH_TITLE),
+        })),
+      dateFormat,
+    });
   });
 
   return app;

@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.RemoteViews;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -30,6 +32,7 @@ import org.json.JSONObject;
  *   - 新着メールや予定の知らせ (FCM) が届いたとき (OrbitMessagingService)
  *   - アプリを裏へ回したとき (MainActivity.onStop) と、ログイン・ログアウト・カレンダーの表示の
  *     切り替え (AppShellPlugin)
+ *   - 月のカレンダーの矢印を押したとき (showMonth。その月だけ)
  *   - 今日の予定が終わるときと、日が変わるとき (scheduleNextChange のアラーム)。「次の予定」を
  *     置いていれば、予定が始まるときなど (WidgetNextEvent.nextChange) も
  */
@@ -37,6 +40,8 @@ final class Widgets {
 
     /** 表示が変わる時刻に自分へ送る合図。 */
     static final String ACTION_TICK = "jp.lunaproject.orbit.mail.WIDGET_TICK";
+    /** 月のカレンダーの矢印 (WidgetActionReceiver)。 */
+    static final String ACTION_SHOW_MONTH = "jp.lunaproject.orbit.mail.WIDGET_SHOW_MONTH";
     /** 時刻ちょうどの前に届いて、同じ表示のまま終わらないようにする余裕。 */
     private static final long TICK_MARGIN_MS = 1_000;
 
@@ -142,17 +147,39 @@ final class Widgets {
                 String source = MailSources.selected(context, id);
                 calls.put(MailSources.dataKey(source), () -> WidgetApi.mail(config, source));
             }
+        } else if (kind == WidgetKind.MONTH) {
+            WidgetDates dates = new WidgetDates(TimeZone.getDefault(), null);
+            for (WidgetMonth month : months(context, dates.dayOf(now))) {
+                calls.put(MonthWidget.key(month), () -> WidgetApi.month(config, dates, month));
+            }
         } else {
             calls.put(kind.key, () -> WidgetApi.agenda(config, new WidgetDates(TimeZone.getDefault(), null), now));
         }
         return calls;
     }
 
+    /** 月のカレンダーのために取得しておく月。 */
+    private static List<WidgetMonth> months(Context context, long today) {
+        List<WidgetMonth> months = new ArrayList<>();
+        for (int id : ids(context, WidgetKind.MONTH)) months.add(MonthWidget.shown(context, id, today));
+        // 月の最後の日には次の月も取得し、0 時に月が変わってもすぐ出せるようにする。
+        months.add(WidgetMonth.of(today + 1));
+        return months;
+    }
+
     private static void fetch(Context context, WidgetKind kind) {
         SharedConfig config = SharedConfig.load(context);
         if (!config.usable()) return;
         long now = System.currentTimeMillis();
-        Map<String, Result> results = run(calls(context, config, kind, now));
+        Map<String, Call> calls = calls(context, config, kind, now);
+        fetch(context, config, calls, now);
+        if (kind == WidgetKind.MAIL) forgetUnusedMail(context);
+        // 矢印で見ただけの月の控えは残さない。
+        if (kind == WidgetKind.MONTH) WidgetStore.retain(context, MonthWidget.DATA_PREFIX, calls.keySet());
+    }
+
+    private static void fetch(Context context, SharedConfig config, Map<String, Call> calls, long now) {
+        Map<String, Result> results = run(calls);
         // 取得している間にログアウトや利用者の切り替えがあれば、前の利用者の内容を残さない。
         SharedConfig current = SharedConfig.load(context);
         if (!current.sessionToken.equals(config.sessionToken) || !current.serverUrl.equals(config.serverUrl)) return;
@@ -161,7 +188,6 @@ final class Widgets {
             if (result.failure == null) WidgetStore.saveData(context, entry.getKey(), result.body, now);
             else WidgetStore.saveFailure(context, entry.getKey(), result.failure);
         }
-        if (kind == WidgetKind.MAIL) forgetUnusedMail(context);
     }
 
     /** 同時に取得する (フォルダの数だけ待つ時間が延びて、途中で打ち切られないようにする)。 */
@@ -219,6 +245,28 @@ final class Widgets {
         });
     }
 
+    /** 月のカレンダーに出す月を変える。控えがあればすぐ出し、新しい内容を取得して描き直す。 */
+    static void showMonth(Context context, int id, WidgetMonth month, BroadcastReceiver.PendingResult pending) {
+        Context app = context.getApplicationContext();
+        EXECUTOR.execute(() -> {
+            try {
+                WidgetDates dates = new WidgetDates(TimeZone.getDefault(), null);
+                EnumSet<WidgetKind> kinds = EnumSet.of(WidgetKind.MONTH);
+                synchronized (LOCK) {
+                    WidgetStore.saveMonth(app, id, month.id(), dates.dayOf(System.currentTimeMillis()));
+                    renderNow(app, kinds);
+                    SharedConfig config = SharedConfig.load(app);
+                    if (!config.usable()) return;
+                    Call call = () -> WidgetApi.month(config, dates, month);
+                    fetch(app, config, Collections.singletonMap(MonthWidget.key(month), call), System.currentTimeMillis());
+                    renderNow(app, kinds);
+                }
+            } finally {
+                pending.finish();
+            }
+        });
+    }
+
     private static void renderNow(Context context, EnumSet<WidgetKind> kinds) {
         synchronized (LOCK) {
             AppWidgetManager manager = AppWidgetManager.getInstance(context);
@@ -239,8 +287,10 @@ final class Widgets {
                 return MailWidget.build(context, id, options, now);
             case NEXT_EVENT:
                 return NextEventWidget.build(context, options, now);
-            default:
+            case AGENDA:
                 return AgendaWidget.build(context, options, now);
+            default:
+                return MonthWidget.build(context, options, id, now);
         }
     }
 
