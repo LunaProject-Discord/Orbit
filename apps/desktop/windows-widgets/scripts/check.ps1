@@ -15,7 +15,11 @@ function Check([bool]$ok, [string]$what) {
 }
 function Show-Log {
   if (Test-Path $providerLog) { Get-Content $providerLog | ForEach-Object { Write-Host "  log: $_" }; Remove-Item $providerLog }
-  else { Write-Host "  log: 無し" }
+  else {
+    Write-Host "  log: 無し"
+    Get-ChildItem $env:LOCALAPPDATA, "C:\Users", "C:\Windows\System32\config\systemprofile" -Recurse -Filter provider.log -ErrorAction SilentlyContinue |
+      ForEach-Object { Write-Host "  別の場所: $($_.FullName)"; Get-Content $_ | ForEach-Object { Write-Host "    $_" } }
+  }
 }
 function Probe([string]$label) {
   $output = & "$Build/orbit-widgets-probe.exe" 2>&1 | Out-String
@@ -24,6 +28,7 @@ function Probe([string]$label) {
   Check ($output -match $name) "${label}: 配り手の一覧にある"
   Start-Sleep -Seconds 2
   Check (-not (Get-Process orbit-widgets -ErrorAction SilentlyContinue)) "${label}: 使われなくなったら終わる"
+  Get-CimInstance Win32_Process -Filter "Name='orbit-widgets.exe'" | ForEach-Object { Write-Host "  動いている: $($_.CommandLine)"; Stop-Process -Id $_.ProcessId -Force }
   Show-Log
 }
 function Register([scriptblock]$command) {

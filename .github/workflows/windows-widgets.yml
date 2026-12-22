@@ -45,6 +45,18 @@ jobs:
         run: |
           $setup = Get-ChildItem "$env:RUNNER_TEMP/setup/*.exe" | Select-Object -First 1
           ./apps/desktop/windows-widgets/scripts/check.ps1 -Build "$env:RUNNER_TEMP/widgets" -Setup $setup.FullName
+      - name: ウィジェット ボードに置いてみる
+        if: always() && matrix.os == 'windows-11-arm'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: ./apps/desktop/windows-widgets/scripts/board.ps1 -Build "$env:RUNNER_TEMP/widgets" -Out "$env:RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.os == 'windows-11-arm'
+        with:
+          name: widget-board-screens
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         if: always()
         with:
