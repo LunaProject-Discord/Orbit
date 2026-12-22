@@ -4,9 +4,6 @@
 mod bindings;
 
 #[cfg(windows)]
-mod marshal;
-
-#[cfg(windows)]
 fn main() {
     probe::run();
 }
@@ -46,14 +43,33 @@ mod probe {
         }
     }
 
+    /// 結果は引数のファイルへ書く (パッケージの ID で動かすと、標準出力を受け取れない)。
+    fn write(text: &str) {
+        use std::io::Write;
+        println!("{text}");
+        if let Some(path) = std::env::args().nth(1) {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(file, "{text}");
+            }
+        }
+    }
+
+    macro_rules! out {
+        ($($arg:tt)*) => { write(&format!($($arg)*)) };
+    }
+
     fn report<T>(what: &str, result: Result<T>) -> Option<T> {
         match result {
             Ok(value) => {
-                println!("OK: {what}");
+                out!("OK: {what}");
                 Some(value)
             }
             Err(error) => {
-                println!("NG: {what}: {error:?}");
+                out!("NG: {what}: {error:?}");
                 None
             }
         }
@@ -62,16 +78,13 @@ mod probe {
     pub fn run() {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED).unwrap() };
         report("ウィジェットの配り手の一覧を読む", list());
-        report(
-            "IWidgetProvider の橋渡しを登録する",
-            crate::marshal::register(),
-        );
         let provider: Option<IWidgetProvider> =
             report("COM で配り手を起動する (IWidgetProvider)", unsafe {
                 CoCreateInstance(&CLSID_PROVIDER, None, CLSCTX_LOCAL_SERVER)
             });
         let Some(provider) = provider else {
-            std::process::exit(1);
+            write("END");
+            return;
         };
         report(
             "DeleteWidget を呼ぶ",
@@ -86,12 +99,13 @@ mod probe {
                 provider.CreateWidget(&context),
             );
         }
+        write("END");
     }
 
     fn list() -> Result<()> {
         let catalog = AppExtensionCatalog::Open(&"com.microsoft.windows.widgets".into())?;
         for extension in catalog.FindAllAsync()?.join()? {
-            println!(
+            out!(
                 "  {} / {} / {}",
                 extension.Package()?.Id()?.FamilyName()?,
                 extension.Id()?,

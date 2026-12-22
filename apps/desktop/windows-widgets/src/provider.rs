@@ -183,7 +183,6 @@ impl IClassFactory_Impl for Factory_Impl {
 pub fn serve() -> Result<()> {
     unsafe {
         RoInitialize(RO_INIT_MULTITHREADED)?;
-        crate::marshal::register()?;
         let event = CreateEventW(None, true, false, None)?;
         let _ = SHUTDOWN.set(event.0 as usize);
         let factory: IClassFactory = Factory.into();

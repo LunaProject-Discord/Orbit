@@ -7,8 +7,6 @@
 mod bindings;
 mod cards;
 #[cfg(windows)]
-mod marshal;
-#[cfg(windows)]
 mod provider;
 
 #[cfg(windows)]

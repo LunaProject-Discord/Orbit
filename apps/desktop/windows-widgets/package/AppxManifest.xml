@@ -78,4 +78,14 @@
       </Extensions>
     </Application>
   </Applications>
+  <!-- IWidgetProvider をプロセスをまたいで呼ぶための橋渡し。中身は OS の部品 (00000355-…) が、
+       型の情報 (Microsoft.Windows.Widgets.winmd) から作る。 -->
+  <Extensions>
+    <Extension Category="windows.activatableClass.proxyStub">
+      <ProxyStub ClassId="00000355-0000-0000-C000-000000000046">
+        <Path>Microsoft.Windows.Widgets.winmd</Path>
+        <Interface Name="Microsoft.Windows.Widgets.Providers.IWidgetProvider" InterfaceId="5C5774CC-72A0-452D-B9ED-075C0DD25EED" />
+      </ProxyStub>
+    </Extension>
+  </Extensions>
 </Package>

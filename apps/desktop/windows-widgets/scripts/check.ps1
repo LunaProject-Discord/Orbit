@@ -19,9 +19,14 @@ function Show-Log {
   else { Write-Host "  log: 無し" }
 }
 function Probe([string]$label) {
-  $output = & "$Build/orbit-widgets-probe.exe" 2>&1 | Out-String
+  # 橋渡しの登録が要るので、ウィジェット ボードの代わりのプログラムも、パッケージの ID で動かす。
+  $result = Join-Path $env:RUNNER_TEMP "probe-$label.txt"
+  Invoke-CommandInDesktopPackage -PackageFamilyName (Get-AppxPackage $name).PackageFamilyName -AppId OrbitWidgets `
+    -Command "$installDir\orbit-widgets-probe.exe" -Args "`"$result`""
+  for ($i = 0; $i -lt 20 -and -not ((Test-Path $result) -and (Get-Content $result -Raw) -match "END"); $i++) { Start-Sleep 1 }
+  $output = if (Test-Path $result) { Get-Content $result -Raw } else { "NG: 結果が無い" }
   Write-Host $output
-  Check ($LASTEXITCODE -eq 0) "${label}: ウィジェットの配り手を呼べた"
+  Check ($output -notmatch "NG") "${label}: ウィジェットの配り手を呼べた"
   Check ($output -match $name) "${label}: 配り手の一覧にある"
   Start-Sleep -Seconds 2
   Check (-not (Get-Process orbit-widgets -ErrorAction SilentlyContinue)) "${label}: 使われなくなったら終わる"
@@ -52,12 +57,15 @@ if (-not $winget) {
   Where-Object { $_ -match "install|error|0x" } | ForEach-Object { Write-Host "  $_" }
 Get-AppxPackage *WidgetsPlatformRuntime* | ForEach-Object {
   Write-Host "  $($_.PackageFullName)"
+  ([xml](Get-Content "$($_.InstallLocation)\AppxManifest.xml" -Raw)).Package.Extensions.InnerXml -replace "><", ">`n<" -split "`n" |
+    Where-Object { $_ -match "<(Path|ProxyStub|InProcessServer|Extension)" } | ForEach-Object { Write-Host "    $_" }
+  Get-ChildItem $_.InstallLocation -Recurse -Filter *.winmd | ForEach-Object { Write-Host "    $($_.FullName)" }
 }
 
 Write-Host "== 今のインストーラー (NSIS) で Orbit を入れ、その場所に登録する"
 Start-Process $Setup -ArgumentList "/S" -Wait
 Check (Test-Path "$installDir\orbit-desktop.exe") "Orbit が入った"
-Copy-Item "$Build/orbit-widgets.exe", "$Build/Microsoft.Windows.Widgets.dll", "$Build/Microsoft.Windows.Widgets.winmd", "$Build/orbit-widgets.msix" $installDir
+Copy-Item "$Build/orbit-widgets.exe", "$Build/orbit-widgets-probe.exe", "$Build/Microsoft.Windows.Widgets.dll", "$Build/Microsoft.Windows.Widgets.winmd", "$Build/orbit-widgets.msix" $installDir
 
 Write-Host "== 1. 証明書を信頼していないとき"
 Check (-not (Register { Add-AppxPackage -Path "$installDir\orbit-widgets.msix" -ExternalLocation $installDir })) "登録は断られる"
