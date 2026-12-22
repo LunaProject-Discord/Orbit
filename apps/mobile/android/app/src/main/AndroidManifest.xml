@@ -151,6 +151,21 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_mail_info" />
         </receiver>
+        <!--
+            「メール」に出すフォルダを選ぶ画面。ホームのアプリが、置くときと「設定」で開く。
+            アプリの画面とは別のまとまりにして、履歴に残さない。
+        -->
+        <activity
+            android:name=".MailWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:taskAffinity=""
+            android:theme="@style/WidgetConfigTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".AgendaWidget"

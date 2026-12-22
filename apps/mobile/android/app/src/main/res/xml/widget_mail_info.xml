@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 置くときに、表示するフォルダを選ぶ (configure)。あとからも選び直せる (reconfigurable)。 -->
 <!-- 更新の間隔 (updatePeriodMillis) は、Android が許す最短の 30 分。ほかの更新のきっかけは Widgets.java。 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="jp.lunaproject.orbit.mail.MailWidgetConfigActivity"
     android:description="@string/widget_mail_description"
     android:initialLayout="@layout/widget_loading"
     android:minWidth="250dp"
@@ -12,4 +14,5 @@
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />
