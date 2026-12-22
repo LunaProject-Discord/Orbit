@@ -90,6 +90,10 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      - name: 端末を使わないテスト (ウィジェットの日付と予定の並べ方)
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: 確認用のアプリ (debug) をビルド
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon assembleDebug

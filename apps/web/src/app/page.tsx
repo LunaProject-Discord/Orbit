@@ -11,6 +11,7 @@ import {
 } from "@/lib/app-navigation";
 import { onOpenAppUpdateSettings } from "@/lib/app-update";
 import { CALENDAR_PATH, isCalendarPath } from "@/lib/calendar/route";
+import { onNativeComposeRequest } from "@/lib/default-apps";
 import { CALENDAR_WINDOW_LABEL, desktopWindowLabel } from "@/lib/desktop/app";
 import { startDesktopPresence } from "@/lib/desktop/presence";
 import { onNotificationOpen } from "@/lib/notifications";
@@ -93,6 +94,17 @@ export default function Home() {
     if (!signedIn || surface === "mail" || calendarWindow) return;
     return onNotificationOpen((messageId) => {
       const path = buildRoute({ ...emptyRoute, messageId });
+      if (parseSettingsRoute(window.location.pathname)) leaveSettings(path);
+      else navigateApp(path);
+    });
+  }, [signedIn, surface, calendarWindow]);
+
+  // スマホでカレンダーを出している間に「メールを書いて」(mailto: のリンク、ウィジェットの作成ボタン) と
+  // 頼まれたら、メールの画面へ移る (作成画面は、移った先のメールの画面が開く)。
+  useEffect(() => {
+    if (!signedIn || surface === "mail" || calendarWindow) return;
+    return onNativeComposeRequest(() => {
+      const path = buildRoute(emptyRoute);
       if (parseSettingsRoute(window.location.pathname)) leaveSettings(path);
       else navigateApp(path);
     });

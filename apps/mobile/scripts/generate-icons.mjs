@@ -66,6 +66,19 @@ for (const [density, factor] of Object.entries(densities)) {
     `${res}drawable-night-${density}/splash_icon.png`,
     { scale: 0.5 },
   );
+  // ホーム画面のウィジェットの見出しに出す記号 (20dp)。明るい画面用と暗い画面用。
+  for (const kind of ["mail", "calendar"]) {
+    await render(
+      `orbit-${kind}-mark`,
+      20 * factor,
+      `${res}drawable-${density}/widget_${kind}_mark.png`,
+    );
+    await render(
+      `orbit-${kind}-mark-dark`,
+      20 * factor,
+      `${res}drawable-night-${density}/widget_${kind}_mark.png`,
+    );
+  }
 }
 
 // Google Play に登録するアイコン (512px、角は Play 側が丸める)。

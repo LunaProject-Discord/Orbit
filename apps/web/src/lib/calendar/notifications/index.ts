@@ -29,7 +29,11 @@ import {
   OfflineCalendarClient,
   openCalendarOffline,
 } from "@/lib/calendar/offline";
-import { openCalendarEvent, toCalendarEventTarget } from "@/lib/calendar/route";
+import {
+  openCalendarEvent,
+  openNewCalendarEvent,
+  toCalendarEventTarget,
+} from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
 import { currentDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
@@ -484,6 +488,8 @@ export class CalendarNotificationRuntime {
               openCalendarEvent(
                 toCalendarEventTarget(message.eventId, message.recurrenceId),
               );
+            } else if (message.type === "new-event") {
+              openNewCalendarEvent();
             } else {
               openCalendarEvent(null);
             }

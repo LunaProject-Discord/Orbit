@@ -173,10 +173,12 @@ import {
   buildCalendarRoute,
   type CalendarEventTarget,
   isCalendarPath,
+  NEW_CALENDAR_EVENT,
   OPEN_CALENDAR_EVENT,
   openCalendarEvent,
   parseCalendarEventRoute,
   parseCalendarRoute,
+  takeNewCalendarEventRequest,
   toCalendarEventTarget,
 } from "@/lib/calendar/route";
 import { canRespondTo } from "@/lib/calendar/rsvp";
@@ -200,6 +202,7 @@ import {
 import { useDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { setAppBackHandler } from "@/lib/native/app";
+import { publishWidgetCalendars } from "@/lib/native/widgets";
 import {
   listAccounts,
   loadSavedSidebar,
@@ -818,6 +821,18 @@ export function CalendarApp({ user }: { user: User }) {
       (calendar) =>
         calendar.accountDefault && !calendar.colorCustom && calendar.accountId,
     );
+  // ホーム画面のウィジェット (Android) を、この端末での表示 / 非表示と色に合わせる。
+  useEffect(() => {
+    if (shownCalendars === null || !colorsReady) return;
+    void publishWidgetCalendars(
+      shownCalendars.map((calendar) => ({
+        id: calendar.id,
+        visible: calendar.visible,
+        color: colorOf(calendar),
+      })),
+    );
+  }, [shownCalendars, colorsReady, colorOf]);
+
   /** 読んだ期間の予定を、描く予定 (色付き、隠したカレンダーを除く) にする。 */
   const toItems = useCallback(
     (range: EventRange | null): DisplayItem[] => {
@@ -1020,6 +1035,28 @@ export function CalendarApp({ user }: { user: User }) {
       form: newEventForm({ calendarId, date: day, minutes, timeZone }),
     });
   };
+  // ウィジェットの「+」(Android) から、予定の作成を頼まれた。カレンダーの一覧が分かってから開く。
+  const [newEventWanted, setNewEventWanted] = useState(false);
+  useEffect(() => {
+    const take = () => {
+      if (takeNewCalendarEventRequest()) setNewEventWanted(true);
+    };
+    take();
+    window.addEventListener(NEW_CALENDAR_EVENT, take);
+    return () => window.removeEventListener(NEW_CALENDAR_EVENT, take);
+  }, []);
+  const openNewEventRef = useRef(() => {});
+  openNewEventRef.current = () => {
+    // 書きかけの予定があれば、そのままにする。
+    if (editor === null) openCreate(today, nextHour(now));
+  };
+  const calendarsReady = calendars !== null;
+  useEffect(() => {
+    if (!newEventWanted || !calendarsReady) return;
+    setNewEventWanted(false);
+    openNewEventRef.current();
+  }, [newEventWanted, calendarsReady]);
+
   const openEdit = (item: DisplayItem) => {
     setSelected(null);
     setSaveError(null);

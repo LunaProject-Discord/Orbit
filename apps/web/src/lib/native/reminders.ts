@@ -32,10 +32,13 @@ type NativeReminderShell = {
 
 const NONE: ReminderCapabilities = { schedule: "none", exact: false };
 
-async function shell(): Promise<NativeReminderShell> {
+/**
+ * AppShell は、どんな名前のメソッドも端末側へ取り次ぐ Proxy (lib/native/app.ts)。Promise の結果として
+ * そのまま返すと then を呼ばれ、いつまでも終わらない Promise になるので、オブジェクトに包んで返す。
+ */
+async function shell(): Promise<{ native: NativeReminderShell }> {
   const { AppShell } = await loadAppShell();
-  // AppShell は、どんな名前のメソッドも端末側へ取り次ぐ Proxy (lib/native/app.ts)。
-  return AppShell as unknown as NativeReminderShell;
+  return { native: AppShell as unknown as NativeReminderShell };
 }
 
 /** 端末から返った能力を確かめる。形が違えば予約できない扱い。 */
@@ -66,7 +69,7 @@ export function createNativeReminderBridge(): ReminderBridge {
     async capabilities() {
       if (!isNativeApp()) return NONE;
       try {
-        const native = await shell();
+        const { native } = await shell();
         return parseNativeCapabilities(
           await native[NATIVE_REMINDER_METHODS.capabilities](),
         );
@@ -77,7 +80,7 @@ export function createNativeReminderBridge(): ReminderBridge {
     },
     async replaceAll(items) {
       if (!isNativeApp()) return;
-      const native = await shell();
+      const { native } = await shell();
       await native[NATIVE_REMINDER_METHODS.schedule]({
         items: items.map(toNativeReminder),
       });
@@ -85,7 +88,7 @@ export function createNativeReminderBridge(): ReminderBridge {
     async clear() {
       if (!isNativeApp()) return;
       try {
-        const native = await shell();
+        const { native } = await shell();
         await native[NATIVE_REMINDER_METHODS.clear]();
       } catch {
         // 古いアプリには予約が無い。ログアウトでは Java の側 (publishSharedConfig) でも消す。
@@ -116,7 +119,7 @@ export async function takeNativeLaunchUrl(
   getLaunchUrl: () => Promise<string | undefined>,
 ): Promise<string | undefined> {
   try {
-    const native = await shell();
+    const { native } = await shell();
     const result = await native[TAKE_LAUNCH_CALENDAR_URL_METHOD]();
     if (result && typeof result === "object" && "url" in result) {
       const url = (result as { url: unknown }).url;
@@ -132,19 +135,23 @@ export async function takeNativeLaunchUrl(
 
 /** カレンダーを開いてほしい (まとめた招待の通知など、予定が 1 つに決まらないとき)。 */
 export type OpenCalendarMessage = { type: "open-calendar" };
+/** 予定の作成画面を開いてほしい (ホーム画面のウィジェットの「+」)。 */
+export type NewEventMessage = { type: "new-event" };
 
 /**
- * 予定の通知を押したときにアプリが開く URL を読む。
+ * 予定の通知やウィジェットを押したときにアプリが開く URL を読む。
  * jp.lunaproject.orbit.mail://calendar/events/<UUID>?o=<回> → 予定を開く、
- * jp.lunaproject.orbit.mail://calendar → カレンダーを開く。それ以外 (ログインの戻りなど) は null。
+ * jp.lunaproject.orbit.mail://calendar → カレンダーを開く、
+ * jp.lunaproject.orbit.mail://calendar/new → 予定の作成画面を開く。それ以外 (ログインの戻りなど) は null。
  * 予定の ID は UUID の形だけ受け付ける (設計 7.5。画面は自分の控えに無い ID を無視する)。
  */
 export function parseNativeCalendarUrl(
   url: string,
-): OpenEventMessage | OpenCalendarMessage | null {
+): OpenEventMessage | OpenCalendarMessage | NewEventMessage | null {
   if (url === CALENDAR_URL || url === `${CALENDAR_URL}/`) {
     return { type: "open-calendar" };
   }
+  if (url === `${CALENDAR_URL}/new`) return { type: "new-event" };
   if (!url.startsWith(DESKTOP_EVENT_URL_PREFIX)) return null;
   const rest = url.slice(DESKTOP_EVENT_URL_PREFIX.length);
   const query = rest.indexOf("?");
@@ -164,7 +171,9 @@ export function parseNativeCalendarUrl(
  * つなぎ込み (画面を /calendar/events/<id> へ移す) は、サービスワーカーの open-event と同じ所で行う。
  */
 export function listenNativeCalendarOpen(
-  listener: (message: OpenEventMessage | OpenCalendarMessage) => void,
+  listener: (
+    message: OpenEventMessage | OpenCalendarMessage | NewEventMessage,
+  ) => void,
 ): () => void {
   if (!isNativeApp()) return () => {};
   let cancelled = false;

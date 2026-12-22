@@ -1,5 +1,6 @@
 import { adoptSessionToken, getToken } from "@/lib/api";
 import { isNativeApp, loadAppShell } from "@/lib/native/app";
+import { forgetWidgetCalendars } from "@/lib/native/widgets";
 import { apiUrl, normalizeServerUrl, setServerUrl } from "@/lib/server-url";
 
 /**
@@ -55,6 +56,8 @@ export async function publishSharedConfig(): Promise<void> {
       serverUrl: apiUrl(),
       sessionToken: getToken() ?? "",
     });
+    // 利用者が替わると端末側のウィジェットの控えは消えるので、次に開いたカレンダーから伝え直す。
+    forgetWidgetCalendars();
   } catch {
     // 保存できなくても、このアプリは使える (ほかのアプリで入力が要るだけ)。
   }

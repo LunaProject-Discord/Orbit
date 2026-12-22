@@ -49,6 +49,9 @@ export async function hideSplash(): Promise<void> {
   }
 }
 
+/** 予定のウィジェットに伝える、カレンダーごとの表示 / 非表示と色 (#RRGGBB)。 */
+export type WidgetCalendar = { id: string; visible: boolean; color: string };
+
 type AppShell = {
   setTheme(options: { mode: ThemeMode }): Promise<void>;
   /** 端末 (OS) がダークか。アプリの中で選んだテーマには左右されない。 */
@@ -85,6 +88,8 @@ type AppShell = {
   dismissMailNotifications(options: { messageIds: string[] }): Promise<void>;
   /** いま出ているメールごとの新着の通知の、メールの ID。古いアプリには無い。 */
   activeMailNotifications(): Promise<{ messageIds: unknown }>;
+  /** 予定のウィジェットに、カレンダーの表示と色を伝える (lib/native/widgets.ts)。古いアプリには無い。 */
+  setWidgetCalendars(options: { calendars: WidgetCalendar[] }): Promise<void>;
   /** Android の自動入力を許すかどうか (lib/app-autofill.ts)。 */
   setAutofillAllowed(options: { allowed: boolean }): Promise<void>;
   /** ほかの Orbit のアプリの接続先とログインを探す。 */

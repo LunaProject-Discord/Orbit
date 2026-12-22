@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_background">#1C1B22</color>
+    <color name="widget_text">#E6E1EA</color>
+    <color name="widget_muted">#A9A6B4</color>
+    <color name="widget_line">#34323C</color>
+    <color name="widget_accent">#8F8CFF</color>
+    <color name="widget_accent_soft">#3A3970</color>
+    <color name="widget_on_accent_soft">#DCDAFF</color>
+    <color name="widget_on_badge">#1C1B22</color>
+    <color name="widget_calendar">#FF7A9C</color>
+    <color name="widget_calendar_fill">#F4507A</color>
+    <color name="widget_sunday">#FB7185</color>
+    <color name="widget_saturday">#38BDF8</color>
+    <color name="widget_other_month">#777482</color>
+</resources>

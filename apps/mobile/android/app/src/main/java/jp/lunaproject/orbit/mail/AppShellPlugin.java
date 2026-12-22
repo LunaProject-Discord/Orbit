@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** 画面 (Web 側) から呼ぶ、このアプリ専用の小さな機能。 */
@@ -133,6 +134,32 @@ public class AppShellPlugin extends Plugin {
         if (sessionToken == null || sessionToken.isEmpty() || (!previous.isEmpty() && !previous.equals(sessionToken))) {
             clearCalendarNotifications();
         }
+        if (!previous.equals(sessionToken == null ? "" : sessionToken)) Widgets.sessionChanged(getContext());
+        call.resolve();
+    }
+
+    /**
+     * 予定のウィジェットに、この端末でのカレンダーの表示 / 非表示と色を伝える。
+     * calendars は { id, visible, color } の配列で、毎回「全部の一覧」。
+     */
+    @PluginMethod
+    public void setWidgetCalendars(PluginCall call) {
+        JSArray list = call.getArray("calendars");
+        JSONObject calendars = new JSONObject();
+        for (int index = 0; list != null && index < list.length(); index++) {
+            JSONObject item = list.optJSONObject(index);
+            if (item == null) continue;
+            JSObject calendar = new JSObject();
+            calendar.put("visible", item.optBoolean("visible", true));
+            calendar.put("color", item.optString("color"));
+            try {
+                calendars.put(item.optString("id"), calendar);
+            } catch (JSONException error) {
+                call.reject("calendars を読めません。", error);
+                return;
+            }
+        }
+        Widgets.setCalendars(getContext(), calendars);
         call.resolve();
     }
 
