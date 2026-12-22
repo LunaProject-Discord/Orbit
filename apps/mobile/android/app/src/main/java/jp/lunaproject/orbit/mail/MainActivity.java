@@ -109,5 +109,7 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         visible = false;
         super.onStop();
+        // アプリの中で読んだメールや変えた予定を、ホーム画面のウィジェットに反映する。
+        Widgets.refresh(this);
     }
 }

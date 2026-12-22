@@ -517,7 +517,7 @@ const occurrenceDelete = z.object({
   clientNow,
 });
 
-const rangeQuery = z.object({
+export const rangeQuery = z.object({
   /** 期間の最初の日と、最後の日の翌日 (timeZone での日付)。 */
   from: plainDate,
   to: plainDate,
@@ -587,7 +587,7 @@ function stateFlag(row: CalendarRow, key: string): boolean {
  * CalDAV のサーバーが知らせる既定のカレンダー (iCloud など))。
  * 画面では、利用者が色を選んでいなければアカウントの色で出す。
  */
-function isAccountDefaultCalendar(row: CalendarRow): boolean {
+export function isAccountDefaultCalendar(row: CalendarRow): boolean {
   if (!row.accountId) return false;
   if (row.source === "google") return stateFlag(row, "primary");
   if (row.source === "microsoft" || row.source === "caldav")
@@ -725,6 +725,130 @@ async function publicEvents(db: Database | Tx, rows: EventRow[]) {
       identities.get(row.calendarId),
     ),
   );
+}
+
+/** 予定を読む期間。from は最初の日、to は最後の日の翌日 (どちらも timeZone での日付)。 */
+export type EventRangeQuery = z.infer<typeof rangeQuery>;
+
+/** 期間内の回と、その中身 (GET /events の応答)。ウィジェット (widgets.ts) でも使う。 */
+export async function eventsInRange(
+  db: Database,
+  userId: string,
+  range: EventRangeQuery,
+) {
+  // タイムゾーンの差 (最大 ±14 時間) を見込んで、1 日ずつ広く取る。
+  const fromDate = shiftDate(range.from, -1);
+  const toDate = shiftDate(range.to, 1);
+  const fromAt = new Date(`${fromDate}T00:00:00Z`);
+  const toAt = new Date(`${toDate}T00:00:00Z`);
+  const recurring = or(isNotNull(events.rrule), isNotNull(events.rdates));
+  const masters = await db
+    .select()
+    .from(events)
+    .where(
+      and(
+        eq(events.userId, userId),
+        isNull(events.parentId),
+        or(
+          and(
+            recurring,
+            or(
+              sql`${events.startAt} < ${toAt}`,
+              sql`${events.startDate} < ${toDate}`,
+            ),
+          ),
+          and(
+            sql`not (${recurring})`,
+            or(
+              and(
+                sql`${events.startAt} < ${toAt}`,
+                sql`coalesce(${events.endAt}, ${events.startAt}) >= ${fromAt}`,
+              ),
+              and(
+                sql`${events.startDate} < ${toDate}`,
+                sql`coalesce(${events.endDate}, ${events.startDate}) >= ${fromDate}`,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  const recurringIds = masters
+    .filter((row) => row.rrule || (row.rdates && row.rdates.length > 0))
+    .map((row) => row.id);
+  const exceptionRows =
+    recurringIds.length === 0
+      ? []
+      : await db
+          .select()
+          .from(events)
+          .where(
+            and(
+              eq(events.userId, userId),
+              inArray(events.parentId, recurringIds),
+            ),
+          );
+  const exceptionsByParent = new Map<string, EventRow[]>();
+  for (const row of exceptionRows) {
+    if (!row.parentId) continue;
+    const list = exceptionsByParent.get(row.parentId) ?? [];
+    list.push(row);
+    exceptionsByParent.set(row.parentId, list);
+  }
+
+  const occurrences: {
+    eventId: string;
+    masterId: string;
+    recurrenceId: string | null;
+    allDay: boolean;
+    startAt: string | null;
+    endAt: string | null;
+    startDate: string | null;
+    endDate: string | null;
+  }[] = [];
+  const used = new Map<string, EventRow>();
+  for (const master of masters) {
+    const masterTiming = rowTiming(master);
+    if (!masterTiming || master.status === "cancelled") continue;
+    const exceptions: RecurrenceException<EventRow>[] = [];
+    for (const row of exceptionsByParent.get(master.id) ?? []) {
+      const value = rowTiming(row);
+      if (!value || !row.recurrenceId) continue;
+      exceptions.push({
+        ...value,
+        key: row,
+        recurrenceId: row.recurrenceId,
+        cancelled: row.status === "cancelled",
+      });
+    }
+    const expanded = expandOccurrences(
+      {
+        ...masterTiming,
+        rrule: master.rrule,
+        rdates: master.rdates,
+        exdates: master.exdates,
+      },
+      exceptions,
+      range,
+      { defaultTimeZone: range.timeZone },
+    );
+    for (const occurrence of expanded) {
+      const event = occurrence.exception ?? master;
+      used.set(event.id, event);
+      occurrences.push({
+        eventId: event.id,
+        masterId: master.id,
+        recurrenceId: occurrence.recurrenceId,
+        allDay: occurrence.allDay,
+        startAt: occurrence.allDay ? null : occurrence.startAt,
+        endAt: occurrence.allDay ? null : occurrence.endAt,
+        startDate: occurrence.allDay ? occurrence.startDate : null,
+        endDate: occurrence.allDay ? occurrence.endDate : null,
+      });
+    }
+    if (expanded.length > 0) used.set(master.id, master);
+  }
+  return { events: await publicEvents(db, [...used.values()]), occurrences };
 }
 
 function rowTiming(row: EventRow): EventTiming | null {
@@ -1706,122 +1830,7 @@ export function calendarRoutes({
       86_400_000;
     if (days > MAX_RANGE_DAYS) return c.json({ error: "range_too_long" }, 400);
 
-    // タイムゾーンの差 (最大 ±14 時間) を見込んで、1 日ずつ広く取る。
-    const fromDate = shiftDate(range.from, -1);
-    const toDate = shiftDate(range.to, 1);
-    const fromAt = new Date(`${fromDate}T00:00:00Z`);
-    const toAt = new Date(`${toDate}T00:00:00Z`);
-    const recurring = or(isNotNull(events.rrule), isNotNull(events.rdates));
-    const masters = await db
-      .select()
-      .from(events)
-      .where(
-        and(
-          eq(events.userId, userId),
-          isNull(events.parentId),
-          or(
-            and(
-              recurring,
-              or(
-                sql`${events.startAt} < ${toAt}`,
-                sql`${events.startDate} < ${toDate}`,
-              ),
-            ),
-            and(
-              sql`not (${recurring})`,
-              or(
-                and(
-                  sql`${events.startAt} < ${toAt}`,
-                  sql`coalesce(${events.endAt}, ${events.startAt}) >= ${fromAt}`,
-                ),
-                and(
-                  sql`${events.startDate} < ${toDate}`,
-                  sql`coalesce(${events.endDate}, ${events.startDate}) >= ${fromDate}`,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    const recurringIds = masters
-      .filter((row) => row.rrule || (row.rdates && row.rdates.length > 0))
-      .map((row) => row.id);
-    const exceptionRows =
-      recurringIds.length === 0
-        ? []
-        : await db
-            .select()
-            .from(events)
-            .where(
-              and(
-                eq(events.userId, userId),
-                inArray(events.parentId, recurringIds),
-              ),
-            );
-    const exceptionsByParent = new Map<string, EventRow[]>();
-    for (const row of exceptionRows) {
-      if (!row.parentId) continue;
-      const list = exceptionsByParent.get(row.parentId) ?? [];
-      list.push(row);
-      exceptionsByParent.set(row.parentId, list);
-    }
-
-    const occurrences: {
-      eventId: string;
-      masterId: string;
-      recurrenceId: string | null;
-      allDay: boolean;
-      startAt: string | null;
-      endAt: string | null;
-      startDate: string | null;
-      endDate: string | null;
-    }[] = [];
-    const used = new Map<string, EventRow>();
-    for (const master of masters) {
-      const masterTiming = rowTiming(master);
-      if (!masterTiming || master.status === "cancelled") continue;
-      const exceptions: RecurrenceException<EventRow>[] = [];
-      for (const row of exceptionsByParent.get(master.id) ?? []) {
-        const value = rowTiming(row);
-        if (!value || !row.recurrenceId) continue;
-        exceptions.push({
-          ...value,
-          key: row,
-          recurrenceId: row.recurrenceId,
-          cancelled: row.status === "cancelled",
-        });
-      }
-      const expanded = expandOccurrences(
-        {
-          ...masterTiming,
-          rrule: master.rrule,
-          rdates: master.rdates,
-          exdates: master.exdates,
-        },
-        exceptions,
-        range,
-        { defaultTimeZone: range.timeZone },
-      );
-      for (const occurrence of expanded) {
-        const event = occurrence.exception ?? master;
-        used.set(event.id, event);
-        occurrences.push({
-          eventId: event.id,
-          masterId: master.id,
-          recurrenceId: occurrence.recurrenceId,
-          allDay: occurrence.allDay,
-          startAt: occurrence.allDay ? null : occurrence.startAt,
-          endAt: occurrence.allDay ? null : occurrence.endAt,
-          startDate: occurrence.allDay ? occurrence.startDate : null,
-          endDate: occurrence.allDay ? occurrence.endDate : null,
-        });
-      }
-      if (expanded.length > 0) used.set(master.id, master);
-    }
-    return c.json({
-      events: await publicEvents(db, [...used.values()]),
-      occurrences,
-    });
+    return c.json(await eventsInRange(db, userId, range));
   });
 
   /**

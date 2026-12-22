@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ホーム画面のウィジェットの色と寸法。色は端末 (OS) のライト / ダークに合わせる (values-night)。 -->
+<resources>
+    <color name="widget_background">#FBF8FF</color>
+    <color name="widget_text">#1B1B21</color>
+    <color name="widget_muted">#5D5C68</color>
+    <color name="widget_line">#E6E1EE</color>
+    <color name="widget_accent">#5B5BF0</color>
+    <color name="widget_accent_soft">#E2DFFF</color>
+    <color name="widget_on_accent_soft">#3A3AC0</color>
+    <color name="widget_on_badge">#FFFFFF</color>
+    <color name="widget_on_avatar">#FFFFFF</color>
+    <color name="widget_calendar">#D92B61</color>
+    <color name="widget_calendar_fill">#F4507A</color>
+    <color name="widget_calendar_soft">#29F4507A</color>
+    <!-- ミニカレンダーの日曜と土曜 (画面のカレンダーと同じ、赤と青)。 -->
+    <color name="widget_sunday">#E11D48</color>
+    <color name="widget_saturday">#0284C7</color>
+    <color name="widget_other_month">#8A8894</color>
+
+    <dimen name="widget_radius">24dp</dimen>
+</resources>

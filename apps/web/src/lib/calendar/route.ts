@@ -152,3 +152,27 @@ export function openCalendarEvent(target: CalendarEventTarget | null): void {
     }),
   );
 }
+
+/** 開いているカレンダーの画面へ「予定の作成画面を開いて」と知らせるイベント。 */
+export const NEW_CALENDAR_EVENT = "orbit:new-calendar-event";
+
+/** 予定の作成を頼まれて、まだ画面が受け取っていないか。 */
+let newEventRequested = false;
+
+/**
+ * 予定の作成画面を開く (Android のウィジェットの「+」)。メールの画面を開いていればカレンダーの
+ * 画面へ移る。移った先の画面はこれから描かれるので、頼まれたことを覚えておいて渡す。
+ */
+export function openNewCalendarEvent(): void {
+  if (typeof window === "undefined") return;
+  newEventRequested = true;
+  if (!isCalendarPath(window.location.pathname)) navigateApp(CALENDAR_PATH);
+  window.dispatchEvent(new Event(NEW_CALENDAR_EVENT));
+}
+
+/** 予定の作成を頼まれていれば true (1 度だけ)。 */
+export function takeNewCalendarEventRequest(): boolean {
+  const requested = newEventRequested;
+  newEventRequested = false;
+  return requested;
+}

@@ -103,6 +103,33 @@ export function listenComposeRequests(
 }
 
 /**
+ * 「メールを書いて」と頼まれた合図だけを受け取る (中身は受け取らない)。メールの画面を出していないときに、
+ * メールの画面へ移るために使う (中身は、移った先の listenComposeRequests が受け取る)。
+ * デスクトップ版は、メールのウィンドウへ直接届くので要らない。
+ */
+export function onNativeComposeRequest(listener: () => void): () => void {
+  if (!isNativeApp()) return () => {};
+  let active = true;
+  let remove: (() => void) | null = null;
+  void (async () => {
+    try {
+      const { AppShell } = await loadAppShell();
+      const handle = await AppShell.addListener("composeRequest", () => {
+        if (active) listener();
+      });
+      if (!active) void handle.remove();
+      else remove = () => void handle.remove();
+    } catch {
+      // 古いアプリ本体では受け取れない。
+    }
+  })();
+  return () => {
+    active = false;
+    remove?.();
+  };
+}
+
+/**
  * webcal: のリンクから「このカレンダーを購読して」と頼まれたら、https: にした URL で呼ぶ
  * (カレンダーの画面で使う)。デスクトップ版だけ。戻り値の関数で解除する。
  */

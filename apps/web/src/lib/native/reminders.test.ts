@@ -92,6 +92,12 @@ describe("parseNativeCalendarUrl", () => {
     ).toEqual({ type: "open-calendar" });
   });
 
+  it("ウィジェットの「+」は予定の作成画面を開く", () => {
+    expect(
+      parseNativeCalendarUrl("jp.lunaproject.orbit.mail://calendar/new"),
+    ).toEqual({ type: "new-event" });
+  });
+
   it("UUID でない ID、ほかの URL は受け付けない", () => {
     expect(
       parseNativeCalendarUrl(

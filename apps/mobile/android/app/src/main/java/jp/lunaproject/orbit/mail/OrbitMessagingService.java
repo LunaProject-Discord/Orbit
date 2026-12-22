@@ -21,6 +21,13 @@ public class OrbitMessagingService extends MessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
+        showNotification(remoteMessage);
+        // 通知を先に出してから、ホーム画面のウィジェットを新しくする。ここは画面とは別のスレッドで、
+        // 戻るとプロセスが止められることがあるので、取得が終わるまで待つ (置いていなければ何もしない)。
+        Widgets.refreshNow(this);
+    }
+
+    private void showNotification(RemoteMessage remoteMessage) {
         // notification の付いた知らせ (古いサーバー) は、Android が自分で出す。
         if (remoteMessage.getNotification() != null) return;
         Map<String, String> data = remoteMessage.getData();

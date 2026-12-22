@@ -136,6 +136,39 @@
             </intent-filter>
         </receiver>
 
+        <!--
+            ホーム画面のウィジェット「メール」と「予定」(Widgets.java)。ホームのアプリから見えるように
+            exported にする。APPWIDGET_UPDATE は、Android (システム) だけが送れる。
+        -->
+        <receiver
+            android:name=".MailWidget"
+            android:exported="true"
+            android:label="@string/widget_mail_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mail_info" />
+        </receiver>
+
+        <receiver
+            android:name=".AgendaWidget"
+            android:exported="true"
+            android:label="@string/widget_agenda_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_agenda_info" />
+        </receiver>
+
+        <!-- ウィジェットの表示が変わる時刻 (今日の予定の終わり、0 時) の合図 (AlarmManager から)。 -->
+        <receiver
+            android:name=".WidgetTickReceiver"
+            android:exported="false" />
+
         <!-- 接続先サーバーとログインを、同じ鍵で署名した Orbit のアプリへ公開する (読み取り専用)。 -->
         <provider
             android:name=".SharedConfigProvider"

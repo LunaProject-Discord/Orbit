@@ -22,6 +22,7 @@ Orbit Mail の Android アプリ (`apps/mobile`) のビルド、プッシュ通�
 | `apps/web/src/lib/native/` | アプリの中でだけ動く処理 (起動画面、戻るボタン、テーマ、通知) |
 | `apps/mobile/android/app/src/main/java/…/OrbitMessagingService.java` ほか | 通知の組み立て (`MailNotifications`) と、通知のボタン・返信欄の処理 (`NotificationActionReceiver`) |
 | `apps/mobile/android/app/src/main/java/…/ReminderScheduler.java` ほか | 予定の通知 (リマインダーの予約 `ReminderScheduler`・`ReminderReceiver`・`BootReceiver`、組み立て `CalendarNotifications`、出欠ボタン `EventActionReceiver`) |
+| `apps/mobile/android/app/src/main/java/…/Widgets.java` ほか | ホーム画面のウィジェット (更新 `Widgets`、取得 `WidgetApi`、控え `WidgetStore`、見た目 `MailWidget`・`AgendaWidget`・`WidgetViews`) |
 | `.github/workflows/android.yml` | GitHub Actions でのビルド |
 
 ## 1. GitHub Actions でビルドする (いちばん手軽)
@@ -201,6 +202,28 @@ Calendar アプリ (`jp.lunaproject.orbit.calendar`) ができるまでは、Mai
 - Calendar アプリが入っている端末では、Mail アプリは予定の通知を出さず、予約もしません (`reminderCapabilities` は `schedule: "none"`)。
 - FCM の予定の通知も、ログインしていなければ出しません (401 のあとに FCM の登録を外せなかったとき)。`BootReceiver` は `exported="false"` です (システムの知らせだけを受ける)。
 - 自動テストはありません。実機で確かめる項目: 画面オフ・Doze 中に鳴る、再起動後に鳴る (`exported="false"` の `BootReceiver` に `BOOT_COMPLETED` が届く)、アプリを強制停止したとき (アラームも FCM も届かない)、タイムゾーンの変更、ログアウト後に鳴らない、ログアウト後に FCM の予定の通知が届いても出ない、FCM と予約が同時に来て 1 つ、出欠ボタン (オンライン・オフライン・電波の悪い場所で失敗の知らせが出る)、鳴ったあとに予定を延期すると新しい時刻にもう一度鳴る、通知から起動 → 履歴から開き直しても同じ予定をまた開かない。
+
+## ホーム画面のウィジェット
+
+「メール」と「予定」の 2 種類があります。ホーム画面の何も無い所を長押しし、**ウィジェット → Orbit Mail** から置きます。大きさを変えると、表示が 3 段階で切り替わります。
+
+| 種類 | 小 | 中 | 大 |
+| --- | --- | --- | --- |
+| メール | 未読の数と最新の 1 通 | 新着メールの一覧 (1 行ずつ) | 本文の冒頭まで出す一覧 |
+| 予定 | 今日の日付と次の予定 | 日付と、これから 2 週間の予定の一覧 | 今月のカレンダーと予定の一覧 |
+
+- 「メール」は、全アカウントの受信トレイの新しい順に 15 件までです (会話は 1 行にまとめます)。
+- 行を押すとそのメールや予定が、見出しを押すと受信トレイやカレンダーが開きます。右上 (予定の中は左下) のボタンで、メールや予定を作れます。
+- 日付と時刻は、設定の「日付と時刻」の書式に従います。明るさは、アプリの中のテーマではなく端末のダークテーマに従います。
+- 「予定」には、この端末のカレンダーの画面で表示しているカレンダーだけが出ます。表示 / 非表示と色は端末ごとの設定なので、画面が端末へ伝えます (`apps/web/src/lib/native/widgets.ts`)。一度もカレンダーを開いていない端末では、サーバーに残っている値に従います。
+- 更新するのは、30 分ごと (Android が許す最短の間隔。端末がスリープしているときは遅れます)、新着メールや予定の通知が届いたとき、アプリを閉じたり切り替えたりしたとき、ログイン・ログアウトしたときです。デスクトップ版を使っていてスマホへの通知を止めている間は、30 分ごとの更新だけになります。
+- つながらないときは前に取得した内容を出し、更新できていないことを下に添えます。前の内容は端末の中に保存し、ログアウトすると消します。
+- ロック画面には置けません (件名や予定が見えないように、ホーム画面だけにしています)。
+- Android 12 以降では一覧をスクロールできます。Android 11 以前では、入る分だけを並べます。
+
+内容は、サーバーの `GET /v1/widgets/mail` と `GET /v1/widgets/agenda` (`apps/api/src/routes/widgets.ts`) から取得します。サーバーが古いと「サーバーの更新が必要です」と出ます。
+
+表示の部品は Android 標準の RemoteViews です。Jetpack Glance は、このプロジェクト (Java だけ) に Kotlin と Compose を足す必要があるので使っていません。
 
 ## 引っ張って更新
 

@@ -3,10 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildCalendarEventRoute,
   eventTargetDate,
+  NEW_CALENDAR_EVENT,
   OPEN_CALENDAR_EVENT,
   openCalendarEvent,
+  openNewCalendarEvent,
   parseCalendarEventRoute,
   parseCalendarRoute,
+  takeNewCalendarEventRequest,
 } from "@/lib/calendar/route";
 
 const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
@@ -101,5 +104,26 @@ describe("openCalendarEvent", () => {
     window.history.replaceState(null, "", "/messages/x");
     openCalendarEvent(null);
     expect(window.location.pathname).toBe("/calendar");
+  });
+});
+
+describe("openNewCalendarEvent", () => {
+  it("カレンダーへ移って知らせ、頼まれたことは 1 度だけ渡す", () => {
+    window.history.replaceState(null, "", "/mail");
+    const listener = vi.fn();
+    window.addEventListener(NEW_CALENDAR_EVENT, listener);
+    openNewCalendarEvent();
+    expect(window.location.pathname).toBe("/calendar");
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(takeNewCalendarEventRequest()).toBe(true);
+    expect(takeNewCalendarEventRequest()).toBe(false);
+    window.removeEventListener(NEW_CALENDAR_EVENT, listener);
+  });
+
+  it("カレンダーを開いていれば、表示はそのままにする", () => {
+    window.history.replaceState(null, "", "/calendar/week/2026-12-22");
+    openNewCalendarEvent();
+    expect(window.location.pathname).toBe("/calendar/week/2026-12-22");
+    expect(takeNewCalendarEventRequest()).toBe(true);
   });
 });

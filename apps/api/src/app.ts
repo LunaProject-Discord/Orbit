@@ -100,6 +100,7 @@ import { ssoRoutes } from "./routes/sso.js";
 import { syncRoutes } from "./routes/sync.js";
 import { unifiedRoutes } from "./routes/unified.js";
 import { webhookRoutes } from "./routes/webhooks.js";
+import { widgetRoutes } from "./routes/widgets.js";
 
 export type AppOptions = {
   db: Database;
@@ -403,6 +404,7 @@ export function createApp({
   authed.route("/calendars/locations", eventLocationRoutes(deps));
   authed.route("/calendars", calendarRoutes(deps));
   authed.route("/focus", focusRoutes(deps));
+  authed.route("/widgets", widgetRoutes(deps));
   {
     const photonConfig = loadPlaceSearchConfig(process.env);
     const photon = createPlaceSearch(photonConfig);

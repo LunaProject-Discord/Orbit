@@ -1,0 +1,364 @@
+/**
+ * ウィジェットの受け口 (/v1/widgets) を、実際の PostgreSQL で確かめる。
+ * DATABASE_URL が無い環境では実行しない。接続先に確認用の DB を作り、終わったら消す。
+ */
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import {
+  accounts,
+  calendars,
+  createDb,
+  type Database,
+  eventAttendees,
+  events,
+  mailboxes,
+  messageMailboxes,
+  messages,
+  userSettings,
+  users,
+} from "@orbit/db";
+import { sql } from "drizzle-orm";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Hono } from "hono";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AppEnv } from "../context.js";
+import { widgetCalendarColors } from "../lib/widget-colors.js";
+import { widgetRoutes } from "./widgets.js";
+
+const adminUrl = process.env.DATABASE_URL;
+
+describe("widgetCalendarColors", () => {
+  const base = {
+    accountId: null,
+    source: "local",
+    color: null,
+    colorCustom: false,
+    accountDefault: false,
+  };
+  it("既定のカレンダーはアカウントの色、選んだ色はそのまま、無ければ並び順の色", () => {
+    const colors = widgetCalendarColors(
+      [
+        {
+          ...base,
+          id: "primary",
+          accountId: "b",
+          color: "#111111",
+          accountDefault: true,
+        },
+        {
+          ...base,
+          id: "custom",
+          accountId: "a",
+          color: "#222222",
+          colorCustom: true,
+          accountDefault: true,
+        },
+        { ...base, id: "holidays", source: "holidays" },
+        { ...base, id: "plain" },
+      ],
+      [
+        { id: "a", color: "#abcdef" },
+        { id: "b", color: null },
+      ],
+    );
+    expect(Object.fromEntries(colors)).toEqual({
+      primary: "#8b5cf6",
+      custom: "#222222",
+      holidays: "#f43f5e",
+      plain: "#f59e0b",
+    });
+  });
+});
+
+describe.skipIf(!adminUrl)("ウィジェットの API", () => {
+  const dbName = `mail_widgets_${randomUUID().replaceAll("-", "")}`;
+  let admin: pg.Client;
+  let pool: pg.Pool;
+  let db: Database;
+  let app: Hono<AppEnv>;
+  let otherApp: Hono<AppEnv>;
+  let userId: string;
+  let accountId: string;
+  let inboxId: string;
+  let archiveId: string;
+
+  const get = async (path: string, target = app) => {
+    const response = await target.request(`/widgets${path}`);
+    return {
+      status: response.status,
+      // biome-ignore lint/suspicious/noExplicitAny: 応答の形はそれぞれのテストで確かめる
+      body: (await response.json()) as any,
+    };
+  };
+
+  const addMessage = async (
+    values: Partial<typeof messages.$inferInsert> & { receivedAt: Date },
+    mailboxId = inboxId,
+  ) => {
+    const [row] = await db
+      .insert(messages)
+      .values({ accountId, threadKey: randomUUID(), ...values })
+      .returning({ id: messages.id });
+    const id = row?.id as string;
+    await db.insert(messageMailboxes).values({ mailboxId, messageId: id });
+    return id;
+  };
+
+  beforeAll(async () => {
+    admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`create database ${dbName}`);
+    const url = new URL(adminUrl as string);
+    url.pathname = `/${dbName}`;
+    ({ db, pool } = createDb(url.toString()));
+    await db.execute(sql`do $$ begin
+      if to_regproc('uuidv7') is null then
+        create function uuidv7() returns uuid language sql volatile
+          as 'select gen_random_uuid()';
+      end if;
+    end $$`);
+    await migrate(db, {
+      migrationsFolder: fileURLToPath(
+        new URL("../../../../packages/db/drizzle", import.meta.url),
+      ),
+    });
+    const rows = await db
+      .insert(users)
+      .values([
+        { email: "owner@example.com", name: "owner" },
+        { email: "other@example.com", name: "other" },
+      ])
+      .returning({ id: users.id, email: users.email });
+    const idOf = (email: string) =>
+      rows.find((row) => row.email === email)?.id as string;
+    userId = idOf("owner@example.com");
+    const build = (id: string) => {
+      const target = new Hono<AppEnv>();
+      target.use(async (c, next) => {
+        c.set("user", { id, email: "u@example.com", name: "u" });
+        await next();
+      });
+      target.route("/widgets", widgetRoutes({ db }));
+      return target;
+    };
+    app = build(userId);
+    otherApp = build(idOf("other@example.com"));
+
+    const [account] = await db
+      .insert(accounts)
+      .values({
+        userId,
+        email: "me@example.com",
+        provider: "generic",
+        authType: "password",
+        username: "me",
+        credentialsEncrypted: "x",
+        status: "disabled",
+      })
+      .returning({ id: accounts.id });
+    accountId = account?.id as string;
+    const boxes = await db
+      .insert(mailboxes)
+      .values([
+        { accountId, path: "INBOX", name: "INBOX", specialUse: "inbox" },
+        { accountId, path: "Archive", name: "Archive", specialUse: "archive" },
+      ])
+      .returning({ id: mailboxes.id, path: mailboxes.path });
+    inboxId = boxes.find((row) => row.path === "INBOX")?.id as string;
+    archiveId = boxes.find((row) => row.path === "Archive")?.id as string;
+  }, 120_000);
+
+  afterAll(async () => {
+    await pool?.end();
+    await admin?.query(`drop database if exists ${dbName} with (force)`);
+    await admin?.end();
+  });
+
+  it("受信トレイの未読数と、会話ごとに 1 件のメールを新しい順に返す", async () => {
+    await addMessage({
+      threadKey: "t1",
+      subject: "見積もり",
+      from: [{ name: "三浦 里奈", address: "miura@example.com" }],
+      receivedAt: new Date("2026-12-22T00:00:00Z"),
+      seen: false,
+    });
+    const head = await addMessage({
+      threadKey: "t1",
+      subject: "Re: 見積もり",
+      from: [{ name: "三浦 里奈", address: "miura@example.com" }],
+      snippet: "あ".repeat(500),
+      receivedAt: new Date("2026-12-22T01:00:00Z"),
+      seen: true,
+    });
+    const single = await addMessage({
+      subject: "発送",
+      from: [{ address: "shop@example.com" }],
+      receivedAt: new Date("2026-12-21T01:00:00Z"),
+      seen: true,
+    });
+    await addMessage(
+      { receivedAt: new Date("2026-12-22T02:00:00Z"), seen: false },
+      archiveId,
+    );
+
+    const { status, body } = await get("/mail");
+    expect(status).toBe(200);
+    expect(body.unreadCount).toBe(1);
+    expect(body.messages).toEqual([
+      {
+        id: head,
+        from: "三浦 里奈",
+        subject: "Re: 見積もり",
+        snippet: "あ".repeat(120),
+        receivedAt: "2026-12-22T01:00:00.000Z",
+        seen: false,
+      },
+      {
+        id: single,
+        from: "shop@example.com",
+        subject: "発送",
+        snippet: "",
+        receivedAt: "2026-12-21T01:00:00.000Z",
+        seen: true,
+      },
+    ]);
+    expect(body.dateFormat).toMatchObject({
+      shortTimeFormat: "H:mm",
+      relativeDays: true,
+      listDate: "auto",
+    });
+    expect((await get("/mail?limit=1")).body.messages).toHaveLength(1);
+    expect((await get("/mail?limit=31")).status).toBe(400);
+
+    const other = await get("/mail", otherApp);
+    expect(other.body).toMatchObject({ unreadCount: 0, messages: [] });
+  });
+
+  it("利用者の日付と時刻の書式を返す", async () => {
+    const dateFormat = {
+      listDate: "datetime" as const,
+      shortDateFormat: "yyyy-MM-dd",
+      monthDayFormat: "MM/dd",
+      longDateFormat: "yyyy年M月d日",
+      shortTimeFormat: "tt h:mm",
+      longTimeFormat: "tt h:mm:ss",
+      relativeDays: false,
+    };
+    await db.insert(userSettings).values({ userId, dateFormat });
+    expect((await get("/mail")).body.dateFormat).toEqual(dateFormat);
+  });
+
+  it("期間内の予定を始まる順に返し、不参加の予定とほかの利用者の予定は返さない", async () => {
+    const [work, hidden] = await db
+      .insert(calendars)
+      .values([
+        {
+          userId,
+          source: "local",
+          name: "仕事",
+          color: "#123456",
+          sortOrder: 0,
+        },
+        {
+          userId,
+          source: "local",
+          name: "隠す",
+          color: "#654321",
+          visible: false,
+          sortOrder: 1,
+        },
+      ])
+      .returning({ id: calendars.id });
+    const calendarId = work?.id as string;
+    const event = (values: Partial<typeof events.$inferInsert>) => ({
+      userId,
+      calendarId,
+      uid: randomUUID(),
+      ...values,
+    });
+    const rows = await db
+      .insert(events)
+      .values([
+        event({
+          summary: "週次",
+          startAt: new Date("2026-12-15T01:00:00Z"),
+          endAt: new Date("2026-12-15T02:00:00Z"),
+          startTimeZone: "Asia/Tokyo",
+          rrule: "FREQ=WEEKLY",
+          location: " 会議室 ",
+        }),
+        event({
+          summary: "締め切り",
+          allDay: true,
+          startDate: "2026-12-23",
+          endDate: "2026-12-24",
+          calendarId: hidden?.id as string,
+        }),
+        event({
+          summary: "断った会議",
+          startAt: new Date("2026-12-22T05:00:00Z"),
+          endAt: new Date("2026-12-22T06:00:00Z"),
+        }),
+        event({
+          summary: "期間の外",
+          startAt: new Date("2027-01-10T05:00:00Z"),
+          endAt: new Date("2027-01-10T06:00:00Z"),
+        }),
+      ])
+      .returning({ id: events.id, summary: events.summary });
+    const idOf = (summary: string) =>
+      rows.find((row) => row.summary === summary)?.id as string;
+    await db.insert(eventAttendees).values({
+      eventId: idOf("断った会議"),
+      email: "me@example.com",
+      status: "declined",
+      self: true,
+    });
+
+    const path = "/agenda?from=2026-12-22&to=2026-12-29&timeZone=Asia/Tokyo";
+    const { status, body } = await get(path);
+    expect(status).toBe(200);
+    expect(body.events).toEqual([
+      {
+        eventId: idOf("週次"),
+        recurrenceId: expect.any(String),
+        calendarId,
+        title: "週次",
+        location: "会議室",
+        allDay: false,
+        startAt: "2026-12-22T01:00:00.000Z",
+        endAt: "2026-12-22T02:00:00.000Z",
+        startDate: null,
+        endDate: null,
+        color: "#123456",
+        visible: true,
+        merged: null,
+      },
+      {
+        eventId: idOf("締め切り"),
+        recurrenceId: null,
+        calendarId: hidden?.id,
+        title: "締め切り",
+        location: "",
+        allDay: true,
+        startAt: null,
+        endAt: null,
+        startDate: "2026-12-23",
+        endDate: "2026-12-24",
+        color: "#654321",
+        visible: false,
+        merged: null,
+      },
+    ]);
+    expect((await get(path, otherApp)).body.events).toEqual([]);
+    expect(
+      (await get("/agenda?from=2026-12-22&to=2026-12-22&timeZone=Asia/Tokyo"))
+        .status,
+    ).toBe(400);
+    expect(
+      (await get("/agenda?from=2026-12-01&to=2027-03-01&timeZone=Asia/Tokyo"))
+        .status,
+    ).toBe(400);
+  });
+});
