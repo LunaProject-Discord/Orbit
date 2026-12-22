@@ -26,6 +26,10 @@ final class WidgetAgenda {
         final String recurrenceId;
         final String title;
         final String location;
+        /** オンライン会議の URL。無ければ null。 */
+        final String conferenceUrl;
+        /** 誕生日・祝日か。 */
+        final boolean merged;
         final int color;
         final boolean allDay;
         final long start;
@@ -38,6 +42,8 @@ final class WidgetAgenda {
             this.recurrenceId = CalendarNotifications.optString(json, "recurrenceId");
             this.title = json.optString("title", "");
             this.location = json.optString("location", "");
+            this.conferenceUrl = CalendarNotifications.optString(json, "conferenceUrl");
+            this.merged = CalendarNotifications.optString(json, "merged") != null;
             this.color = color;
             this.allDay = json.optBoolean("allDay");
             if (allDay) {
@@ -81,7 +87,7 @@ final class WidgetAgenda {
         }
     }
 
-    private static final String ALL_DAY = "終日";
+    static final String ALL_DAY = "終日";
 
     private WidgetAgenda() {}
 
