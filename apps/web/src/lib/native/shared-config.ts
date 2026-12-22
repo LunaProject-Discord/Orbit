@@ -1,4 +1,5 @@
 import { adoptSessionToken, getToken } from "@/lib/api";
+import { isDesktopApp, publishDesktopWidgetSession } from "@/lib/desktop/app";
 import { isNativeApp, loadAppShell } from "@/lib/native/app";
 import { forgetWidgetCalendars } from "@/lib/native/widgets";
 import { apiUrl, normalizeServerUrl, setServerUrl } from "@/lib/server-url";
@@ -47,8 +48,17 @@ export async function adoptSharedConfig(): Promise<boolean> {
 /**
  * このアプリの接続先とログインを、ほかの Orbit のアプリが引き継げるように保存する。
  * ログインやログアウトで状態が変わるたびに呼ぶ (ログアウト後は、ログインを空にして保存する)。
+ * デスクトップ版では、Windows のウィジェットへ渡す。
  */
 export async function publishSharedConfig(): Promise<void> {
+  if (isDesktopApp()) {
+    await publishDesktopWidgetSession({
+      serverUrl: apiUrl(),
+      sessionToken: getToken() ?? "",
+    });
+    forgetWidgetCalendars();
+    return;
+  }
   if (!isNativeApp()) return;
   try {
     const { AppShell } = await loadAppShell();

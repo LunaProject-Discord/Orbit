@@ -129,6 +129,34 @@ export function listenDesktopOpenEvent(
   };
 }
 
+/** ウィジェットから、予定の作成や日付を開いてほしいときの合図。 */
+const OPEN_CALENDAR_URL_EVENT = "desktop://open-calendar-url";
+const TAKE_PENDING_CALENDAR_URL_COMMAND = "take_pending_calendar_url";
+
+/**
+ * Windows のウィジェットで予定の作成や日付が押されたら、アプリ専用の URL で呼ぶ
+ * (読み方は lib/native/reminders.ts の parseNativeCalendarUrl)。戻り値の関数で解除する。
+ */
+export function listenDesktopCalendarUrl(
+  listener: (url: string) => void,
+): () => void {
+  if (!isDesktopApp()) return () => {};
+  let active = true;
+  const take = async () => {
+    const url = await invokeDesktop<unknown>(TAKE_PENDING_CALENDAR_URL_COMMAND);
+    if (active && typeof url === "string") listener(url);
+  };
+  const unlisten = listenDesktop<unknown>(
+    OPEN_CALENDAR_URL_EVENT,
+    () => void take(),
+  );
+  void take();
+  return () => {
+    active = false;
+    unlisten();
+  };
+}
+
 const RSVP_STATUSES: readonly RsvpStatus[] = [
   "accepted",
   "tentative",

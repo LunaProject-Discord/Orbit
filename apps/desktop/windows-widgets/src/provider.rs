@@ -1,7 +1,5 @@
 //! COM のサーバーと `IWidgetProvider` の実装。
-use std::io::Write;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use windows::core::{implement, IUnknown, Interface, Ref, Result, BOOL, GUID, HSTRING};
@@ -10,15 +8,15 @@ use windows::Win32::System::Com::{
     CoAddRefServerProcess, CoRegisterClassObject, CoReleaseServerProcess, CoRevokeClassObject,
     IClassFactory, IClassFactory_Impl, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE,
 };
-use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE};
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
 use crate::bindings::Microsoft::Windows::Widgets::Providers::{
     IWidgetProvider, IWidgetProvider_Impl, WidgetActionInvokedArgs, WidgetContext,
-    WidgetContextChangedArgs, WidgetManager, WidgetUpdateRequestOptions,
+    WidgetContextChangedArgs,
 };
-use crate::cards::{self, Size};
+use crate::board;
+use crate::log::log;
 
 /// package/AppxManifest.xml の ClassId と同じ値。
 pub const CLSID_PROVIDER: GUID = GUID::from_u128(0x4bc75d92f2ad4102b8a2269eb9518000);
@@ -26,40 +24,17 @@ pub const CLSID_PROVIDER: GUID = GUID::from_u128(0x4bc75d92f2ad4102b8a2269eb9518
 /// 使われなくなったら終わるための合図 (HANDLE を数で持つ)。
 static SHUTDOWN: OnceLock<usize> = OnceLock::new();
 
-fn data_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Orbit Widgets Prototype")
-}
+/// 持っている間は、このプログラムを終わらせない。
+pub struct KeepAlive;
 
-/// ウィジェット ボードからの呼び出しを記録する (画面が無いので、動いたかはここで見る)。
-pub fn log(text: &str) {
-    let dir = data_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("provider.log"))
-    {
-        let _ = writeln!(file, "{} [{}] {text}", clock(), std::process::id());
-    }
-}
-
-fn clock() -> String {
-    let now = unsafe { GetLocalTime() };
-    format!("{}:{:02}:{:02}", now.wHour, now.wMinute, now.wSecond)
-}
-
-#[implement(IWidgetProvider)]
-struct Provider;
-
-impl Provider {
-    fn new() -> Self {
+impl KeepAlive {
+    pub fn new() -> Self {
         unsafe { CoAddRefServerProcess() };
         Self
     }
 }
 
-impl Drop for Provider {
+impl Drop for KeepAlive {
     fn drop(&mut self) {
         if unsafe { CoReleaseServerProcess() } == 0 {
             if let Some(event) = SHUTDOWN.get() {
@@ -69,88 +44,74 @@ impl Drop for Provider {
     }
 }
 
-fn update(context: &WidgetContext) -> Result<()> {
-    let id = context.Id()?;
-    let kind = context.DefinitionId()?.to_string();
-    let size = Size::from_index(context.Size()?.0);
-    let options = WidgetUpdateRequestOptions::CreateInstance(&id)?;
-    options.SetTemplate(&HSTRING::from(cards::template(&kind, size)))?;
-    options.SetData(&HSTRING::from(cards::sample_data(&kind, size, &clock())))?;
-    WidgetManager::GetDefault()?.UpdateWidget(&options)
-}
+#[implement(IWidgetProvider)]
+struct Provider(#[allow(dead_code)] KeepAlive);
 
-/// 呼び出しと、更新できたかを記録する。更新の失敗はウィジェット ボードへ返さない (次の機会に描き直す)。
-fn handle(call: &str, context: Result<WidgetContext>) {
-    let result = context.and_then(|context| {
-        let what = format!(
-            "{} {} size={}",
-            context.DefinitionId()?,
-            context.Id()?,
-            context.Size()?.0
-        );
-        update(&context).map(|()| what)
-    });
-    match result {
-        Ok(what) => log(&format!("{call}: {what} 更新した")),
-        Err(error) => log(&format!("{call}: 更新できない {error:?}")),
+/// 失敗は記録だけして、ウィジェット ボードへは返さない (次の機会に描き直す)。
+fn handle(call: &str, result: Result<()>) -> Result<()> {
+    if let Err(error) = result {
+        log(&format!("{call}: {error:?}"));
     }
+    Ok(())
 }
 
 impl IWidgetProvider_Impl for Provider_Impl {
     fn CreateWidget(&self, context: Ref<WidgetContext>) -> Result<()> {
-        handle("CreateWidget", context.ok().cloned());
-        Ok(())
+        handle("CreateWidget", context.ok().and_then(board::place))
     }
 
     fn DeleteWidget(&self, id: &HSTRING, _state: &HSTRING) -> Result<()> {
-        log(&format!("DeleteWidget: {id}"));
+        board::remove(id);
         Ok(())
     }
 
     fn OnActionInvoked(&self, args: Ref<WidgetActionInvokedArgs>) -> Result<()> {
-        let args = args.ok()?;
-        let verb = args.Verb()?.to_string();
-        log(&format!("OnActionInvoked: {verb} {}", args.Data()?));
-        open_orbit(if verb.starts_with("calendar") {
-            "calendar"
-        } else {
-            "mail"
-        });
-        Ok(())
+        handle("OnActionInvoked", args.ok().and_then(open))
     }
 
     fn OnWidgetContextChanged(&self, args: Ref<WidgetContextChangedArgs>) -> Result<()> {
+        let context = args.ok().and_then(|args| args.WidgetContext());
         handle(
             "OnWidgetContextChanged",
-            args.ok().and_then(|args| args.WidgetContext()),
-        );
-        Ok(())
+            context.and_then(|context| board::place(&context)),
+        )
     }
 
     fn Activate(&self, context: Ref<WidgetContext>) -> Result<()> {
-        handle("Activate", context.ok().cloned());
-        Ok(())
+        handle("Activate", context.ok().and_then(board::activate))
     }
 
     fn Deactivate(&self, id: &HSTRING) -> Result<()> {
-        log(&format!("Deactivate: {id}"));
+        board::deactivate(id);
         Ok(())
     }
 }
 
-/// 入っている Orbit を開く。
-fn open_orbit(app: &str) {
-    let exe = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Orbit")
-        .join("orbit-desktop.exe");
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// 押された所を、Orbit で開く (src-tauri/src/launch.rs の open_target)。
+fn open(args: &WidgetActionInvokedArgs) -> Result<()> {
+    if args.Verb()? != "open" {
+        return Ok(());
+    }
+    let data: serde_json::Value =
+        serde_json::from_str(&args.Data()?.to_string()).unwrap_or_default();
+    let target = data["target"].as_str().unwrap_or(crate::cards::OPEN_MAIL);
+    // 入っている場所は <Orbit>\widgets\orbit-widgets.exe。
+    let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|path| Some(path.parent()?.parent()?.join("orbit-desktop.exe")))
+    else {
+        return Ok(());
+    };
+    // 引数は 1 つにまとめて渡るので、空白や引用符が混ざっても別の引数にはならない。
     let result = std::process::Command::new(&exe)
-        .arg(format!("--app={app}"))
-        .creation_flags(CREATE_NO_WINDOW)
+        .arg(format!("--open={target}"))
+        // このプログラムと一緒に終わらされないように、切り離して起動する。
+        .creation_flags(windows::Win32::System::Threading::DETACHED_PROCESS.0)
         .spawn();
     if let Err(error) = result {
         log(&format!("Orbit を開けない: {} {error}", exe.display()));
     }
+    Ok(())
 }
 
 #[implement(IClassFactory)]
@@ -170,7 +131,10 @@ impl IClassFactory_Impl for Factory_Impl {
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let provider: IWidgetProvider = Provider::new().into();
+        let provider: IWidgetProvider = Provider(KeepAlive::new()).into();
+        // Orbit の本体は、ログインやカレンダーの表示が変わると、ここだけを呼んで描き直しを頼む
+        // (src-tauri/src/widgets.rs の refresh)。ウィジェット ボードからも、起動のたびに 1 度呼ばれる。
+        board::reload();
         unsafe { provider.query(iid, object).ok() }
     }
 
@@ -192,14 +156,7 @@ pub fn serve() -> Result<()> {
             CLSCTX_LOCAL_SERVER,
             REGCLS_MULTIPLEUSE,
         )?;
-        log(&format!(
-            "起動: {:?}",
-            std::env::args().skip(1).collect::<Vec<_>>()
-        ));
-        match WidgetManager::GetDefault().and_then(|manager| manager.GetWidgetInfos()) {
-            Ok(widgets) => log(&format!("置いてあるウィジェット: {} 個", widgets.len())),
-            Err(error) => log(&format!("置いてあるウィジェットを読めない: {error:?}")),
-        }
+        log("起動");
         WaitForSingleObject(event, INFINITE);
         CoRevokeClassObject(cookie)?;
         log("終了");

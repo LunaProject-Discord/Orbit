@@ -13,8 +13,11 @@ fn main() {}
 
 #[cfg(windows)]
 mod probe {
-    use windows::core::{implement, Interface, Result, GUID, HSTRING};
+    use windows::core::{implement, w, Interface, Result, GUID, HSTRING, PWSTR};
     use windows::ApplicationModel::AppExtensions::AppExtensionCatalog;
+    use windows::Win32::Security::Credentials::{
+        CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
+    };
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
@@ -75,7 +78,31 @@ mod probe {
         }
     }
 
+    /// Orbit の本体 (src-tauri/src/widgets.rs) の代わりに、接続先とログインを渡す。
+    fn login(server_url: &str, token: &str) -> Result<()> {
+        let mut value =
+            format!("{{\"serverUrl\":\"{server_url}\",\"sessionToken\":\"{token}\"}}").into_bytes();
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(w!("jp.lunaproject.orbit/widgets").0.cast_mut()),
+            CredentialBlobSize: value.len() as u32,
+            CredentialBlob: value.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        unsafe { CredWriteW(&credential, 0) }
+    }
+
     pub fn run() {
+        // <結果のファイル> login <接続先> <トークン>
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        if let [command, server_url, token] = args.as_slice() {
+            if command == "login" {
+                report("ログインを渡す", login(server_url, token));
+                write("END");
+                return;
+            }
+        }
         unsafe { RoInitialize(RO_INIT_MULTITHREADED).unwrap() };
         report("ウィジェットの配り手の一覧を読む", list());
         let provider: Option<IWidgetProvider> =
@@ -99,6 +126,8 @@ mod probe {
                 provider.CreateWidget(&context),
             );
         }
+        // ウィジェット ボードを開いている間と同じように、取得と更新が終わるまで持っておく。
+        std::thread::sleep(std::time::Duration::from_secs(6));
         write("END");
     }
 

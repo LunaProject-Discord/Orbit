@@ -125,6 +125,9 @@ export function listenDesktop<T>(
 
 /** 通知が押されたときに届く。開くメールの ID (無ければ受信トレイを開くだけ)。 */
 export const OPEN_MESSAGE_EVENT = "desktop://open-message";
+/** ウィジェットのメールが押されたときの合図。開くメールは TAKE_PENDING_OPEN_MESSAGE_COMMAND で受け取る。 */
+export const MESSAGE_REQUESTED_EVENT = "desktop://message-requested";
+export const TAKE_PENDING_OPEN_MESSAGE_COMMAND = "take_pending_open_message";
 /** アプリ専用の URL (外のブラウザーでのログインからの戻り) で開かれたときに届く。 */
 export const APP_URL_EVENT = "desktop://app-url";
 
@@ -160,6 +163,24 @@ export function setDesktopUnreadCount(count: number): void {
   void invokeDesktop("set_unread_count", {
     count: Math.max(0, Math.min(Math.trunc(count), 99_999)),
   });
+}
+
+/**
+ * Windows のウィジェットに、接続先とログインを渡す (ログアウトしたら sessionToken を空にして呼ぶ)。
+ * ウィジェットの無い OS では、アプリ側が何もしない。
+ */
+export function publishDesktopWidgetSession(session: {
+  serverUrl: string;
+  sessionToken: string;
+}): Promise<null> {
+  return invokeDesktop<null>("publish_widget_session", session);
+}
+
+/** Windows の「予定」のウィジェットに、この端末でのカレンダーの表示 / 非表示と色を渡す。 */
+export function setDesktopWidgetCalendars(
+  calendars: { id: string; visible: boolean; color: string }[],
+): Promise<null> {
+  return invokeDesktop<null>("set_widget_calendars", { calendars });
 }
 
 async function currentWindow() {

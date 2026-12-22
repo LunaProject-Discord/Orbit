@@ -132,12 +132,25 @@ if ($Legacy -ne "") {
   Check-Removed "アンインストール"
 }
 
+# ウィジェットのパッケージは、起動した Orbit が裏で登録する。署名が無くても登録できるよう、開発者モードにする。
+$appModel = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+New-Item -Force $appModel | Out-Null
+Set-ItemProperty $appModel AllowDevelopmentWithoutDevLicense 1 -Type DWord
+$widgetPackage = "LunaProject.OrbitWidgets"
+function Check-Widgets([string]$label) {
+  Check (Test-Path (Join-Path $installDir "widgets\orbit-widgets.exe")) "${label}: ウィジェットのプログラムがある"
+  for ($i = 0; $i -lt 30 -and -not (Get-AppxPackage $widgetPackage); $i++) { Start-Sleep 1 }
+  $result = Get-Content "$env:LOCALAPPDATA\jp.lunaproject.orbit\widgets\registration.txt" -Encoding utf8 -ErrorAction SilentlyContinue
+  Check ($null -ne (Get-AppxPackage $widgetPackage)) "${label}: ウィジェットが登録されている ($result)"
+}
+
 # 2. 何も無い状態から、画面を出して入れる
 Write-Host "== 新しく入れる (画面あり)"
 $recording = Start-Recording "install" 25
 Check ((Run $Setup @()) -eq 0) "新規: インストーラーが成功した"
 Start-Sleep -Seconds 4
 Check ($null -ne (Get-Process -Name "orbit-desktop" -ErrorAction SilentlyContinue)) "新規: 入れた後に Orbit が起動した"
+Check-Widgets "新規"
 Stop-Orbit
 Check-Installed "新規"
 Check (Test-Path (Join-Path $desktop "Orbit Mail.lnk")) "新規: デスクトップに Orbit Mail がある"
@@ -157,6 +170,7 @@ function Reinstall-Over-Running([string]$label, [string[]]$arguments, [string]$p
   Check ($code -eq 0) "${label}: インストーラーが成功した"
   Check ($seconds -lt 60) "${label}: 60 秒以内に終わった ($seconds 秒)"
   Start-Sleep -Seconds 3
+  Check-Widgets $label
   Stop-Orbit
   Check-Installed $label
   $recording.WaitForExit() | Out-Null
@@ -198,6 +212,8 @@ Stop-Orbit
 Run (Join-Path $installDir "uninstall.exe") @("/S") | Out-Null
 Wait-Uninstaller
 Check-Removed "後片付け"
+Check (-not (Get-AppxPackage $widgetPackage)) "後片付け: ウィジェットの登録が消えた"
+Check (-not (Test-Path (Join-Path $installDir "widgets"))) "後片付け: ウィジェットのファイルが消えた"
 
 # ---- 画面とログの書き出し --------------------------------------------------------------------------------
 Add-Type -AssemblyName System.Drawing

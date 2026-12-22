@@ -170,11 +170,13 @@ vi.mock("@/lib/calendar/notifications/web-bridge", () => ({
 vi.mock("@/lib/desktop/reminders", () => ({
   createDesktopReminderBridge: () => fakeBridge("desktop"),
   listenDesktopOpenEvent: () => () => {},
+  listenDesktopCalendarUrl: () => () => {},
   listenDesktopCalendarAction: () => () => {},
 }));
 vi.mock("@/lib/native/reminders", () => ({
   createNativeReminderBridge: () => fakeBridge("native"),
   listenNativeCalendarOpen: () => () => {},
+  parseNativeCalendarUrl: () => null,
 }));
 
 const {

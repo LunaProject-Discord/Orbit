@@ -10,7 +10,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
   <Identity Name="LunaProject.OrbitWidgets" Publisher="__PUBLISHER__" Version="__VERSION__" ProcessorArchitecture="neutral" />
   <Properties>
-    <DisplayName>Orbit (試作)</DisplayName>
+    <DisplayName>Orbit</DisplayName>
     <PublisherDisplayName>Luna Project</PublisherDisplayName>
     <Logo>assets\StoreLogo.png</Logo>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
@@ -27,7 +27,7 @@
   </Capabilities>
   <Applications>
     <Application Id="OrbitWidgets" Executable="orbit-widgets.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
-      <uap:VisualElements AppListEntry="none" DisplayName="Orbit (試作)" Description="Orbit のウィジェット" BackgroundColor="transparent"
+      <uap:VisualElements AppListEntry="none" DisplayName="Orbit" Description="Orbit のウィジェット" BackgroundColor="transparent"
         Square150x150Logo="assets\Square150x150Logo.png" Square44x44Logo="assets\Square44x44Logo.png" />
       <Extensions>
         <com:Extension Category="windows.comServer">
@@ -38,7 +38,7 @@
           </com:ComServer>
         </com:Extension>
         <uap3:Extension Category="windows.appExtension">
-          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="Orbit (試作)" Id="OrbitWidgets" PublicFolder="assets">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="Orbit" Id="OrbitWidgets" PublicFolder="assets">
             <uap3:Properties>
               <WidgetProvider>
                 <ProviderIcons>

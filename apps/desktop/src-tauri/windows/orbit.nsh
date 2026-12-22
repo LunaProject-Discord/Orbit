@@ -218,6 +218,27 @@ Var OrbitTick
   ${EndIf}
 !macroend
 
+; ウィジェットのプログラム (widgets\orbit-widgets.exe) を置き換えられる (消せる) 状態にする。
+; ウィジェット ボードを開いていると動いていて、終わらせてもすぐ起動し直されることがあるので、
+; 終わらせたら exe を先に消しておく (この後で新しいものを置く)。使っている DLL も、これで手放される。
+!macro ORBIT_FREE_WIDGETS
+  ${If} ${FileExists} "$INSTDIR\widgets\orbit-widgets.exe"
+    StrCpy $R2 0
+    ${DoWhile} $R2 < 10
+      nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "orbit-widgets.exe"'
+      Pop $R0
+      Delete "$INSTDIR\widgets\orbit-widgets.exe"
+      ${IfNot} ${FileExists} "$INSTDIR\widgets\orbit-widgets.exe"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R2 $R2 + 1
+      Sleep 300
+    ${Loop}
+    !insertmacro ORBIT_LOG "widgets: freed (try $R2)"
+  ${EndIf}
+  ClearErrors
+!macroend
+
 ; ---- ショートカット --------------------------------------------------------------------------------
 ; ショートカットには、そのアプリのウィンドウと同じ AppUserModelID を付ける。Windows の通知とタスクバーの
 ; まとまりは、この ID のショートカットの名前とアイコンを使う。メールはアプリの識別子 (通知もこの ID)、
@@ -674,6 +695,12 @@ Var OrbitTick
 !macro NSIS_HOOK_PREUNINSTALL
   ; 自動更新 (/UPDATE) では消さない (すぐ入れ直すので、選んだ既定のアプリをそのまま保つ)。
   ${If} $UpdateMode <> 1
+    ; ウィジェットの登録と、ウィジェットへ渡したログインを消す (src/widgets.rs の unregister)。
+    ${If} ${FileExists} "$INSTDIR\widgets\package\AppxManifest.xml"
+      nsExec::Exec /TIMEOUT=30000 '"$INSTDIR\${MAINBINARYNAME}.exe" --unregister-widgets'
+      Pop $R0
+      !insertmacro ORBIT_LOG "uninstall: unregister widgets exit $R0"
+    ${EndIf}
     DeleteRegValue SHCTX "Software\RegisteredApplications" "${ORBIT_REGISTERED_NAME}"
     DeleteRegKey SHCTX "${MANUPRODUCTKEY}\Capabilities"
     DeleteRegKey SHCTX "Software\Classes\${ORBIT_MAILTO_PROGID}"

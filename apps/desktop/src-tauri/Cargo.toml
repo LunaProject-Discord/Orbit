@@ -60,6 +60,11 @@ windows = { version = "0.62", features = [
   "Win32_System_SystemInformation",
   # Orbit を既定のアプリにしたか (src/default_apps.rs)。
   "Win32_System_Registry",
+  # ウィジェットへのログインの受け渡しと、パッケージの登録 (src/widgets.rs)。
+  "ApplicationModel",
+  "Foundation_Metadata",
+  "Management_Deployment",
+  "Win32_Security_Credentials",
 ] }
 
 # キャッシュを使わない再読み込み (src/browser.rs)。版は Tauri (wry) が使っているものと合わせる。

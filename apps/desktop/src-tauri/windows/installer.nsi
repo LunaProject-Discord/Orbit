@@ -434,6 +434,7 @@ Section Install
   ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
   !insertmacro ORBIT_LOG "install: freeing main binary"
   !insertmacro ORBIT_FREE_MAIN_BINARY
+  !insertmacro ORBIT_FREE_WIDGETS
   !insertmacro ORBIT_LOG "install: main binary free"
 
   ; 旧名 (Orbit Mail) と MSI 版を取り除く (windows/orbit.nsh)
@@ -591,6 +592,7 @@ Section Uninstall
 
   ; 動いている Orbit は確認を出さずに終わらせる (windows/orbit.nsh)
   !insertmacro ORBIT_FREE_MAIN_BINARY
+  !insertmacro ORBIT_FREE_WIDGETS
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

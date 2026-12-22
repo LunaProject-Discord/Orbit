@@ -40,6 +40,7 @@ import { currentDateStyle } from "@/lib/date-format-settings";
 import { isDesktopApp } from "@/lib/desktop/app";
 import { subscribeEvents } from "@/lib/events";
 import { isNativeApp } from "@/lib/native/app";
+import type { NativeCalendarMessage } from "@/lib/native/reminders";
 import {
   calendarNotificationsEnabled,
   currentNotificationStatus,
@@ -68,6 +69,21 @@ import { deviceId } from "@/lib/sync-status";
  * - 設定 (終日の既定・内容を出すか) は lib/calendar/notification-settings.ts の置き場を読み、
  *   設定画面で変わったらすぐに組み直す。古いサーバー (設定の項目が無い) では予約しない。
  */
+
+/** アプリ専用の URL (予定の通知やウィジェット) で開いてほしい所へ移る。 */
+function openCalendarMessage(message: NativeCalendarMessage): void {
+  if (message.type === "open-event") {
+    openCalendarEvent(
+      toCalendarEventTarget(message.eventId, message.recurrenceId),
+    );
+  } else if (message.type === "new-event") {
+    openNewCalendarEvent();
+  } else if (message.type === "open-date") {
+    openCalendarDate(message);
+  } else {
+    openCalendarEvent(null);
+  }
+}
 
 type BridgeKind = "desktop" | "native" | "web";
 
@@ -455,8 +471,18 @@ export class CalendarNotificationRuntime {
       // 中身は take_pending_open_event で受け取る (lib/desktop/reminders.ts)。
       let cancelledDesktop = false;
       const removers: (() => void)[] = [];
-      void import("@/lib/desktop/reminders").then(
-        ({ listenDesktopOpenEvent, listenDesktopCalendarAction }) => {
+      void Promise.all([
+        import("@/lib/desktop/reminders"),
+        import("@/lib/native/reminders"),
+      ]).then(
+        ([
+          {
+            listenDesktopOpenEvent,
+            listenDesktopCalendarAction,
+            listenDesktopCalendarUrl,
+          },
+          { parseNativeCalendarUrl },
+        ]) => {
           const stops = [
             listenDesktopOpenEvent((target) =>
               openCalendarEvent(
@@ -466,6 +492,10 @@ export class CalendarNotificationRuntime {
             listenDesktopCalendarAction((payload) =>
               this.respondFromNotification(payload),
             ),
+            listenDesktopCalendarUrl((url) => {
+              const message = parseNativeCalendarUrl(url);
+              if (message) openCalendarMessage(message);
+            }),
           ];
           if (cancelledDesktop) for (const stop of stops) stop();
           else removers.push(...stops);
@@ -484,19 +514,7 @@ export class CalendarNotificationRuntime {
       let remove: (() => void) | null = null;
       void import("@/lib/native/reminders").then(
         ({ listenNativeCalendarOpen }) => {
-          const stop = listenNativeCalendarOpen((message) => {
-            if (message.type === "open-event") {
-              openCalendarEvent(
-                toCalendarEventTarget(message.eventId, message.recurrenceId),
-              );
-            } else if (message.type === "new-event") {
-              openNewCalendarEvent();
-            } else if (message.type === "open-date") {
-              openCalendarDate(message);
-            } else {
-              openCalendarEvent(null);
-            }
-          });
+          const stop = listenNativeCalendarOpen(openCalendarMessage);
           if (cancelled) stop();
           else remove = stop;
         },
