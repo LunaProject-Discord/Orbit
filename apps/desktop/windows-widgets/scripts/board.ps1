@@ -36,6 +36,9 @@ function Elements([string]$label) {
 }
 
 Add-AppxPackage -Register "$Build/package/AppxManifest.xml" -ExternalLocation $installDir
+# 初めてのサインインの設定の画面が前に出ていれば、閉じる。
+Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
 Shoot "desktop"
 
 function Find-Item([string]$pattern) {

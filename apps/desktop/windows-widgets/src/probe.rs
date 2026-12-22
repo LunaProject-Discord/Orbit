@@ -60,10 +60,6 @@ mod probe {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED).unwrap() };
         report("ウィジェットの配り手の一覧を読む", list());
         report(
-            "IWidgetProvider の橋渡しを登録する",
-            crate::proxy::register(),
-        );
-        report(
             "ウィジェットの管理 (WidgetManager) を使う",
             WidgetManager::GetDefault().and_then(|manager| manager.GetWidgetIds()),
         );
