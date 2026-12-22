@@ -1,0 +1,65 @@
+# 登録と呼び出しを確かめる (CI 用。証明書を信頼に足すので、手元の PC では動かさない)。
+#   pwsh check.ps1 -Build <build.ps1 の書き出し先> -Setup <Orbit の NSIS のインストーラー>
+param(
+  [Parameter(Mandatory = $true)][string]$Build,
+  [Parameter(Mandatory = $true)][string]$Setup
+)
+$ErrorActionPreference = "Stop"
+if (-not $env:CI) { throw "CI でだけ動かします" }
+$installDir = Join-Path $env:LOCALAPPDATA "Orbit"
+$providerLog = Join-Path $env:LOCALAPPDATA "Orbit Widgets Prototype\provider.log"
+$name = "LunaProject.OrbitWidgets"
+$failures = @()
+function Check([bool]$ok, [string]$what) {
+  if ($ok) { Write-Host "OK: $what" } else { Write-Host "NG: $what"; $script:failures += $what }
+}
+function Show-Log {
+  if (Test-Path $providerLog) { Get-Content $providerLog | ForEach-Object { Write-Host "  log: $_" }; Remove-Item $providerLog }
+  else { Write-Host "  log: 無し" }
+}
+function Probe([string]$label) {
+  $output = & "$Build/orbit-widgets-probe.exe" 2>&1 | Out-String
+  Write-Host $output
+  Check ($LASTEXITCODE -eq 0) "${label}: ウィジェットの配り手を呼べた"
+  Check ($output -match $name) "${label}: 配り手の一覧にある"
+  Start-Sleep -Seconds 2
+  Check (-not (Get-Process orbit-widgets -ErrorAction SilentlyContinue)) "${label}: 使われなくなったら終わる"
+  Show-Log
+}
+function Register([scriptblock]$command) {
+  try { & $command; return $true } catch { Write-Host "  $($_.Exception.Message)"; return $false }
+}
+
+Write-Host "== この PC"
+Get-ComputerInfo OsName, OsVersion | Format-List | Out-String | Write-Host
+Get-AppxPackage | Where-Object { $_.Name -match "Widget|WebExperience|WindowsAppRuntime" } | ForEach-Object { Write-Host "  $($_.PackageFullName)" }
+Write-Host "  開発者モード: $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense)"
+
+Write-Host "== 今のインストーラー (NSIS) で Orbit を入れ、その場所に登録する"
+Start-Process $Setup -ArgumentList "/S" -Wait
+Check (Test-Path "$installDir\orbit-desktop.exe") "Orbit が入った"
+Copy-Item "$Build/orbit-widgets.exe", "$Build/Microsoft.Windows.Widgets.dll", "$Build/orbit-widgets.msix" $installDir
+
+Write-Host "== 1. 証明書を信頼していないとき"
+Check (-not (Register { Add-AppxPackage -Path "$installDir\orbit-widgets.msix" -ExternalLocation $installDir })) "登録は断られる"
+
+Write-Host "== 2. 証明書を信頼したとき"
+Import-Certificate "$Build/orbit-widgets.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Check (Register { Add-AppxPackage -Path "$installDir\orbit-widgets.msix" -ExternalLocation $installDir }) "登録できる"
+Get-AppxPackage $name | Format-List PackageFullName, InstallLocation, SignatureKind, Status | Out-String | Write-Host
+Probe "署名あり"
+Get-AppxPackage $name | Remove-AppxPackage
+Check (-not (Get-AppxPackage $name)) "登録を外せる"
+Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -EQ "CN=Luna Project Orbit Prototype" | Remove-Item
+
+Write-Host "== 3. 署名なし + 開発者モード"
+$key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+New-Item -Force $key | Out-Null
+Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 1 -Type DWord
+if (Register { Add-AppxPackage -Register "$Build/package/AppxManifest.xml" -ExternalLocation $installDir }) {
+  Check $true "開発者モードなら、証明書なしで登録できる"
+  Probe "開発者モード"
+  Get-AppxPackage $name | Remove-AppxPackage
+} else { Write-Host "情報: 開発者モードでも登録できない" }
+
+if ($failures.Count -gt 0) { Write-Host "NG が $($failures.Count) 件"; exit 1 }
