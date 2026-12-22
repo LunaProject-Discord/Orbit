@@ -5,9 +5,11 @@ import android.appwidget.AppWidgetProvider;
 /** ウィジェットの種類。 */
 enum WidgetKind {
     MAIL("mail", MailWidget.class),
-    AGENDA("agenda", AgendaWidget.class);
+    AGENDA("agenda", AgendaWidget.class),
+    /** 「予定」と同じ内容から 1 件を選ぶので、控えも同じものを使う。 */
+    NEXT_EVENT("agenda", NextEventWidget.class);
 
-    /** 控え (WidgetStore) の名前。 */
+    /** 控え (WidgetStore) の名前。同じ名前の種類は、取得した内容を共有する。 */
     final String key;
     final Class<? extends AppWidgetProvider> provider;
 

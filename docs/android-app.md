@@ -22,7 +22,7 @@ Orbit Mail の Android アプリ (`apps/mobile`) のビルド、プッシュ通�
 | `apps/web/src/lib/native/` | アプリの中でだけ動く処理 (起動画面、戻るボタン、テーマ、通知) |
 | `apps/mobile/android/app/src/main/java/…/OrbitMessagingService.java` ほか | 通知の組み立て (`MailNotifications`) と、通知のボタン・返信欄の処理 (`NotificationActionReceiver`) |
 | `apps/mobile/android/app/src/main/java/…/ReminderScheduler.java` ほか | 予定の通知 (リマインダーの予約 `ReminderScheduler`・`ReminderReceiver`・`BootReceiver`、組み立て `CalendarNotifications`、出欠ボタン `EventActionReceiver`) |
-| `apps/mobile/android/app/src/main/java/…/Widgets.java` ほか | ホーム画面のウィジェット (更新 `Widgets`、取得 `WidgetApi`、控え `WidgetStore`、見た目 `MailWidget`・`AgendaWidget`・`WidgetViews`) |
+| `apps/mobile/android/app/src/main/java/…/Widgets.java` ほか | ホーム画面のウィジェット (更新 `Widgets`、取得 `WidgetApi`、控え `WidgetStore`、見た目 `MailWidget`・`AgendaWidget`・`NextEventWidget`・`WidgetViews`) |
 | `.github/workflows/android.yml` | GitHub Actions でのビルド |
 
 ## 1. GitHub Actions でビルドする (いちばん手軽)
@@ -205,12 +205,21 @@ Calendar アプリ (`jp.lunaproject.orbit.calendar`) ができるまでは、Mai
 
 ## ホーム画面のウィジェット
 
-「メール」と「予定」の 2 種類があります。ホーム画面の何も無い所を長押しし、**ウィジェット → Orbit Mail** から置きます。大きさを変えると、表示が 3 段階で切り替わります。
+「メール」「予定」「次の予定」の 3 種類があります。ホーム画面の何も無い所を長押しし、**ウィジェット → Orbit Mail** から置きます。大きさを変えると、表示が切り替わります。
 
 | 種類 | 小 | 中 | 大 |
 | --- | --- | --- | --- |
 | メール | 未読の数と最新の 1 通 | 新着メールの一覧 (1 行ずつ) | 本文の冒頭まで出す一覧 |
 | 予定 | 今日の日付と次の予定 | 日付と、これから 2 週間の予定の一覧 | 今月のカレンダーと予定の一覧 |
+
+「次の予定」は、次の 1 件だけを開始までの時間と一緒に出す小さなウィジェットです (高さ 1 マスにもできます)。
+
+- 残りが 1 時間以下になると、「あと 24:31」のように 1 秒ごとに減る表示になります。それより先は「約 3 時間後」「明日」のように出ます。
+- 予定が始まると「進行中」になり、終わるか、次の予定の 15 分前になると次の予定に替わります。
+- 終日の予定と 24 時間以上続く予定は、時刻のある予定を隠さないよう後回しにします。誕生日と祝日は出しません。
+- 会議のリンクがあれば「会議に参加」、場所があれば「地図」のボタンが付きます (幅が狭いときは 1 つだけで、会議を優先します)。場所に URL が書いてあれば「リンクを開く」になります。ほかの所を押すと、その予定を開きます。
+
+どのウィジェットにも共通すること:
 
 - 「メール」は、全アカウントの受信トレイの新しい順に 15 件までです (会話は 1 行にまとめます)。
 - 行を押すとそのメールや予定が、見出しを押すと受信トレイやカレンダーが開きます。右上 (予定の中は左下) のボタンで、メールや予定を作れます。
