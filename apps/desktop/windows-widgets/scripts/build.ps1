@@ -51,6 +51,6 @@ $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUs
   -FriendlyName "Orbit widgets prototype" -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddMonths(6) `
   -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
 Exec { & (Join-Path $tools.DirectoryName "signtool.exe") sign /fd SHA256 /sha1 $certificate.Thumbprint $msix }
-Export-Certificate $certificate (Join-Path $Out "orbit-widgets.cer") | Out-Null
+Export-Certificate -Cert $certificate -FilePath (Join-Path $Out "orbit-widgets.cer") | Out-Null
 Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -DeleteKey
 Get-ChildItem $Out | Format-Table Name, Length
