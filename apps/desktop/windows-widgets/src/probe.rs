@@ -33,7 +33,8 @@ mod probe {
 
     impl IWidgetContext_Impl for Context_Impl {
         fn Id(&self) -> Result<HSTRING> {
-            Ok("probe-widget".into())
+            // ウィジェットごとに違う ID にする。
+            Ok(format!("probe-{}", self.0).into())
         }
         fn DefinitionId(&self) -> Result<HSTRING> {
             Ok(self.0.into())

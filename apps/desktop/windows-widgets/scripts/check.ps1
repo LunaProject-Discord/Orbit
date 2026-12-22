@@ -33,7 +33,7 @@ function Invoke-Probe([string]$label, [string]$arguments) {
   $result = Join-Path $env:RUNNER_TEMP "probe-$label.txt"
   Invoke-CommandInDesktopPackage -PackageFamilyName (Get-AppxPackage $name).PackageFamilyName -AppId OrbitWidgets `
     -Command "$installDir\orbit-widgets-probe.exe" -Args "`"$result`" $arguments"
-  for ($i = 0; $i -lt 20 -and -not ((Test-Path $result) -and (Get-Content $result -Raw) -match "END"); $i++) { Start-Sleep 1 }
+  for ($i = 0; $i -lt 20 -and -not ((Test-Path $result) -and (Get-Content $result -Raw) -cmatch "(?m)^END"); $i++) { Start-Sleep 1 }
   $output = if (Test-Path $result) { Get-Content $result -Raw } else { "NG: 結果が無い" }
   Write-Host $output
   return $output
