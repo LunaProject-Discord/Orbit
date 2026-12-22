@@ -226,9 +226,12 @@ export async function nativePushOffStatus(): Promise<NativePushStatus> {
   }
 }
 
-/** 通知が押されたときに、開くメールの ID (無ければ null) を受け取る。戻り値の関数で解除する。 */
+/**
+ * 通知が押されたときに、開くメールの ID (無ければ null) を受け取る。戻り値の関数で解除する。
+ * ホーム画面のウィジェットも通知と同じ形で開き、選んだフォルダの画面の URL を path に添える。
+ */
 export function onNativePushOpen(
-  listener: (messageId: string | null) => void,
+  listener: (messageId: string | null, path: unknown) => void,
 ): () => void {
   let cancelled = false;
   let remove: (() => void) | null = null;
@@ -241,12 +244,13 @@ export function onNativePushOpen(
         "pushNotificationActionPerformed",
         (action) => {
           const data = action.notification.data as
-            | { messageId?: unknown }
+            | { messageId?: unknown; path?: unknown }
             | undefined;
           listener(
             typeof data?.messageId === "string" && data.messageId
               ? data.messageId
               : null,
+            data?.path,
           );
         },
       );

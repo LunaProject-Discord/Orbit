@@ -62,6 +62,7 @@ final class WidgetViews {
     static final int REQUEST_EVENT_ROW = 0x57490005;
     static final int REQUEST_NEXT_LINK = 0x57490006;
     static final int REQUEST_NEXT_MAP = 0x57490007;
+    static final int REQUEST_CHOOSE_FOLDER = 0x5749000B;
 
     /** 置いてある大きさごとに作る数の上限 (ウィジェットの更新で送れる量に限りがある)。 */
     private static final int MAX_EXACT_SIZES = 4;
@@ -140,12 +141,11 @@ final class WidgetViews {
     // 状態の文
     // -----------------------------------------------------------------------
 
-    /** 内容の代わりに出す文 (ログインしていない、まだ取得していないなど)。内容を出せるなら null。 */
     static String message(Context context, WidgetKind kind, JSONObject data) {
         return message(context, kind.key, data);
     }
 
-    /** key は控え (WidgetStore) の名前。 */
+    /** 内容の代わりに出す文 (ログインしていない、まだ取得していないなど)。内容を出せるなら null。 */
     static String message(Context context, String key, JSONObject data) {
         WidgetStore.Status status = WidgetStore.status(context, key);
         if (!SharedConfig.load(context).usable() || status == WidgetStore.Status.UNAUTHORIZED) {
@@ -155,6 +155,8 @@ final class WidgetViews {
         switch (status) {
             case UNSUPPORTED:
                 return context.getString(R.string.widget_unsupported);
+            case MISSING:
+                return context.getString(R.string.widget_source_missing);
             case FAILED:
                 return context.getString(R.string.widget_failed);
             default:
@@ -261,6 +263,11 @@ final class WidgetViews {
     // 押したときに開く先
     // -----------------------------------------------------------------------
 
+    /** ウィジェットごとに中身の違う PendingIntent の番号 (同じ番号だと、あとから描いた方の中身で上書きされる)。 */
+    static int requestFor(int requestCode, int widgetId) {
+        return requestCode + (widgetId << 16);
+    }
+
     static PendingIntent activity(Context context, int requestCode, Intent intent) {
         return PendingIntent.getActivity(
             context,
@@ -282,10 +289,12 @@ final class WidgetViews {
 
     /**
      * メールを開くときの extras。新着メールの通知を押したときと同じ形で、画面が messageId のメールを開く
-     * (MailNotifications.base)。messageId が空なら受信トレイを開く。
+     * (MailNotifications.base)。messageId が空なら一覧だけを開く。path は開くフォルダの画面の URL
+     * (サーバーの応答の source.path) で、null なら全アカウントの受信トレイ。
      */
-    static Intent mailExtras(Intent intent, String messageId) {
-        return intent.putExtra("google.message_id", "widget:" + messageId).putExtra("messageId", messageId);
+    static Intent mailExtras(Intent intent, String messageId, String path) {
+        intent.putExtra("google.message_id", "widget:" + messageId).putExtra("messageId", messageId);
+        return path == null ? intent : intent.putExtra("path", path);
     }
 
     // -----------------------------------------------------------------------

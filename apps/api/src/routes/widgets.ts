@@ -16,6 +16,8 @@ import {
   mailboxes,
   messageMailboxes,
   messages,
+  type UnifiedFilters,
+  type UnifiedScope,
   userSettings,
 } from "@orbit/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
@@ -24,7 +26,18 @@ import { z } from "zod";
 import type { AppEnv, RouteDeps } from "../context.js";
 import { readDateFormat } from "../lib/settings.js";
 import { isThreadHead, threadInMailbox } from "../lib/threads.js";
+import {
+  loadUnifiedFolder,
+  unifiedHeads,
+  unifiedUnreadCount,
+} from "../lib/unified.js";
 import { mergedKind, widgetCalendarColors } from "../lib/widget-colors.js";
+import {
+  describeWidgetSource,
+  listWidgetSources,
+  type WidgetSourceKey,
+  widgetSourceKey,
+} from "../lib/widget-sources.js";
 import {
   type EventRangeQuery,
   eventsInRange,
@@ -40,6 +53,8 @@ import {
 
 const mailQuery = z.object({
   limit: z.coerce.number().int().min(1).max(30).default(15),
+  /** 出すフォルダ。省略すると、全アカウントの受信トレイ。 */
+  source: widgetSourceKey.optional(),
 });
 
 /** 予定を一度に読む日数の上限。 */
@@ -74,6 +89,85 @@ async function loadDateFormat(db: Database, userId: string) {
   return {
     ...readDateFormats(row?.dateFormat),
     listDate: readDateFormat(row?.dateFormat)?.listDate ?? "auto",
+  };
+}
+
+/** スター付きの一覧と同じ、ごみ箱と迷惑メールを除く全フォルダのスター付きのメール。 */
+const STARRED = {
+  scope: { all: true, roles: [], mailboxIds: [] },
+  filters: {
+    version: 2,
+    root: {
+      type: "group",
+      match: "all",
+      children: [{ type: "flag", flag: "flagged", negate: false }],
+    },
+  },
+} satisfies { scope: UnifiedScope; filters: UnifiedFilters };
+
+const mailColumns = {
+  id: messages.id,
+  subject: messages.subject,
+  from: messages.from,
+  to: messages.to,
+  snippet: messages.snippet,
+  receivedAt: messages.receivedAt,
+  role: mailboxes.specialUse,
+};
+
+/** フォルダの未読数と、会話ごとに 1 件の新しいメール。 */
+async function loadMail(
+  db: Database,
+  userId: string,
+  source: WidgetSourceKey,
+  limit: number,
+) {
+  if (source.kind === "starred" || source.kind === "unified") {
+    const folder =
+      source.kind === "starred"
+        ? STARRED
+        : await loadUnifiedFolder(db, userId, source.id);
+    if (!folder) return { unreadCount: 0, rows: [] };
+    const [unreadCount, rows] = await Promise.all([
+      unifiedUnreadCount(db, userId, folder),
+      db
+        .select({ ...mailColumns, seen: sql<boolean>`heads.t_seen` })
+        .from(messages)
+        .innerJoin(unifiedHeads(userId, folder), sql`heads.id = ${messages.id}`)
+        .innerJoin(mailboxes, sql`${mailboxes.id} = heads.mailbox_id`)
+        .where(sql`heads.rn = 1`)
+        .orderBy(desc(messages.receivedAt), desc(messages.id))
+        .limit(limit),
+    ]);
+    return { unreadCount, rows };
+  }
+  const shown = and(
+    eq(accounts.userId, userId),
+    source.kind === "mailbox"
+      ? eq(mailboxes.id, source.id)
+      : eq(mailboxes.specialUse, "inbox"),
+  );
+  const [[unread], rows] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(messageMailboxes)
+      .innerJoin(mailboxes, eq(mailboxes.id, messageMailboxes.mailboxId))
+      .innerJoin(accounts, eq(accounts.id, mailboxes.accountId))
+      .innerJoin(messages, eq(messages.id, messageMailboxes.messageId))
+      .where(and(shown, eq(messages.seen, false))),
+    db
+      .select({ ...mailColumns, thread: threadInMailbox })
+      .from(messages)
+      .innerJoin(messageMailboxes, eq(messageMailboxes.messageId, messages.id))
+      .innerJoin(mailboxes, eq(mailboxes.id, messageMailboxes.mailboxId))
+      .innerJoin(accounts, eq(accounts.id, messages.accountId))
+      .where(and(shown, isThreadHead))
+      .orderBy(desc(messages.receivedAt), desc(messages.id))
+      .limit(limit),
+  ]);
+  return {
+    unreadCount: unread?.count ?? 0,
+    rows: rows.map(({ thread, ...row }) => ({ ...row, seen: thread.seen })),
   };
 }
 
@@ -192,60 +286,48 @@ async function eventItems(
 export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
   const app = new Hono<AppEnv>();
 
-  /** 全アカウントの受信トレイの未読数と、新しいメール (会話ごとに 1 件)。 */
+  /**
+   * 未読数と、新しいメール (会話ごとに 1 件)。source を省くと、全アカウントの受信トレイ。
+   * source を渡したときだけ、見出しと開く画面 (source) を添える。端末は、これが無ければ
+   * 「フォルダを選ぶ機能の無い古いサーバー」と見分ける。
+   */
   app.get("/mail", zValidator("query", mailQuery), async (c) => {
-    const { limit } = c.req.valid("query");
+    const { limit, source } = c.req.valid("query");
     const userId = c.var.user.id;
-    const inbox = and(
-      eq(accounts.userId, userId),
-      eq(mailboxes.specialUse, "inbox"),
-    );
-    const [dateFormat, [unread], rows] = await Promise.all([
+    const described = source
+      ? await describeWidgetSource(db, userId, source)
+      : undefined;
+    if (described === null) return c.json({ error: "source_not_found" }, 404);
+    const [dateFormat, { unreadCount, rows }] = await Promise.all([
       loadDateFormat(db, userId),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(messageMailboxes)
-        .innerJoin(mailboxes, eq(mailboxes.id, messageMailboxes.mailboxId))
-        .innerJoin(accounts, eq(accounts.id, mailboxes.accountId))
-        .innerJoin(messages, eq(messages.id, messageMailboxes.messageId))
-        .where(and(inbox, eq(messages.seen, false))),
-      db
-        .select({
-          id: messages.id,
-          subject: messages.subject,
-          from: messages.from,
-          snippet: messages.snippet,
-          receivedAt: messages.receivedAt,
-          thread: threadInMailbox,
-        })
-        .from(messages)
-        .innerJoin(
-          messageMailboxes,
-          eq(messageMailboxes.messageId, messages.id),
-        )
-        .innerJoin(mailboxes, eq(mailboxes.id, messageMailboxes.mailboxId))
-        .innerJoin(accounts, eq(accounts.id, messages.accountId))
-        .where(and(inbox, isThreadHead))
-        .orderBy(desc(messages.receivedAt), desc(messages.id))
-        .limit(limit),
+      loadMail(db, userId, source ?? { kind: "inbox" }, limit),
     ]);
     return c.json({
-      unreadCount: unread?.count ?? 0,
+      ...(source && described
+        ? { source: { key: c.req.query("source"), ...described } }
+        : {}),
+      unreadCount,
       messages: rows.map((row) => {
-        const sender = row.from[0];
+        // 送信済みでは、画面の一覧と同じく宛先を出す。
+        const person = (row.role === "sent" ? row.to : row.from)[0];
         return {
           id: row.id,
-          from: sender?.name?.trim() || sender?.address || "",
+          from: person?.name?.trim() || person?.address || "",
           subject: row.subject,
           snippet: (row.snippet ?? "").slice(0, MAX_SNIPPET),
           receivedAt: row.receivedAt,
-          // 一覧と同じく、会話のうち受信トレイにある分がすべて既読なら既読。
-          seen: row.thread.seen,
+          // 一覧と同じく、会話のうちこのフォルダにある分がすべて既読なら既読。
+          seen: row.seen,
         };
       }),
       dateFormat,
     });
   });
+
+  /** 「メール」のウィジェットに出せるフォルダ (選ぶ画面に、この順で並べる)。 */
+  app.get("/mail/sources", async (c) =>
+    c.json({ groups: await listWidgetSources(db, c.var.user.id) }),
+  );
 
   /**
    * 期間内の予定 (始まる順)。自分が不参加と返事をした予定は除く。

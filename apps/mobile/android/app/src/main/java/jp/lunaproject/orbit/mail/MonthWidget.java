@@ -73,9 +73,12 @@ public class MonthWidget extends AppWidgetProvider {
         return moved == null ? WidgetMonth.of(today) : moved;
     }
 
-    /** 控え (WidgetStore) の名前。月ごとに分ける。 */
+    /** 控え (WidgetStore) の名前の先頭。 */
+    static final String DATA_PREFIX = "month:";
+
+    /** 控えの名前。月ごとに分ける。 */
     static String key(WidgetMonth month) {
-        return WidgetKind.MONTH.key + ":" + month.id();
+        return DATA_PREFIX + month.id();
     }
 
     /** 描くのに使う内容。大きさごとに同じものを使う。 */

@@ -273,6 +273,29 @@ export function parseRoute(url: string): MailRoute {
   return route;
 }
 
+/** 一覧の場所 (どのフォルダを出しているか)。 */
+export type MailPlace = Pick<
+  MailRoute,
+  "accountId" | "mailboxId" | "unifiedId" | "special"
+>;
+
+/**
+ * ホーム画面のウィジェットから渡された URL のうち、一覧の場所だけを読み取る。
+ * 無い (通知や古いサーバー) か、メールの一覧でなければ、すべての受信トレイ。
+ */
+export function mailPlaceOf(path: unknown): MailPlace {
+  const route =
+    typeof path === "string" && isMailPath(path)
+      ? parseRoute(path)
+      : emptyRoute;
+  return {
+    accountId: route.accountId,
+    mailboxId: route.mailboxId,
+    unifiedId: route.unifiedId,
+    special: route.special === "starred" ? route.special : null,
+  };
+}
+
 /**
  * 画面の状態を URL (パスと ? 以降) にする。何も選んでいなければ "/mail"。
  * 同じ状態は必ず同じ文字列になるので、文字列どうしを比べて変化を判定できる。

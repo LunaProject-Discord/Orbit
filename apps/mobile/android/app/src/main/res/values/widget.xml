@@ -42,4 +42,10 @@
     </style>
 
     <dimen name="widget_radius">24dp</dimen>
+
+    <!-- 表示するフォルダを選ぶ画面 (MailWidgetConfigActivity)。values-night にも同じものがある。 -->
+    <style name="WidgetConfigTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:colorAccent">@color/widget_accent</item>
+    </style>
 </resources>

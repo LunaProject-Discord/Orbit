@@ -39,6 +39,7 @@ import {
   NOTIFICATION_ACTIONS,
 } from "@/lib/notification-actions";
 import { setPageUnread } from "@/lib/page-title";
+import { type MailPlace, mailPlaceOf } from "@/lib/route";
 import { apiUrl, serviceWorkerScriptUrl } from "@/lib/server-url";
 import { deviceId } from "@/lib/sync-status";
 
@@ -487,13 +488,17 @@ export function onNotificationAction(
 
 /**
  * 通知が押されたときに、開くメールを受け取る (サービスワーカーからの知らせ)。
- * 戻り値の関数で解除する。
+ * place は後ろに出す一覧の場所で、Android のウィジェットからはそこで選んだフォルダ、
+ * 通知からはすべての受信トレイ。戻り値の関数で解除する。
  */
 export function onNotificationOpen(
-  listener: (messageId: string | null) => void,
+  listener: (messageId: string | null, place: MailPlace) => void,
 ): () => void {
-  const check = (messageId: string | null) =>
-    listener(messageId && MESSAGE_ID.test(messageId) ? messageId : null);
+  const check = (messageId: string | null, path?: unknown) =>
+    listener(
+      messageId && MESSAGE_ID.test(messageId) ? messageId : null,
+      mailPlaceOf(path),
+    );
   if (isNativeApp()) {
     let cancelled = false;
     let remove: (() => void) | null = null;

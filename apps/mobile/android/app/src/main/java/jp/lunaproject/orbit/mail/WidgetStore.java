@@ -24,6 +24,8 @@ final class WidgetStore {
         UNAUTHORIZED,
         /** サーバーが古く、ウィジェットの口が無い。 */
         UNSUPPORTED,
+        /** 選んだフォルダが無くなった (「メール」だけ)。 */
+        MISSING,
     }
 
     private static final String PREFERENCES = "orbit_widgets";
@@ -36,11 +38,13 @@ final class WidgetStore {
         return context.getApplicationContext().getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
 
-    /** 取得した内容。無ければ null。 */
+    // key は、控えの名前。種類に 1 つなら WidgetKind.key、「メール」はフォルダごとに分ける (MailSources.dataKey)。
+
     static JSONObject data(Context context, WidgetKind kind) {
         return data(context, kind.key);
     }
 
+    /** 取得した内容。無ければ null。 */
     static JSONObject data(Context context, String key) {
         String stored = preferences(context).getString(key, null);
         return stored == null ? null : parse(stored);
@@ -68,10 +72,22 @@ final class WidgetStore {
             .apply();
     }
 
-    /** 取得できなかったことを覚える。ログインの期限切れでは、前の内容も消す。 */
+    /** 取得できなかったことを覚える。ログインの期限切れとフォルダが無いときは、前の内容も消す。 */
     static void saveFailure(Context context, String key, Status status) {
         SharedPreferences.Editor editor = preferences(context).edit().putString(key + ".status", status.name());
-        if (status == Status.UNAUTHORIZED) editor.remove(key).remove(key + ".at");
+        if (status == Status.UNAUTHORIZED || status == Status.MISSING) editor.remove(key).remove(key + ".at");
+        editor.apply();
+    }
+
+    /** prefix で始まる控えのうち、keep に無いものを消す。 */
+    static void retain(Context context, String prefix, Set<String> keep) {
+        SharedPreferences stored = preferences(context);
+        SharedPreferences.Editor editor = stored.edit();
+        for (String name : stored.getAll().keySet()) {
+            if (!name.startsWith(prefix)) continue;
+            String key = name.replaceFirst("\\.(at|status)$", "");
+            if (!keep.contains(key)) editor.remove(name);
+        }
         editor.apply();
     }
 
@@ -107,16 +123,6 @@ final class WidgetStore {
         SharedPreferences.Editor editor = preferences(context).edit();
         if (month == null) editor.remove(KEY_SHOWN_MONTH + id);
         else editor.putString(KEY_SHOWN_MONTH + id, month + "@" + today);
-        editor.apply();
-    }
-
-    /** 名前が prefix で始まる控えのうち、keep に無いものを消す。 */
-    static void prune(Context context, String prefix, Set<String> keep) {
-        SharedPreferences.Editor editor = preferences(context).edit();
-        for (String name : preferences(context).getAll().keySet()) {
-            String key = name.replaceAll("\\.(at|status)$", "");
-            if (key.startsWith(prefix) && !keep.contains(key)) editor.remove(name);
-        }
         editor.apply();
     }
 
