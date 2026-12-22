@@ -1,11 +1,13 @@
 package jp.lunaproject.orbit.mail;
 
+import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -19,7 +21,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * 「メール」のウィジェット。全アカウントの受信トレイの未読の数と、新しい順のメール。
+ * 「メール」のウィジェット。選んだフォルダ (選んでいなければ全アカウントの受信トレイ) の未読の数と、
+ * 新しい順のメール。フォルダは、置くときと、長押しの「設定」で選ぶ (MailWidgetConfigActivity)。
  * 小は未読の数と最新の 1 通 (高さが足りなければ未読の数だけ)、中は 1 行ずつの一覧、大は本文の冒頭まで出す一覧。
  */
 public class MailWidget extends AppWidgetProvider {
@@ -49,26 +52,92 @@ public class MailWidget extends AppWidgetProvider {
         Widgets.render(context);
     }
 
-    static RemoteViews build(Context context, Bundle options, long now) {
-        JSONObject data = WidgetStore.data(context, WidgetKind.MAIL);
-        String message = WidgetViews.message(context, WidgetKind.MAIL, data);
-        JSONObject shown = message == null ? data : null;
+    @Override
+    public void onDeleted(Context context, int[] ids) {
+        Widgets.mailRemoved(context, ids);
+    }
+
+    /** 描くのに使う内容。大きさごとに同じものを使う。 */
+    private static final class Content {
+
+        final Context context;
+        final int widgetId;
+        final String selected;
+        /** 控えの名前 (WidgetStore)。 */
+        final String key;
+        /** メールの代わりに出す文 (メールを出せるなら null)。 */
+        final String message;
+        /** サーバーの応答 (メールを出せないなら null)。 */
+        final JSONObject data;
+        /** 応答のうち、選んだフォルダの見出しと開く先。選んでいなければ null。 */
+        private final JSONObject source;
+
+        Content(Context context, int widgetId) {
+            this.context = context;
+            this.widgetId = widgetId;
+            this.selected = MailSources.selected(context, widgetId);
+            this.key = MailSources.dataKey(selected);
+            JSONObject stored = WidgetStore.data(context, key);
+            this.message = WidgetViews.message(context, key, stored);
+            this.data = message == null ? stored : null;
+            this.source = data == null ? null : data.optJSONObject("source");
+        }
+
+        private String sourceText(String name) {
+            return source == null ? null : CalendarNotifications.optString(source, name);
+        }
+
+        /** 見出し。狭いとき (wide でない) は 1 つだけにし、受信トレイならアカウントの名前を出す。 */
+        CharSequence title(boolean wide) {
+            String title = sourceText("title");
+            if (title == null) {
+                return WidgetViews.bold(context.getString(selected == null ? R.string.widget_inbox : R.string.widget_mail_name), true);
+            }
+            String account = sourceText("account");
+            if (account == null) return WidgetViews.bold(title, true);
+            if (!wide) return WidgetViews.bold("inbox".equals(sourceText("role")) ? account : title, true);
+            return TextUtils.concat(WidgetViews.bold(title, true), "  " + account);
+        }
+
+        String path() {
+            return sourceText("path");
+        }
+
+        PendingIntent activity(int requestCode, Intent intent) {
+            return WidgetViews.activity(context, WidgetViews.requestFor(requestCode, widgetId), intent);
+        }
+
+        /** 余白や見出しを押したとき。フォルダを開く。無くなっていれば、選び直す画面を出す。 */
+        PendingIntent open() {
+            if (data == null && WidgetStore.status(context, key) == WidgetStore.Status.MISSING && SharedConfig.load(context).usable()) {
+                return activity(WidgetViews.REQUEST_CHOOSE_FOLDER, MailWidgetConfigActivity.intent(context, widgetId));
+            }
+            return activity(WidgetViews.REQUEST_OPEN_INBOX, WidgetViews.mailExtras(WidgetViews.open(context), "", path()));
+        }
+    }
+
+    static RemoteViews build(Context context, int widgetId, Bundle options, long now) {
+        Content content = new Content(context, widgetId);
+        JSONObject shown = content.data;
         WidgetDates dates = new WidgetDates(TimeZone.getDefault(), shown == null ? null : shown.optJSONObject("dateFormat"));
         Map<SizeF, WidgetViews.Layout> sizes = new LinkedHashMap<>();
-        sizes.put(TINY, (height) -> small(context, shown, message, false));
-        sizes.put(SMALL, (height) -> small(context, shown, message, true));
-        sizes.put(MEDIUM, (height) -> list(context, shown, message, dates, now, false, height));
-        sizes.put(LARGE, (height) -> list(context, shown, message, dates, now, true, height));
+        sizes.put(TINY, (height) -> small(content, false));
+        sizes.put(SMALL, (height) -> small(content, true));
+        sizes.put(MEDIUM, (height) -> list(content, dates, now, false, height));
+        sizes.put(LARGE, (height) -> list(content, dates, now, true, height));
         return WidgetViews.responsive(context, options, sizes);
     }
 
-    private static RemoteViews small(Context context, JSONObject data, String message, boolean showLatest) {
+    private static RemoteViews small(Content content, boolean showLatest) {
+        Context context = content.context;
+        JSONObject data = content.data;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_mail_small);
-        views.setOnClickPendingIntent(android.R.id.background, WidgetViews.activity(context, WidgetViews.REQUEST_OPEN_INBOX, inbox(context)));
+        views.setOnClickPendingIntent(android.R.id.background, content.open());
+        views.setTextViewText(R.id.widget_title, content.title(false));
         views.setViewVisibility(R.id.widget_content, data == null ? View.GONE : View.VISIBLE);
         views.setViewVisibility(R.id.widget_message, data == null ? View.VISIBLE : View.GONE);
         if (data == null) {
-            views.setTextViewText(R.id.widget_message, message);
+            views.setTextViewText(R.id.widget_message, content.message);
             return views;
         }
         views.setTextViewText(R.id.widget_count, count(data.optInt("unreadCount"), 9999));
@@ -87,16 +156,17 @@ public class MailWidget extends AppWidgetProvider {
     }
 
     private static RemoteViews list(
-        Context context,
-        JSONObject data,
-        String message,
+        Content content,
         WidgetDates dates,
         long now,
         boolean rich,
         int height
     ) {
+        Context context = content.context;
+        JSONObject data = content.data;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_mail);
-        views.setOnClickPendingIntent(android.R.id.background, WidgetViews.activity(context, WidgetViews.REQUEST_OPEN_INBOX, inbox(context)));
+        views.setOnClickPendingIntent(android.R.id.background, content.open());
+        views.setTextViewText(R.id.widget_title, content.title(true));
         views.setOnClickPendingIntent(
             R.id.widget_action,
             WidgetViews.activity(
@@ -110,30 +180,39 @@ public class MailWidget extends AppWidgetProvider {
         views.setViewVisibility(R.id.widget_count, unread > 0 ? View.VISIBLE : View.GONE);
         views.setTextViewText(R.id.widget_count, count(unread, 999));
         views.setContentDescription(R.id.widget_count, context.getString(R.string.widget_unread) + " " + unread);
-        WidgetViews.setStatus(context, views, WidgetKind.MAIL, dates, data != null, now);
+        WidgetViews.setStatus(context, views, content.key, dates, data != null, now);
 
         JSONArray messages = data == null ? null : data.optJSONArray("messages");
         if (data == null || messages == null || messages.length() == 0) {
-            WidgetViews.setMessage(views, data == null ? message : context.getString(R.string.widget_no_messages));
+            WidgetViews.setMessage(views, data == null ? content.message : context.getString(R.string.widget_no_messages));
             return views;
         }
         List<WidgetViews.Item> items = new ArrayList<>();
         for (int index = 0; index < messages.length(); index++) {
             JSONObject json = messages.optJSONObject(index);
-            if (json != null) items.add(row(context, json, dates, now, rich, index == 0));
+            if (json != null) items.add(row(content, json, dates, now, rich, index == 0));
         }
-        WidgetViews.setItems(context, views, items, 1, WidgetViews.open(context), WidgetViews.REQUEST_MAIL_ROW, height - CHROME_DP);
+        WidgetViews.setItems(
+            context,
+            views,
+            items,
+            1,
+            WidgetViews.open(context),
+            WidgetViews.requestFor(WidgetViews.REQUEST_MAIL_ROW, content.widgetId),
+            height - CHROME_DP
+        );
         return views;
     }
 
     private static WidgetViews.Item row(
-        Context context,
+        Content content,
         JSONObject json,
         WidgetDates dates,
         long now,
         boolean rich,
         boolean first
     ) {
+        Context context = content.context;
         RemoteViews views = new RemoteViews(
             context.getPackageName(),
             rich ? R.layout.widget_mail_row_rich : R.layout.widget_mail_row_compact
@@ -158,12 +237,8 @@ public class MailWidget extends AppWidgetProvider {
         } else {
             views.setViewVisibility(R.id.widget_unread, unread ? View.VISIBLE : View.INVISIBLE);
         }
-        Intent click = WidgetViews.mailExtras(new Intent(), json.optString("id"));
+        Intent click = WidgetViews.mailExtras(new Intent(), json.optString("id"), content.path());
         return new WidgetViews.Item(views, click, rich ? RICH_ROW_DP : COMPACT_ROW_DP);
-    }
-
-    private static Intent inbox(Context context) {
-        return WidgetViews.mailExtras(WidgetViews.open(context), "");
     }
 
     private static String subject(Context context, JSONObject json) {

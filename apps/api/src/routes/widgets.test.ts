@@ -14,10 +14,11 @@ import {
   mailboxes,
   messageMailboxes,
   messages,
+  unifiedFolders,
   userSettings,
   users,
 } from "@orbit/db";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import pg from "pg";
@@ -242,6 +243,165 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
 
     const other = await get("/mail", otherApp);
     expect(other.body).toMatchObject({ unreadCount: 0, messages: [] });
+  });
+
+  it("選んだフォルダの未読数とメールを、見出しと一緒に返す", async () => {
+    const [sent, clients] = await db
+      .insert(mailboxes)
+      .values([
+        { accountId, path: "Sent", name: "Sent", specialUse: "sent" },
+        { accountId, path: "Archive/取引先", name: "取引先" },
+      ])
+      .returning({ id: mailboxes.id });
+    const sentId = sent?.id as string;
+    const clientsId = clients?.id as string;
+    await db
+      .update(mailboxes)
+      .set({ parentId: archiveId })
+      .where(eq(mailboxes.id, clientsId));
+    const reply = await addMessage(
+      {
+        subject: "返事",
+        from: [{ address: "me@example.com" }],
+        to: [{ name: "三浦 里奈", address: "miura@example.com" }],
+        receivedAt: new Date("2026-12-22T03:00:00Z"),
+        flagged: true,
+        seen: true,
+      },
+      sentId,
+    );
+    const starred = await addMessage(
+      {
+        subject: "契約書",
+        from: [{ address: "law@example.com" }],
+        receivedAt: new Date("2026-12-20T03:00:00Z"),
+        flagged: true,
+        seen: false,
+      },
+      clientsId,
+    );
+    const [folder] = await db
+      .insert(unifiedFolders)
+      .values({
+        userId,
+        name: "取引先まとめ",
+        scope: { all: false, roles: [], mailboxIds: [clientsId] },
+        filters: {
+          version: 2,
+          root: { type: "group", match: "all", children: [] },
+        },
+      })
+      .returning({ id: unifiedFolders.id });
+    const folderId = folder?.id as string;
+    const idsOf = (body: { messages: { id: string }[] }) =>
+      body.messages.map((message) => message.id);
+
+    const mailbox = await get(`/mail?source=mailbox:${sentId}`);
+    expect(mailbox.body).toMatchObject({
+      source: {
+        key: `mailbox:${sentId}`,
+        title: "送信済み",
+        account: "me@example.com",
+        role: "sent",
+        path: `/mail/accounts/${accountId}/folders/${sentId}`,
+      },
+      unreadCount: 0,
+      messages: [{ id: reply, from: "三浦 里奈", seen: true }],
+    });
+
+    const stars = await get("/mail?source=starred");
+    expect(stars.body.source).toMatchObject({
+      title: "スター付き",
+      account: null,
+      path: "/mail/starred",
+    });
+    expect(stars.body.unreadCount).toBe(1);
+    expect(idsOf(stars.body)).toEqual([reply, starred]);
+
+    const unified = await get(`/mail?source=unified:${folderId}`);
+    expect(unified.body).toMatchObject({
+      source: { title: "取引先まとめ", path: `/mail/unified/${folderId}` },
+      unreadCount: 1,
+      messages: [{ id: starred, seen: false }],
+    });
+
+    const inbox = await get("/mail?source=inbox");
+    const { source, ...rest } = inbox.body;
+    expect(source).toMatchObject({
+      title: "すべての受信トレイ",
+      path: "/mail",
+    });
+    // 選んでいないウィジェットは、これまでと同じ内容 (source を付けない)。
+    expect((await get("/mail")).body).toEqual(rest);
+
+    // 消えたフォルダと、ほかの利用者のフォルダ。
+    for (const key of [`mailbox:${randomUUID()}`, `unified:${randomUUID()}`]) {
+      expect(await get(`/mail?source=${key}`)).toEqual({
+        status: 404,
+        body: { error: "source_not_found" },
+      });
+    }
+    for (const key of [`mailbox:${sentId}`, `unified:${folderId}`]) {
+      expect((await get(`/mail?source=${key}`, otherApp)).status).toBe(404);
+    }
+    expect((await get("/mail?source=drafts")).status).toBe(400);
+
+    const { body } = await get("/mail/sources");
+    expect(body.groups).toEqual([
+      {
+        category: null,
+        title: null,
+        detail: null,
+        items: [
+          {
+            key: "inbox",
+            title: "すべての受信トレイ",
+            role: "inbox",
+            depth: 0,
+          },
+          { key: "starred", title: "スター付き", role: "flagged", depth: 0 },
+          {
+            key: `unified:${folderId}`,
+            title: "取引先まとめ",
+            role: "unified",
+            depth: 0,
+          },
+        ],
+      },
+      {
+        category: null,
+        title: "me@example.com",
+        detail: null,
+        items: [
+          {
+            key: `mailbox:${inboxId}`,
+            title: "受信トレイ",
+            role: "inbox",
+            depth: 0,
+          },
+          {
+            key: `mailbox:${sentId}`,
+            title: "送信済み",
+            role: "sent",
+            depth: 0,
+          },
+          {
+            key: `mailbox:${archiveId}`,
+            title: "アーカイブ",
+            role: "archive",
+            depth: 0,
+          },
+          {
+            key: `mailbox:${clientsId}`,
+            title: "取引先",
+            role: null,
+            depth: 1,
+          },
+        ],
+      },
+    ]);
+    const other = await get("/mail/sources", otherApp);
+    expect(other.body.groups).toHaveLength(1);
   });
 
   it("利用者の日付と時刻の書式を返す", async () => {

@@ -11,11 +11,15 @@ import android.os.Bundle;
 import android.widget.RemoteViews;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.json.JSONObject;
 
 /**
@@ -35,6 +39,9 @@ final class Widgets {
     static final String ACTION_TICK = "jp.lunaproject.orbit.mail.WIDGET_TICK";
     /** 時刻ちょうどの前に届いて、同じ表示のまま終わらないようにする余裕。 */
     private static final long TICK_MARGIN_MS = 1_000;
+
+    /** 同時に取得する数の上限。 */
+    private static final int MAX_PARALLEL = 4;
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(
         (task) -> new Thread(task, "orbit-widgets")
@@ -102,22 +109,114 @@ final class Widgets {
         }
     }
 
+    /** サーバーから取得する 1 回分。 */
+    private interface Call {
+        String run() throws WidgetApi.Failure;
+    }
+
+    /** 取得した内容か、取得できなかった理由。 */
+    private static final class Result {
+
+        final String body;
+        final WidgetStore.Status failure;
+
+        private Result(String body, WidgetStore.Status failure) {
+            this.body = body;
+            this.failure = failure;
+        }
+
+        static Result of(Call call) {
+            try {
+                return new Result(call.run(), null);
+            } catch (WidgetApi.Failure error) {
+                return new Result(null, error.status);
+            }
+        }
+    }
+
+    /** 種類ごとに取得するもの (控えの key ごと)。「メール」は、置いてあるウィジェットが選んだフォルダごと。 */
+    private static Map<String, Call> calls(Context context, SharedConfig config, WidgetKind kind, long now) {
+        Map<String, Call> calls = new LinkedHashMap<>();
+        if (kind == WidgetKind.MAIL) {
+            for (int id : ids(context, kind)) {
+                String source = MailSources.selected(context, id);
+                calls.put(MailSources.dataKey(source), () -> WidgetApi.mail(config, source));
+            }
+        } else {
+            calls.put(kind.key, () -> WidgetApi.agenda(config, new WidgetDates(TimeZone.getDefault(), null), now));
+        }
+        return calls;
+    }
+
     private static void fetch(Context context, WidgetKind kind) {
         SharedConfig config = SharedConfig.load(context);
         if (!config.usable()) return;
         long now = System.currentTimeMillis();
-        String body = null;
-        WidgetStore.Status failure = null;
-        try {
-            body = WidgetApi.fetch(config, kind, new WidgetDates(TimeZone.getDefault(), null), now);
-        } catch (WidgetApi.Failure error) {
-            failure = error.status;
-        }
+        Map<String, Result> results = run(calls(context, config, kind, now));
         // 取得している間にログアウトや利用者の切り替えがあれば、前の利用者の内容を残さない。
         SharedConfig current = SharedConfig.load(context);
         if (!current.sessionToken.equals(config.sessionToken) || !current.serverUrl.equals(config.serverUrl)) return;
-        if (failure == null) WidgetStore.saveData(context, kind, body, now);
-        else WidgetStore.saveFailure(context, kind, failure);
+        for (Map.Entry<String, Result> entry : results.entrySet()) {
+            Result result = entry.getValue();
+            if (result.failure == null) WidgetStore.saveData(context, entry.getKey(), result.body, now);
+            else WidgetStore.saveFailure(context, entry.getKey(), result.failure);
+        }
+        if (kind == WidgetKind.MAIL) forgetUnusedMail(context);
+    }
+
+    /** 同時に取得する (フォルダの数だけ待つ時間が延びて、途中で打ち切られないようにする)。 */
+    private static Map<String, Result> run(Map<String, Call> calls) {
+        Map<String, Result> results = new LinkedHashMap<>();
+        if (calls.size() == 1) {
+            for (Map.Entry<String, Call> entry : calls.entrySet()) results.put(entry.getKey(), Result.of(entry.getValue()));
+            return results;
+        }
+        if (calls.isEmpty()) return results;
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(calls.size(), MAX_PARALLEL));
+        try {
+            Map<String, Future<Result>> waiting = new LinkedHashMap<>();
+            for (Map.Entry<String, Call> entry : calls.entrySet()) {
+                waiting.put(entry.getKey(), pool.submit(() -> Result.of(entry.getValue())));
+            }
+            for (Map.Entry<String, Future<Result>> entry : waiting.entrySet()) {
+                results.put(entry.getKey(), entry.getValue().get());
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException error) {
+            throw new IllegalStateException(error);
+        } finally {
+            pool.shutdownNow();
+        }
+        return results;
+    }
+
+    /** どのウィジェットも選んでいないフォルダの控え (件名など) を消す。 */
+    private static void forgetUnusedMail(Context context) {
+        Set<String> used = new HashSet<>();
+        for (int id : ids(context, WidgetKind.MAIL)) used.add(MailSources.dataKey(MailSources.selected(context, id)));
+        WidgetStore.retain(context, MailSources.DATA_PREFIX, used);
+    }
+
+    /** 「メール」のウィジェットに出すフォルダを選んだ (MailWidgetConfigActivity)。控えがあればすぐ出し、取得し直す。 */
+    static void selectMailSource(Context context, int id, String source) {
+        Context app = context.getApplicationContext();
+        MailSources.select(app, id, source);
+        EXECUTOR.execute(() -> {
+            renderNow(app, EnumSet.of(WidgetKind.MAIL));
+            refreshNow(app, EnumSet.of(WidgetKind.MAIL));
+        });
+    }
+
+    /** 「メール」のウィジェットがホーム画面から外された。 */
+    static void mailRemoved(Context context, int[] removed) {
+        Context app = context.getApplicationContext();
+        MailSources.forget(app, removed);
+        EXECUTOR.execute(() -> {
+            synchronized (LOCK) {
+                forgetUnusedMail(app);
+            }
+        });
     }
 
     private static void renderNow(Context context, EnumSet<WidgetKind> kinds) {
@@ -126,18 +225,18 @@ final class Widgets {
             if (manager == null) return;
             for (WidgetKind kind : kinds) {
                 for (int id : ids(context, kind)) {
-                    manager.updateAppWidget(id, build(context, kind, manager.getAppWidgetOptions(id)));
+                    manager.updateAppWidget(id, build(context, kind, id, manager.getAppWidgetOptions(id)));
                 }
             }
             scheduleNextChange(context);
         }
     }
 
-    private static RemoteViews build(Context context, WidgetKind kind, Bundle options) {
+    private static RemoteViews build(Context context, WidgetKind kind, int id, Bundle options) {
         long now = System.currentTimeMillis();
         switch (kind) {
             case MAIL:
-                return MailWidget.build(context, options, now);
+                return MailWidget.build(context, id, options, now);
             case NEXT_EVENT:
                 return NextEventWidget.build(context, options, now);
             default:

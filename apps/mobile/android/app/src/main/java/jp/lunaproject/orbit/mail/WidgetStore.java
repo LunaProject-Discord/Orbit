@@ -2,6 +2,7 @@ package jp.lunaproject.orbit.mail;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.Set;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -23,6 +24,8 @@ final class WidgetStore {
         UNAUTHORIZED,
         /** サーバーが古く、ウィジェットの口が無い。 */
         UNSUPPORTED,
+        /** 選んだフォルダが無くなった (「メール」だけ)。 */
+        MISSING,
     }
 
     private static final String PREFERENCES = "orbit_widgets";
@@ -34,38 +37,56 @@ final class WidgetStore {
         return context.getApplicationContext().getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
 
-    /** 取得した内容。無ければ null。 */
+    // key は、控えの名前。種類に 1 つなら WidgetKind.key、「メール」はフォルダごとに分ける (MailSources.dataKey)。
+
     static JSONObject data(Context context, WidgetKind kind) {
-        String stored = preferences(context).getString(kind.key, null);
+        return data(context, kind.key);
+    }
+
+    /** 取得した内容。無ければ null。 */
+    static JSONObject data(Context context, String key) {
+        String stored = preferences(context).getString(key, null);
         return stored == null ? null : parse(stored);
     }
 
     /** 最後に取得できた時刻。 */
-    static long updatedAt(Context context, WidgetKind kind) {
-        return preferences(context).getLong(kind.key + ".at", 0);
+    static long updatedAt(Context context, String key) {
+        return preferences(context).getLong(key + ".at", 0);
     }
 
-    static Status status(Context context, WidgetKind kind) {
+    static Status status(Context context, String key) {
         try {
-            return Status.valueOf(preferences(context).getString(kind.key + ".status", Status.NONE.name()));
+            return Status.valueOf(preferences(context).getString(key + ".status", Status.NONE.name()));
         } catch (IllegalArgumentException error) {
             return Status.NONE;
         }
     }
 
-    static void saveData(Context context, WidgetKind kind, String json, long now) {
+    static void saveData(Context context, String key, String json, long now) {
         preferences(context)
             .edit()
-            .putString(kind.key, json)
-            .putLong(kind.key + ".at", now)
-            .putString(kind.key + ".status", Status.OK.name())
+            .putString(key, json)
+            .putLong(key + ".at", now)
+            .putString(key + ".status", Status.OK.name())
             .apply();
     }
 
-    /** 取得できなかったことを覚える。ログインの期限切れでは、前の内容も消す。 */
-    static void saveFailure(Context context, WidgetKind kind, Status status) {
-        SharedPreferences.Editor editor = preferences(context).edit().putString(kind.key + ".status", status.name());
-        if (status == Status.UNAUTHORIZED) editor.remove(kind.key).remove(kind.key + ".at");
+    /** 取得できなかったことを覚える。ログインの期限切れとフォルダが無いときは、前の内容も消す。 */
+    static void saveFailure(Context context, String key, Status status) {
+        SharedPreferences.Editor editor = preferences(context).edit().putString(key + ".status", status.name());
+        if (status == Status.UNAUTHORIZED || status == Status.MISSING) editor.remove(key).remove(key + ".at");
+        editor.apply();
+    }
+
+    /** prefix で始まる控えのうち、keep に無いものを消す。 */
+    static void retain(Context context, String prefix, Set<String> keep) {
+        SharedPreferences stored = preferences(context);
+        SharedPreferences.Editor editor = stored.edit();
+        for (String name : stored.getAll().keySet()) {
+            if (!name.startsWith(prefix)) continue;
+            String key = name.replaceFirst("\\.(at|status)$", "");
+            if (!keep.contains(key)) editor.remove(name);
+        }
         editor.apply();
     }
 

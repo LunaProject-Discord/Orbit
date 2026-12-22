@@ -92,8 +92,8 @@ export default function Home() {
   useEffect(() => {
     // カレンダーのウィンドウはメールへ移らない (メールの通知はメールのウィンドウへ届く)。
     if (!signedIn || surface === "mail" || calendarWindow) return;
-    return onNotificationOpen((messageId) => {
-      const path = buildRoute({ ...emptyRoute, messageId });
+    return onNotificationOpen((messageId, place) => {
+      const path = buildRoute({ ...emptyRoute, ...place, messageId });
       if (parseSettingsRoute(window.location.pathname)) leaveSettings(path);
       else navigateApp(path);
     });
