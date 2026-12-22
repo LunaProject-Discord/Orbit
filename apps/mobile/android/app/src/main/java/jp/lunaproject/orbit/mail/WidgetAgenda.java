@@ -4,10 +4,10 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -32,6 +32,8 @@ final class WidgetAgenda {
         final long end;
         final long firstDay;
         final long lastDay;
+        /** その日を休日の色にする祝日か (月のカレンダーの応答だけに付く)。 */
+        boolean dayOff;
 
         private Event(JSONObject json, int color, WidgetDates dates) throws JSONException, ParseException {
             this.eventId = json.getString("eventId");
@@ -40,6 +42,7 @@ final class WidgetAgenda {
             this.location = json.optString("location", "");
             this.color = color;
             this.allDay = json.optBoolean("allDay");
+            this.dayOff = json.optBoolean("dayOff");
             if (allDay) {
                 // endDate は、最後の日の翌日。
                 this.firstDay = WidgetDates.parseDay(json.getString("startDate"));
@@ -93,7 +96,7 @@ final class WidgetAgenda {
         JSONArray list = response.optJSONArray("events");
         if (list == null) return Collections.emptyList();
         List<Event> events = new ArrayList<>();
-        Set<String> merged = new HashSet<>();
+        Map<String, Event> merged = new HashMap<>();
         for (int index = 0; index < list.length(); index++) {
             JSONObject json = list.optJSONObject(index);
             if (json == null) continue;
@@ -109,8 +112,14 @@ final class WidgetAgenda {
                 Event event = new Event(json, parseColor(color), dates);
                 // 複数のサービスにある同じ誕生日・祝日は 1 つにする (画面の dedupeMerged と同じ)。
                 String kind = CalendarNotifications.optString(json, "merged");
-                if (kind != null && !merged.add(kind + "\n" + event.firstDay + "\n" + event.title.replaceAll("\\s+", ""))) {
-                    continue;
+                if (kind != null) {
+                    String same = kind + "\n" + event.firstDay + "\n" + event.title.replaceAll("\\s+", "");
+                    Event first = merged.get(same);
+                    if (first != null) {
+                        first.dayOff |= event.dayOff;
+                        continue;
+                    }
+                    merged.put(same, event);
                 }
                 events.add(event);
             } catch (JSONException | ParseException | IllegalArgumentException error) {

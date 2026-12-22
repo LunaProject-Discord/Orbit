@@ -4,7 +4,9 @@ import {
   buildCalendarEventRoute,
   eventTargetDate,
   NEW_CALENDAR_EVENT,
+  OPEN_CALENDAR_DATE,
   OPEN_CALENDAR_EVENT,
+  openCalendarDate,
   openCalendarEvent,
   openNewCalendarEvent,
   parseCalendarEventRoute,
@@ -104,6 +106,20 @@ describe("openCalendarEvent", () => {
     window.history.replaceState(null, "", "/messages/x");
     openCalendarEvent(null);
     expect(window.location.pathname).toBe("/calendar");
+  });
+});
+
+describe("openCalendarDate", () => {
+  it("その日の表示へ移って知らせ、無い日付は無視する", () => {
+    window.history.replaceState(null, "", "/mail");
+    const listener = vi.fn();
+    window.addEventListener(OPEN_CALENDAR_DATE, listener);
+    openCalendarDate({ view: "day", date: "2026-13-40" });
+    expect(window.location.pathname).toBe("/mail");
+    openCalendarDate({ view: "day", date: "2026-12-22" });
+    expect(window.location.pathname).toBe("/calendar/day/2026-12-22");
+    expect(listener).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OPEN_CALENDAR_DATE, listener);
   });
 });
 

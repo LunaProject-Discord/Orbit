@@ -10,9 +10,11 @@ import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import org.json.JSONObject;
 
@@ -38,7 +40,7 @@ public class AgendaWidget extends AppWidgetProvider {
     private static final int DAY_DP = 23;
     private static final int EVENT_DP = 41;
 
-    private static final int[] WEEKDAY_IDS = {
+    static final int[] WEEKDAY_IDS = {
         R.id.widget_weekday_0, R.id.widget_weekday_1, R.id.widget_weekday_2, R.id.widget_weekday_3,
         R.id.widget_weekday_4, R.id.widget_weekday_5, R.id.widget_weekday_6,
     };
@@ -217,36 +219,41 @@ public class AgendaWidget extends AppWidgetProvider {
 
     /** 今月のカレンダー (日曜始まり)。週の数を返す。 */
     private static int setMonth(Content content, RemoteViews views) {
-        int[] today = WidgetDates.ymd(content.today);
-        long first = WidgetDates.dayAt(today[0], today[1], 1);
-        long next = today[1] == 12 ? WidgetDates.dayAt(today[0] + 1, 1, 1) : WidgetDates.dayAt(today[0], today[1] + 1, 1);
-        long start = first - WidgetDates.weekday(first);
-        int weeks = (int) ((next - start + 6) / 7);
-
+        WidgetMonth month = WidgetMonth.of(content.today);
         views.removeAllViews(R.id.widget_month);
-        RemoteViews names = content.views(R.layout.widget_agenda_week);
+        views.addView(R.id.widget_month, weekdayNames(content.context, month.start));
+        for (long sunday = month.start; sunday < month.end(); sunday += 7) {
+            views.addView(R.id.widget_month, dates(content.context, sunday, month, content.today, Collections.emptySet()));
+        }
+        return month.weeks;
+    }
+
+    /** 曜日の行。 */
+    static RemoteViews weekdayNames(Context context, long sunday) {
+        RemoteViews names = new RemoteViews(context.getPackageName(), R.layout.widget_agenda_week);
         for (int index = 0; index < 7; index++) {
-            names.setTextViewText(WEEKDAY_IDS[index], WidgetViews.bold(WidgetDates.weekdayName(start + index).substring(0, 1), true));
-            WidgetViews.setTextColor(content.context, names, WEEKDAY_IDS[index], weekdayColor(index, R.color.widget_muted));
+            names.setTextViewText(WEEKDAY_IDS[index], WidgetViews.bold(WidgetDates.weekdayName(sunday + index).substring(0, 1), true));
+            WidgetViews.setTextColor(context, names, WEEKDAY_IDS[index], weekdayColor(index, R.color.widget_muted));
         }
-        views.addView(R.id.widget_month, names);
-        for (int week = 0; week < weeks; week++) {
-            RemoteViews row = content.views(R.layout.widget_agenda_week);
-            for (int index = 0; index < 7; index++) {
-                long day = start + week * 7L + index;
-                int id = WEEKDAY_IDS[index];
-                boolean isToday = day == content.today;
-                row.setTextViewText(id, WidgetViews.bold(String.valueOf(WidgetDates.ymd(day)[2]), isToday));
-                int color;
-                if (isToday) color = R.color.widget_on_avatar;
-                else if (day < first || day >= next) color = R.color.widget_other_month;
-                else color = weekdayColor(index, R.color.widget_text);
-                WidgetViews.setTextColor(content.context, row, id, color);
-                if (isToday) row.setInt(id, "setBackgroundResource", R.drawable.widget_today);
-            }
-            views.addView(R.id.widget_month, row);
+        return names;
+    }
+
+    /** 1 週の日付の行。今日は丸で囲み、month の外の日は薄く、daysOff の日は休日の色にする。 */
+    static RemoteViews dates(Context context, long sunday, WidgetMonth month, long today, Set<Long> daysOff) {
+        RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.widget_agenda_week);
+        for (int index = 0; index < 7; index++) {
+            long day = sunday + index;
+            int id = WEEKDAY_IDS[index];
+            boolean isToday = day == today;
+            row.setTextViewText(id, WidgetViews.bold(String.valueOf(WidgetDates.ymd(day)[2]), isToday));
+            int color;
+            if (isToday) color = R.color.widget_on_avatar;
+            else if (!month.contains(day)) color = R.color.widget_other_month;
+            else color = weekdayColor(daysOff.contains(day) ? 0 : index, R.color.widget_text);
+            WidgetViews.setTextColor(context, row, id, color);
+            if (isToday) row.setInt(id, "setBackgroundResource", R.drawable.widget_today);
         }
-        return weeks;
+        return row;
     }
 
     private static int weekdayColor(int weekday, int fallback) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 月のカレンダーの週の、予定の 1 段。高さは MonthWidget.LANE_DP と合わせる。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_lane"
+    android:layout_width="match_parent"
+    android:layout_height="14dp"
+    android:layout_marginBottom="1dp"
+    android:baselineAligned="false"
+    android:orientation="horizontal"
+    android:weightSum="7" />

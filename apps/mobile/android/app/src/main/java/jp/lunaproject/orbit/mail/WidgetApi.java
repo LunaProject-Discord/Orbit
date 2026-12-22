@@ -34,23 +34,32 @@ final class WidgetApi {
 
     private WidgetApi() {}
 
-    /** 応答の JSON (中身が JSON のオブジェクトであることは確かめてある)。 */
-    static String fetch(SharedConfig config, WidgetKind kind, WidgetDates dates, long now) throws Failure {
-        return get(config, kind == WidgetKind.MAIL ? "/v1/widgets/mail" : agendaPath(dates, now));
+    static String mailPath() {
+        return "/v1/widgets/mail";
     }
 
-    private static String agendaPath(WidgetDates dates, long now) {
+    static String agendaPath(WidgetDates dates, long now) {
         long today = dates.dayOf(now);
+        return rangePath("/v1/widgets/agenda", today, today + AGENDA_DAYS, dates);
+    }
+
+    /** 月のカレンダーに出す、前後の月の日も含む週の予定。 */
+    static String monthPath(WidgetDates dates, WidgetMonth month) {
+        return rangePath("/v1/widgets/month", month.start, month.end(), dates);
+    }
+
+    private static String rangePath(String path, long from, long to, WidgetDates dates) {
         return new Uri.Builder()
-            .path("/v1/widgets/agenda")
-            .appendQueryParameter("from", WidgetDates.isoDay(today))
-            .appendQueryParameter("to", WidgetDates.isoDay(today + AGENDA_DAYS))
+            .path(path)
+            .appendQueryParameter("from", WidgetDates.isoDay(from))
+            .appendQueryParameter("to", WidgetDates.isoDay(to))
             .appendQueryParameter("timeZone", dates.zone.getID())
             .build()
             .toString();
     }
 
-    private static String get(SharedConfig config, String path) throws Failure {
+    /** 応答の JSON (中身が JSON のオブジェクトであることは確かめてある)。 */
+    static String fetch(SharedConfig config, String path) throws Failure {
         HttpURLConnection connection = null;
         try {
             URL target = new URL(config.serverUrl.replaceAll("/+$", "") + path);

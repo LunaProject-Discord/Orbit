@@ -22,7 +22,7 @@ Orbit Mail の Android アプリ (`apps/mobile`) のビルド、プッシュ通�
 | `apps/web/src/lib/native/` | アプリの中でだけ動く処理 (起動画面、戻るボタン、テーマ、通知) |
 | `apps/mobile/android/app/src/main/java/…/OrbitMessagingService.java` ほか | 通知の組み立て (`MailNotifications`) と、通知のボタン・返信欄の処理 (`NotificationActionReceiver`) |
 | `apps/mobile/android/app/src/main/java/…/ReminderScheduler.java` ほか | 予定の通知 (リマインダーの予約 `ReminderScheduler`・`ReminderReceiver`・`BootReceiver`、組み立て `CalendarNotifications`、出欠ボタン `EventActionReceiver`) |
-| `apps/mobile/android/app/src/main/java/…/Widgets.java` ほか | ホーム画面のウィジェット (更新 `Widgets`、取得 `WidgetApi`、控え `WidgetStore`、見た目 `MailWidget`・`AgendaWidget`・`WidgetViews`) |
+| `apps/mobile/android/app/src/main/java/…/Widgets.java` ほか | ホーム画面のウィジェット (更新 `Widgets`、取得 `WidgetApi`、控え `WidgetStore`、見た目 `MailWidget`・`AgendaWidget`・`MonthWidget`・`WidgetViews`) |
 | `.github/workflows/android.yml` | GitHub Actions でのビルド |
 
 ## 1. GitHub Actions でビルドする (いちばん手軽)
@@ -205,23 +205,32 @@ Calendar アプリ (`jp.lunaproject.orbit.calendar`) ができるまでは、Mai
 
 ## ホーム画面のウィジェット
 
-「メール」と「予定」の 2 種類があります。ホーム画面の何も無い所を長押しし、**ウィジェット → Orbit Mail** から置きます。大きさを変えると、表示が 3 段階で切り替わります。
+「メール」「予定」「月のカレンダー」の 3 種類があります。ホーム画面の何も無い所を長押しし、**ウィジェット → Orbit Mail** から置きます。「メール」と「予定」は、大きさを変えると表示が 3 段階で切り替わります。
 
 | 種類 | 小 | 中 | 大 |
 | --- | --- | --- | --- |
 | メール | 未読の数と最新の 1 通 | 新着メールの一覧 (1 行ずつ) | 本文の冒頭まで出す一覧 |
 | 予定 | 今日の日付と次の予定 | 日付と、これから 2 週間の予定の一覧 | 今月のカレンダーと予定の一覧 |
 
+「月のカレンダー」は 1 か月を大きく出し、日ごとに予定の題名を並べます (日曜始まり)。
+
+- 日を押すとその日が、見出しを押すとその月が、カレンダーの画面で開きます。右上の「+」で予定を作れます。
+- 見出しの矢印で前後の月へ移ります。ほかの月を出している間は「今日」で今月に戻れます。戻さなくても、日が変わると今月に戻ります。
+- 終日と 24 時間以上の予定は帯で、短い予定は始まる日に出します (画面の月の表示と同じ)。並ぶ数は高さで決まり、入りきらない日には「+n」を出します。題名を並べられないほど低いときは、予定の色の点にします。
+- 日付を休日の色にするのは、設定のいちばん上の国や地域の祝日だけです (画面と同じ)。
+
+ほかの決まりは次のとおりです。
+
 - 「メール」は、全アカウントの受信トレイの新しい順に 15 件までです (会話は 1 行にまとめます)。
 - 行を押すとそのメールや予定が、見出しを押すと受信トレイやカレンダーが開きます。右上 (予定の中は左下) のボタンで、メールや予定を作れます。
 - 日付と時刻は、設定の「日付と時刻」の書式に従います。明るさは、アプリの中のテーマではなく端末のダークテーマに従います。
-- 「予定」には、この端末のカレンダーの画面で表示しているカレンダーだけが出ます。表示 / 非表示と色は端末ごとの設定なので、画面が端末へ伝えます (`apps/web/src/lib/native/widgets.ts`)。一度もカレンダーを開いていない端末では、サーバーに残っている値に従います。
+- 「予定」と「月のカレンダー」には、この端末のカレンダーの画面で表示しているカレンダーだけが出ます。表示 / 非表示と色は端末ごとの設定なので、画面が端末へ伝えます (`apps/web/src/lib/native/widgets.ts`)。一度もカレンダーを開いていない端末では、サーバーに残っている値に従います。
 - 更新するのは、30 分ごと (Android が許す最短の間隔。端末がスリープしているときは遅れます)、新着メールや予定の通知が届いたとき、アプリを閉じたり切り替えたりしたとき、ログイン・ログアウトしたときです。デスクトップ版を使っていてスマホへの通知を止めている間は、30 分ごとの更新だけになります。
 - つながらないときは前に取得した内容を出し、更新できていないことを下に添えます。前の内容は端末の中に保存し、ログアウトすると消します。
 - ロック画面には置けません (件名や予定が見えないように、ホーム画面だけにしています)。
 - Android 12 以降では一覧をスクロールできます。Android 11 以前では、入る分だけを並べます。
 
-内容は、サーバーの `GET /v1/widgets/mail` と `GET /v1/widgets/agenda` (`apps/api/src/routes/widgets.ts`) から取得します。サーバーが古いと「サーバーの更新が必要です」と出ます。
+内容は、サーバーの `GET /v1/widgets/mail`、`GET /v1/widgets/agenda`、`GET /v1/widgets/month` (`apps/api/src/routes/widgets.ts`) から取得します。サーバーが古いと「サーバーの更新が必要です」と出ます。
 
 表示の部品は Android 標準の RemoteViews です。Jetpack Glance は、このプロジェクト (Java だけ) に Kotlin と Compose を足す必要があるので使っていません。
 

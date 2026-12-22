@@ -32,6 +32,11 @@
     <string name="widget_mail_description">未読の数と新着メールを表示します</string>
     <string name="widget_agenda_name">予定</string>
     <string name="widget_agenda_description">今日とこれからの予定を表示します</string>
+    <string name="widget_month_name">月のカレンダー</string>
+    <string name="widget_month_description">1 か月の予定をカレンダーで表示します</string>
+    <string name="widget_month_previous">前の月</string>
+    <string name="widget_month_next">次の月</string>
+    <string name="widget_month_today">今日</string>
     <string name="widget_inbox">受信トレイ</string>
     <string name="widget_unread">未読</string>
     <string name="widget_unread_unit">通の未読</string>
@@ -62,5 +67,6 @@
     <string name="widget_preview_event_detail_2">13:30〜14:30 ・ みなと歯科</string>
     <string name="widget_preview_event_3">デザインレビュー</string>
     <string name="widget_preview_event_detail_3">16:00〜17:00</string>
+    <string name="widget_preview_month">2026年12月</string>
     <string name="widget_preview_weekday">火曜日</string>
 </resources>

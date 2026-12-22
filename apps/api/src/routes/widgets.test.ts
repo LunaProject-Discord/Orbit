@@ -5,6 +5,11 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
+  type HolidayRegion,
+  holidayIcsUrl,
+  holidayRegion,
+} from "@orbit/core/holiday-regions";
+import {
   accounts,
   calendars,
   createDb,
@@ -78,6 +83,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
   let db: Database;
   let app: Hono<AppEnv>;
   let otherApp: Hono<AppEnv>;
+  let appFor: (id: string) => Hono<AppEnv>;
   let userId: string;
   let accountId: string;
   let inboxId: string;
@@ -133,7 +139,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
     const idOf = (email: string) =>
       rows.find((row) => row.email === email)?.id as string;
     userId = idOf("owner@example.com");
-    const build = (id: string) => {
+    appFor = (id: string) => {
       const target = new Hono<AppEnv>();
       target.use(async (c, next) => {
         c.set("user", { id, email: "u@example.com", name: "u" });
@@ -142,8 +148,8 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
       target.route("/widgets", widgetRoutes({ db }));
       return target;
     };
-    app = build(userId);
-    otherApp = build(idOf("other@example.com"));
+    app = appFor(userId);
+    otherApp = appFor(idOf("other@example.com"));
 
     const [account] = await db
       .insert(accounts)
@@ -368,6 +374,85 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
     expect(
       (await get("/agenda?from=2026-12-01&to=2027-03-01&timeZone=Asia/Tokyo"))
         .status,
+    ).toBe(400);
+  });
+
+  it("月のカレンダーは 6 週まで返し、いちばん上の地域の祝日だけを休日にする", async () => {
+    const monthUser = randomUUID();
+    await db.insert(users).values({
+      id: monthUser,
+      name: "month",
+      email: `${monthUser}@example.com`,
+    });
+    const holidayUrl = (region: string) =>
+      holidayIcsUrl(holidayRegion(region) as HolidayRegion, "ja", true);
+    await db.insert(userSettings).values({
+      userId: monthUser,
+      calendarHolidays: {
+        regions: ["jp", "us"],
+        language: "ja",
+        observances: true,
+      },
+    });
+    const [jp, us] = await db
+      .insert(calendars)
+      .values(
+        ["jp", "us"].map((region, index) => ({
+          userId: monthUser,
+          source: "holidays" as const,
+          name: region,
+          url: holidayUrl(region),
+          sortOrder: index,
+        })),
+      )
+      .returning({ id: calendars.id });
+    const holiday = (
+      calendarId: string | undefined,
+      summary: string,
+      startDate: string,
+      endDate: string,
+      description: string,
+    ) => ({
+      userId: monthUser,
+      calendarId: calendarId as string,
+      uid: randomUUID(),
+      allDay: true,
+      summary,
+      startDate,
+      endDate,
+      description,
+    });
+    await db
+      .insert(events)
+      .values([
+        holiday(jp?.id, "大晦日", "2026-12-31", "2027-01-01", "行事"),
+        holiday(jp?.id, "元日", "2027-01-01", "2027-01-02", "祝日"),
+        holiday(us?.id, "クリスマス", "2026-12-25", "2026-12-26", "祝日"),
+      ]);
+    const monthApp = appFor(monthUser);
+    const { status, body } = await get(
+      "/month?from=2026-11-29&to=2027-01-10&timeZone=Asia/Tokyo",
+      monthApp,
+    );
+    expect(status).toBe(200);
+    expect(
+      body.events.map((event: { title: string; dayOff: boolean }) => [
+        event.title,
+        event.dayOff,
+      ]),
+    ).toEqual([
+      ["クリスマス", false],
+      ["大晦日", false],
+      ["元日", true],
+    ]);
+    expect(body.events[0]).not.toHaveProperty("location");
+    expect(
+      (
+        await get(
+          "/month?from=2026-11-29&to=2027-01-11&timeZone=Asia/Tokyo",
+          monthApp,
+        )
+      ).status,
     ).toBe(400);
   });
 });

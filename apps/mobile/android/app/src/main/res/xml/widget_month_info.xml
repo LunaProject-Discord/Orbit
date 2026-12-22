@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 更新の間隔 (updatePeriodMillis) は、Android が許す最短の 30 分。ほかの更新のきっかけは Widgets.java。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_month_description"
+    android:initialLayout="@layout/widget_loading"
+    android:minWidth="250dp"
+    android:minHeight="250dp"
+    android:minResizeWidth="210dp"
+    android:minResizeHeight="220dp"
+    android:previewLayout="@layout/widget_month_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="4"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

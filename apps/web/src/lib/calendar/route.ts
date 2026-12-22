@@ -153,6 +153,28 @@ export function openCalendarEvent(target: CalendarEventTarget | null): void {
   );
 }
 
+/** 開いているカレンダーの画面へ「この日を開いて」と知らせるイベント (detail は CalendarDateTarget)。 */
+export const OPEN_CALENDAR_DATE = "orbit:open-calendar-date";
+
+/** 開く日 ("2026-12-22") と表示。 */
+export type CalendarDateTarget = { view: CalendarView; date: string };
+
+/**
+ * その日を開く (Android の「月のカレンダー」のウィジェット)。メールの画面を開いていればカレンダーの
+ * 画面へ移り、カレンダーの画面を開いていれば、その場で日付と表示を移す。
+ */
+export function openCalendarDate({ view, date }: CalendarDateTarget): void {
+  if (typeof window === "undefined") return;
+  const day = parsePlainDate(date);
+  if (!day) return;
+  navigateApp(buildCalendarRoute(view, day));
+  window.dispatchEvent(
+    new CustomEvent<CalendarDateTarget>(OPEN_CALENDAR_DATE, {
+      detail: { view, date },
+    }),
+  );
+}
+
 /** 開いているカレンダーの画面へ「予定の作成画面を開いて」と知らせるイベント。 */
 export const NEW_CALENDAR_EVENT = "orbit:new-calendar-event";
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 月のカレンダーの 1 段の中の、4 日分の幅 (予定の帯、空き、「+n」)。幅の比は RemoteViews から変えられないので、日数ごとに分ける。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="4">
+
+    <include layout="@layout/widget_month_chip" />
+</FrameLayout>

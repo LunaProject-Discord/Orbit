@@ -111,6 +111,7 @@ import {
   daysBetween,
   type LocalOccurrence,
   localTimeZone,
+  parsePlainDate,
   shiftDate,
   shortMonthTitle,
   todayIn,
@@ -171,9 +172,11 @@ import {
 } from "@/lib/calendar/open-event";
 import {
   buildCalendarRoute,
+  type CalendarDateTarget,
   type CalendarEventTarget,
   isCalendarPath,
   NEW_CALENDAR_EVENT,
+  OPEN_CALENDAR_DATE,
   OPEN_CALENDAR_EVENT,
   openCalendarEvent,
   parseCalendarEventRoute,
@@ -535,10 +538,21 @@ export function CalendarApp({ user }: { user: User }) {
       if (target) setOpening({ ...target });
     };
     window.addEventListener("popstate", onPopState);
+    // ウィジェットの日を押した (カレンダーの画面を開いているとき)。
+    const onOpenDate = (event: Event) => {
+      const target = (event as CustomEvent<CalendarDateTarget>).detail;
+      const day = parsePlainDate(target.date);
+      if (!day) return;
+      setSelected(null);
+      setView(target.view);
+      setDate(day);
+    };
     window.addEventListener(OPEN_CALENDAR_EVENT, onOpenEvent);
+    window.addEventListener(OPEN_CALENDAR_DATE, onOpenDate);
     return () => {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener(OPEN_CALENDAR_EVENT, onOpenEvent);
+      window.removeEventListener(OPEN_CALENDAR_DATE, onOpenDate);
     };
   }, []);
 

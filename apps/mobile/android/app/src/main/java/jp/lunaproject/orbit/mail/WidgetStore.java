@@ -2,6 +2,7 @@ package jp.lunaproject.orbit.mail;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.Set;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -27,6 +28,7 @@ final class WidgetStore {
 
     private static final String PREFERENCES = "orbit_widgets";
     private static final String KEY_CALENDARS = "calendars";
+    private static final String KEY_SHOWN_MONTH = "shownMonth.";
 
     private WidgetStore() {}
 
@@ -36,36 +38,40 @@ final class WidgetStore {
 
     /** 取得した内容。無ければ null。 */
     static JSONObject data(Context context, WidgetKind kind) {
-        String stored = preferences(context).getString(kind.key, null);
+        return data(context, kind.key);
+    }
+
+    static JSONObject data(Context context, String key) {
+        String stored = preferences(context).getString(key, null);
         return stored == null ? null : parse(stored);
     }
 
     /** 最後に取得できた時刻。 */
-    static long updatedAt(Context context, WidgetKind kind) {
-        return preferences(context).getLong(kind.key + ".at", 0);
+    static long updatedAt(Context context, String key) {
+        return preferences(context).getLong(key + ".at", 0);
     }
 
-    static Status status(Context context, WidgetKind kind) {
+    static Status status(Context context, String key) {
         try {
-            return Status.valueOf(preferences(context).getString(kind.key + ".status", Status.NONE.name()));
+            return Status.valueOf(preferences(context).getString(key + ".status", Status.NONE.name()));
         } catch (IllegalArgumentException error) {
             return Status.NONE;
         }
     }
 
-    static void saveData(Context context, WidgetKind kind, String json, long now) {
+    static void saveData(Context context, String key, String json, long now) {
         preferences(context)
             .edit()
-            .putString(kind.key, json)
-            .putLong(kind.key + ".at", now)
-            .putString(kind.key + ".status", Status.OK.name())
+            .putString(key, json)
+            .putLong(key + ".at", now)
+            .putString(key + ".status", Status.OK.name())
             .apply();
     }
 
     /** 取得できなかったことを覚える。ログインの期限切れでは、前の内容も消す。 */
-    static void saveFailure(Context context, WidgetKind kind, Status status) {
-        SharedPreferences.Editor editor = preferences(context).edit().putString(kind.key + ".status", status.name());
-        if (status == Status.UNAUTHORIZED) editor.remove(kind.key).remove(kind.key + ".at");
+    static void saveFailure(Context context, String key, Status status) {
+        SharedPreferences.Editor editor = preferences(context).edit().putString(key + ".status", status.name());
+        if (status == Status.UNAUTHORIZED) editor.remove(key).remove(key + ".at");
         editor.apply();
     }
 
@@ -84,6 +90,34 @@ final class WidgetStore {
         if (next.equals(preferences(context).getString(KEY_CALENDARS, null))) return false;
         preferences(context).edit().putString(KEY_CALENDARS, next).apply();
         return true;
+    }
+
+    // -----------------------------------------------------------------------
+    // 月のカレンダー
+    // -----------------------------------------------------------------------
+
+    /** 矢印で移した月 ("2026-12")。移していないか、移したのが今日でなければ null。 */
+    static String month(Context context, int id, long today) {
+        String[] stored = preferences(context).getString(KEY_SHOWN_MONTH + id, "").split("@");
+        return stored.length == 2 && stored[1].equals(String.valueOf(today)) ? stored[0] : null;
+    }
+
+    /** 出す月を覚える。month が null なら忘れる。 */
+    static void saveMonth(Context context, int id, String month, long today) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        if (month == null) editor.remove(KEY_SHOWN_MONTH + id);
+        else editor.putString(KEY_SHOWN_MONTH + id, month + "@" + today);
+        editor.apply();
+    }
+
+    /** 名前が prefix で始まる控えのうち、keep に無いものを消す。 */
+    static void prune(Context context, String prefix, Set<String> keep) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        for (String name : preferences(context).getAll().keySet()) {
+            String key = name.replaceAll("\\.(at|status)$", "");
+            if (key.startsWith(prefix) && !keep.contains(key)) editor.remove(name);
+        }
+        editor.apply();
     }
 
     static void clear(Context context) {

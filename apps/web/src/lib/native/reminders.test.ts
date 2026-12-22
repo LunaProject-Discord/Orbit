@@ -105,6 +105,22 @@ describe("parseNativeCalendarUrl", () => {
     ).toEqual({ type: "new-event" });
   });
 
+  it("月のカレンダーのウィジェットの日は、その日を開く", () => {
+    const base = "jp.lunaproject.orbit.mail://calendar";
+    expect(parseNativeCalendarUrl(`${base}/day/2026-12-22`)).toEqual({
+      type: "open-date",
+      view: "day",
+      date: "2026-12-22",
+    });
+    expect(parseNativeCalendarUrl(`${base}/month/2027-01-01`)).toEqual({
+      type: "open-date",
+      view: "month",
+      date: "2027-01-01",
+    });
+    expect(parseNativeCalendarUrl(`${base}/week/2026-12-22`)).toBeNull();
+    expect(parseNativeCalendarUrl(`${base}/day/../../settings`)).toBeNull();
+  });
+
   it("UUID でない ID、ほかの URL は受け付けない", () => {
     expect(
       parseNativeCalendarUrl(

@@ -9,7 +9,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.RemoteViews;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,12 +27,15 @@ import org.json.JSONObject;
  *   - 新着メールや予定の知らせ (FCM) が届いたとき (OrbitMessagingService)
  *   - アプリを裏へ回したとき (MainActivity.onStop) と、ログイン・ログアウト・カレンダーの表示の
  *     切り替え (AppShellPlugin)
+ *   - 月のカレンダーの矢印を押したとき (showMonth。その月だけ)
  *   - 今日の予定が終わるときと、日が変わるとき (scheduleNextChange のアラーム)
  */
 final class Widgets {
 
     /** 表示が変わる時刻に自分へ送る合図。 */
     static final String ACTION_TICK = "jp.lunaproject.orbit.mail.WIDGET_TICK";
+    /** 月のカレンダーの矢印 (WidgetActionReceiver)。 */
+    static final String ACTION_SHOW_MONTH = "jp.lunaproject.orbit.mail.WIDGET_SHOW_MONTH";
     /** 時刻ちょうどの前に届いて、同じ表示のまま終わらないようにする余裕。 */
     private static final long TICK_MARGIN_MS = 1_000;
 
@@ -90,28 +97,77 @@ final class Widgets {
     private static void refreshNow(Context context, EnumSet<WidgetKind> kinds) {
         synchronized (LOCK) {
             for (WidgetKind kind : kinds) {
-                fetch(context, kind);
+                for (Map.Entry<String, String> source : sources(context, kind).entrySet()) {
+                    fetch(context, source.getKey(), source.getValue());
+                }
                 renderNow(context, EnumSet.of(kind));
             }
         }
     }
 
-    private static void fetch(Context context, WidgetKind kind) {
+    /** 取得する内容 (控えの名前 → サーバーの口)。 */
+    private static Map<String, String> sources(Context context, WidgetKind kind) {
+        WidgetDates dates = new WidgetDates(TimeZone.getDefault(), null);
+        long now = System.currentTimeMillis();
+        Map<String, String> sources = new LinkedHashMap<>();
+        switch (kind) {
+            case MAIL:
+                sources.put(kind.key, WidgetApi.mailPath());
+                break;
+            case AGENDA:
+                sources.put(kind.key, WidgetApi.agendaPath(dates, now));
+                break;
+            case MONTH:
+                long today = dates.dayOf(now);
+                List<WidgetMonth> months = new ArrayList<>();
+                for (int id : ids(context, kind)) months.add(MonthWidget.shown(context, id, today));
+                // 月の最後の日には次の月も取得し、0 時に月が変わってもすぐ出せるようにする。
+                months.add(WidgetMonth.of(today + 1));
+                for (WidgetMonth month : months) {
+                    sources.put(MonthWidget.key(month), WidgetApi.monthPath(dates, month));
+                }
+                // 矢印で見ただけの月の控えは残さない。
+                WidgetStore.prune(context, kind.key + ":", sources.keySet());
+                break;
+        }
+        return sources;
+    }
+
+    /** 月のカレンダーに出す月を変える。控えがあればすぐ出し、新しい内容を取得して描き直す。 */
+    static void showMonth(Context context, int id, WidgetMonth month, BroadcastReceiver.PendingResult pending) {
+        Context app = context.getApplicationContext();
+        EXECUTOR.execute(() -> {
+            try {
+                WidgetDates dates = new WidgetDates(TimeZone.getDefault(), null);
+                EnumSet<WidgetKind> kinds = EnumSet.of(WidgetKind.MONTH);
+                synchronized (LOCK) {
+                    WidgetStore.saveMonth(app, id, month.id(), dates.dayOf(System.currentTimeMillis()));
+                    renderNow(app, kinds);
+                    fetch(app, MonthWidget.key(month), WidgetApi.monthPath(dates, month));
+                    renderNow(app, kinds);
+                }
+            } finally {
+                pending.finish();
+            }
+        });
+    }
+
+    private static void fetch(Context context, String key, String path) {
         SharedConfig config = SharedConfig.load(context);
         if (!config.usable()) return;
         long now = System.currentTimeMillis();
         String body = null;
         WidgetStore.Status failure = null;
         try {
-            body = WidgetApi.fetch(config, kind, new WidgetDates(TimeZone.getDefault(), null), now);
+            body = WidgetApi.fetch(config, path);
         } catch (WidgetApi.Failure error) {
             failure = error.status;
         }
         // 取得している間にログアウトや利用者の切り替えがあれば、前の利用者の内容を残さない。
         SharedConfig current = SharedConfig.load(context);
         if (!current.sessionToken.equals(config.sessionToken) || !current.serverUrl.equals(config.serverUrl)) return;
-        if (failure == null) WidgetStore.saveData(context, kind, body, now);
-        else WidgetStore.saveFailure(context, kind, failure);
+        if (failure == null) WidgetStore.saveData(context, key, body, now);
+        else WidgetStore.saveFailure(context, key, failure);
     }
 
     private static void renderNow(Context context, EnumSet<WidgetKind> kinds) {
@@ -120,18 +176,23 @@ final class Widgets {
             if (manager == null) return;
             for (WidgetKind kind : kinds) {
                 for (int id : ids(context, kind)) {
-                    manager.updateAppWidget(id, build(context, kind, manager.getAppWidgetOptions(id)));
+                    manager.updateAppWidget(id, build(context, kind, id, manager.getAppWidgetOptions(id)));
                 }
             }
             scheduleNextChange(context);
         }
     }
 
-    private static RemoteViews build(Context context, WidgetKind kind, Bundle options) {
+    private static RemoteViews build(Context context, WidgetKind kind, int id, Bundle options) {
         long now = System.currentTimeMillis();
-        return kind == WidgetKind.MAIL
-            ? MailWidget.build(context, options, now)
-            : AgendaWidget.build(context, options, now);
+        switch (kind) {
+            case MAIL:
+                return MailWidget.build(context, options, now);
+            case AGENDA:
+                return AgendaWidget.build(context, options, now);
+            default:
+                return MonthWidget.build(context, options, id, now);
+        }
     }
 
     /**
