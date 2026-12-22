@@ -37,6 +37,14 @@ Get-ComputerInfo OsName, OsVersion | Format-List | Out-String | Write-Host
 Get-AppxPackage | Where-Object { $_.Name -match "Widget|WebExperience|WindowsAppRuntime" } | ForEach-Object { Write-Host "  $($_.PackageFullName)" }
 Write-Host "  開発者モード: $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense)"
 
+Write-Host "== ウィジェットの土台 (Microsoft の Widgets Platform Runtime) を入れる"
+winget install --id 9N3RK8ZV2ZR8 --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 |
+  Where-Object { $_ -match "[A-Za-z]{3}" } | ForEach-Object { Write-Host "  $_" }
+Get-AppxPackage *WidgetsPlatformRuntime* | ForEach-Object {
+  Write-Host "  $($_.PackageFullName)"
+  Get-Content "$($_.InstallLocation)\AppxManifest.xml" | Select-String "Interface|ProxyStub|com:|appExtension" | Select-Object -First 40 | ForEach-Object { Write-Host "    $($_.Line.Trim())" }
+}
+
 Write-Host "== 今のインストーラー (NSIS) で Orbit を入れ、その場所に登録する"
 Start-Process $Setup -ArgumentList "/S" -Wait
 Check (Test-Path "$installDir\orbit-desktop.exe") "Orbit が入った"

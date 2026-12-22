@@ -8,8 +8,6 @@ mod bindings;
 mod cards;
 #[cfg(windows)]
 mod provider;
-#[cfg(windows)]
-mod proxy;
 
 #[cfg(windows)]
 fn main() {
