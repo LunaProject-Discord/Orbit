@@ -59,6 +59,7 @@ OS ごとの入れ替わり方:
 | `apps/desktop/src-tauri/src/` | OS との橋渡し (ウィンドウ、通知領域、未読数、通知、外部リンク、自動更新) |
 | `apps/desktop/src-tauri/icons/` | アプリのアイコン (`assets/brand/` から作ったもの。`apps/` はアプリごとのアイコン) |
 | `apps/desktop/src-tauri/windows/`、`linux/` | Windows のインストーラー、Linux のメニューの項目 |
+| `apps/desktop/windows-widgets/` | Windows 11 のウィジェット ([windows-widgets.md](windows-widgets.md)) |
 | `apps/desktop/scripts/ci-config.mjs` | GitHub Actions でのビルドに重ねる設定 (署名、自動更新) を作る |
 | `apps/web/src/lib/desktop/`、`apps/web/src/components/desktop/` | アプリの中でだけ動く画面側の処理 (タイトルバーなど) |
 | `.github/workflows/desktop.yml` | GitHub Actions でのビルド |

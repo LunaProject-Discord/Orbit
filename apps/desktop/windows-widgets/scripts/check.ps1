@@ -113,3 +113,5 @@ if (Register { Add-AppxPackage -Register "$installDir/package/AppxManifest.xml" 
 
 Stop-Process -Id $server.Id
 if ($failures.Count -gt 0) { Write-Host "NG が $($failures.Count) 件"; exit 1 }
+# 途中のコマンド (winget など) の終了コードを引き継がない。
+exit 0
