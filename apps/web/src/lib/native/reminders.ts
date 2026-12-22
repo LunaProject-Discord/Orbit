@@ -144,7 +144,7 @@ export type OpenDateMessage = {
   date: string;
 };
 
-type NativeCalendarMessage =
+export type NativeCalendarMessage =
   | OpenEventMessage
   | OpenCalendarMessage
   | NewEventMessage

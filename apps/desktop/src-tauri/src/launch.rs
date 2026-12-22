@@ -13,19 +13,29 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewWindow};
 
-use crate::reminder_xml::OpenEventTarget;
-use crate::{create_app_window, show_main_window, MAIN_WINDOW};
+use crate::reminder_xml::{self, OpenEventTarget};
+use crate::{
+    create_app_window, default_apps, is_message_id, show_main_window, APP_URL_SCHEME, MAIN_WINDOW,
+};
 
 /// 予定を開いてほしいときに画面へ送るイベント (apps/web の DESKTOP_CALENDAR_EVENTS.openEvent)。
 pub(crate) const OPEN_EVENT_EVENT: &str = "desktop://open-event";
+/// 予定の作成や日付など、予定のほかの所を開いてほしいときの合図 (apps/web の lib/desktop/reminders.ts)。
+const OPEN_CALENDAR_URL_EVENT: &str = "desktop://open-calendar-url";
+/// メールを開いてほしいときの合図 (apps/web の lib/desktop/app.ts の MESSAGE_REQUESTED_EVENT)。
+const MESSAGE_REQUESTED_EVENT: &str = "desktop://message-requested";
 /// 画面が受け取りに来るのを待つ時間。アプリの起動直後は、画面がイベントを聞き始める前に届くことがある。
 const PENDING_OPEN_EVENT_TTL: Duration = Duration::from_secs(120);
 
 /// まだ画面が受け取っていない「予定を開いてほしい」(ウィンドウの名前、開く予定、届いた時刻)。
 static PENDING_OPEN_EVENT: Mutex<Option<(&'static str, OpenEventTarget, Instant)>> =
     Mutex::new(None);
+
+/// まだ画面が受け取っていない、カレンダーで開く URL とメールの ID。
+static PENDING_CALENDAR_URL: Mutex<Option<(&'static str, String, Instant)>> = Mutex::new(None);
+static PENDING_OPEN_MESSAGE: Mutex<Option<(&'static str, String, Instant)>> = Mutex::new(None);
 
 /// Orbit のアプリ。名前はショートカットの引数 (`--app=mail`) と同じ。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,6 +101,12 @@ where
         let arg = arg.as_ref();
         if let Some(value) = arg.strip_prefix("--app=") {
             return OrbitApp::parse(value);
+        }
+        if let Some(value) = arg.strip_prefix(OPEN_ARG) {
+            return Some(match open_target(value) {
+                OpenTarget::Event(_) | OpenTarget::CalendarUrl(_) => OrbitApp::Calendar,
+                _ => OrbitApp::Mail,
+            });
         }
         if arg == "--app" {
             return args
@@ -180,11 +196,129 @@ pub(crate) fn take_pending_open_event(window: WebviewWindow) -> Option<OpenEvent
     take_pending(&mut pending, window.label(), Instant::now())
 }
 
-fn take_pending(
-    pending: &mut Option<(&'static str, OpenEventTarget, Instant)>,
+/// 開く所を指定する引数 (ウィジェットを押したとき)。後ろは、メール `mail`、1 通 `mail/<ID>`、作成 `compose`、
+/// カレンダー `calendar`、予定 `calendar/events/<ID>?o=<回>`、予定の作成 `calendar/new`、
+/// 日や月 `calendar/day/2026-12-22`。
+const OPEN_ARG: &str = "--open=";
+
+#[derive(Debug, PartialEq)]
+enum OpenTarget {
+    Mail,
+    Message(String),
+    Compose,
+    Event(OpenEventTarget),
+    /// 予定の作成と、日や月。画面がアプリ専用の URL として読む。
+    CalendarUrl(String),
+}
+
+/// 誰でも渡せる引数なので、知らない形のものはメールを開くだけにする。
+fn open_target(value: &str) -> OpenTarget {
+    if value == "compose" {
+        return OpenTarget::Compose;
+    }
+    if let Some(id) = value.strip_prefix("mail/").filter(|id| is_message_id(id)) {
+        return OpenTarget::Message(id.to_ascii_lowercase());
+    }
+    let url = format!("{APP_URL_SCHEME}://{value}");
+    if value == "calendar/new" || is_date_target(value) {
+        return OpenTarget::CalendarUrl(url);
+    }
+    match Url::parse(&url)
+        .ok()
+        .and_then(|url| reminder_xml::parse_event_url(&url))
+    {
+        Some(target) => OpenTarget::Event(target),
+        None => OpenTarget::Mail,
+    }
+}
+
+/// `calendar/day/2026-12-22` か `calendar/month/2026-12-22`。
+fn is_date_target(value: &str) -> bool {
+    value
+        .strip_prefix("calendar/day/")
+        .or_else(|| value.strip_prefix("calendar/month/"))
+        .is_some_and(|date| {
+            date.len() == 10
+                && date.bytes().enumerate().all(|(index, byte)| match index {
+                    4 | 7 => byte == b'-',
+                    _ => byte.is_ascii_digit(),
+                })
+        })
+}
+
+/// 引数に開く所の指定 (`--open=…`) があれば開く。あれば true。
+pub(crate) fn handle_open_args<S: AsRef<str>>(app: &AppHandle, args: &[S]) -> bool {
+    let Some(value) = args
+        .iter()
+        .find_map(|arg| arg.as_ref().strip_prefix(OPEN_ARG))
+    else {
+        return false;
+    };
+    match open_target(value) {
+        OpenTarget::Mail => {
+            open_app(app, OrbitApp::Mail);
+        }
+        OpenTarget::Message(id) => {
+            let label = open_app(app, OrbitApp::Mail);
+            request(
+                app,
+                &PENDING_OPEN_MESSAGE,
+                label,
+                MESSAGE_REQUESTED_EVENT,
+                id,
+            );
+        }
+        OpenTarget::Compose => {
+            default_apps::handle_url(app, "mailto:");
+        }
+        OpenTarget::Event(target) => open_event(app, target),
+        OpenTarget::CalendarUrl(url) => {
+            let label = open_app(app, OrbitApp::Calendar);
+            request(
+                app,
+                &PENDING_CALENDAR_URL,
+                label,
+                OPEN_CALENDAR_URL_EVENT,
+                url,
+            );
+        }
+    }
+    true
+}
+
+/// 画面が受け取りに来るまで覚えておき、合図を送る。
+fn request(
+    app: &AppHandle,
+    slot: &Mutex<Option<(&'static str, String, Instant)>>,
+    label: &'static str,
+    event: &str,
+    value: String,
+) {
+    if let Ok(mut pending) = slot.lock() {
+        *pending = Some((label, value, Instant::now()));
+    }
+    let _ = app.emit_to(label, event, ());
+}
+
+/// まだ受け取っていない、カレンダーで開く URL を受け取る (1 度だけ)。
+#[tauri::command]
+pub(crate) fn take_pending_calendar_url(window: WebviewWindow) -> Option<String> {
+    let mut pending = PENDING_CALENDAR_URL.lock().ok()?;
+    take_pending(&mut pending, window.label(), Instant::now())
+}
+
+/// まだ受け取っていない、開いてほしいメールの ID を受け取る (1 度だけ)。
+#[tauri::command]
+pub(crate) fn take_pending_open_message(window: WebviewWindow) -> Option<String> {
+    let mut pending = PENDING_OPEN_MESSAGE.lock().ok()?;
+    take_pending(&mut pending, window.label(), Instant::now())
+}
+
+fn take_pending<T>(
+    pending: &mut Option<(&'static str, T, Instant)>,
     label: &str,
     now: Instant,
-) -> Option<OpenEventTarget> {
+) -> Option<T> {
     match pending {
         Some((_, _, at)) if now.duration_since(*at) > PENDING_OPEN_EVENT_TTL => {
             *pending = None;
@@ -216,11 +350,51 @@ mod tests {
         assert_eq!(requested_app(["orbit-desktop"]), None);
         assert_eq!(requested_app(["orbit-desktop", "--app=photos"]), None);
         assert_eq!(requested_app(["orbit-desktop", "--app"]), None);
+        assert_eq!(
+            requested_app(["orbit-desktop", "--open=calendar/new"]),
+            Some(OrbitApp::Calendar)
+        );
+        assert_eq!(
+            requested_app(["orbit-desktop", "--open=compose"]),
+            Some(OrbitApp::Mail)
+        );
         // アプリ専用の URL (ログインから戻るとき) は、ここでは扱わない。
         assert_eq!(
             requested_app(["orbit-desktop", "jp.lunaproject.orbit.mail://oauth?code=x"]),
             None
         );
+    }
+
+    #[test]
+    fn 開く所の指定を読む() {
+        const ID: &str = "019aa0c2-7b3e-7c11-9d2f-0123456789ab";
+        assert_eq!(open_target("mail"), OpenTarget::Mail);
+        assert_eq!(
+            open_target(&format!("mail/{ID}")),
+            OpenTarget::Message(ID.into())
+        );
+        assert_eq!(open_target("mail/../settings"), OpenTarget::Mail);
+        assert_eq!(open_target("compose"), OpenTarget::Compose);
+        assert_eq!(
+            open_target(&format!(
+                "calendar/events/{ID}?o=2026-12-22T01%3A00%3A00.000Z"
+            )),
+            OpenTarget::Event(OpenEventTarget {
+                event_id: Some(ID.into()),
+                recurrence_id: Some("2026-12-22T01:00:00.000Z".into()),
+            })
+        );
+        let empty = OpenEventTarget {
+            event_id: None,
+            recurrence_id: None,
+        };
+        assert_eq!(open_target("calendar"), OpenTarget::Event(empty.clone()));
+        assert_eq!(open_target("calendar/day/x"), OpenTarget::Event(empty));
+        for value in ["calendar/new", "calendar/day/2026-12-22"] {
+            let url = format!("jp.lunaproject.orbit.mail://{value}");
+            assert_eq!(open_target(value), OpenTarget::CalendarUrl(url));
+        }
+        assert_eq!(open_target("https://example.com"), OpenTarget::Mail);
     }
 
     #[test]

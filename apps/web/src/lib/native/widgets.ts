@@ -1,3 +1,4 @@
+import { isDesktopApp, setDesktopWidgetCalendars } from "@/lib/desktop/app";
 import {
   isNativeApp,
   loadAppShell,
@@ -8,17 +9,22 @@ import {
 let published: string | null = null;
 
 /**
- * ホーム画面の「予定」のウィジェット (Android) に、この端末でのカレンダーの表示 / 非表示と色を伝える。
+ * 「予定」のウィジェット (Android のホーム画面と Windows のウィジェット ボード) に、この端末でのカレンダーの表示 / 非表示と色を伝える。
  * 表示の状態は端末ごとに覚えていて (lib/calendar/visibility.ts) サーバーは知らないので、
  * 伝えないと、隠したカレンダーの予定もウィジェットに出る。
  */
 export async function publishWidgetCalendars(
   calendars: WidgetCalendar[],
 ): Promise<void> {
-  if (!isNativeApp()) return;
+  const desktop = isDesktopApp();
+  if (!desktop && !isNativeApp()) return;
   const next = JSON.stringify(calendars);
   if (next === published) return;
   published = next;
+  if (desktop) {
+    await setDesktopWidgetCalendars(calendars);
+    return;
+  }
   try {
     const { AppShell } = await loadAppShell();
     await AppShell.setWidgetCalendars({ calendars });

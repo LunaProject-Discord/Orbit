@@ -22,6 +22,7 @@ mod toast_xml;
 mod tray;
 mod updater;
 mod web_bundle;
+mod widgets;
 mod window_memory;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -94,7 +95,7 @@ pub(crate) fn quit(app: &AppHandle) {
 }
 
 /// メッセージの ID (UUID) の形かどうか。画面から受け取った値を通知に載せる前に確かめる。
-fn is_message_id(value: &str) -> bool {
+pub(crate) fn is_message_id(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36
         && bytes.iter().enumerate().all(|(index, byte)| match index {
@@ -466,6 +467,11 @@ fn window_icon(product: launch::OrbitApp) -> &'static [u8] {
 }
 
 pub fn run() {
+    // アンインストーラーからの呼び出し。画面は出さずに終わる。
+    if std::env::args().nth(1).as_deref() == Some(widgets::UNREGISTER_ARG) {
+        widgets::unregister();
+        return;
+    }
     let app = tauri::Builder::default()
         // 二重に起動されたら、すでに開いているウィンドウを前に出す。ショートカットから
         // 起動されたときは、そのアプリ (--app=mail など) のウィンドウを出す (src/launch.rs)。
@@ -473,6 +479,10 @@ pub fn run() {
             // メールやカレンダーのリンク (既定のアプリにしたとき) なら、作成画面や購読を開く
             // (src/default_apps.rs)。そのウィンドウも前に出す。
             if default_apps::handle_args(app, &args) {
+                return;
+            }
+            // ウィジェットを押したとき (--open=mail/<ID> など)。
+            if launch::handle_open_args(app, &args) {
                 return;
             }
             launch::open_app(
@@ -509,6 +519,10 @@ pub fn run() {
             reminders::clear_reminders,
             reminders::notify_calendar,
             launch::take_pending_open_event,
+            launch::take_pending_calendar_url,
+            launch::take_pending_open_message,
+            widgets::publish_widget_session,
+            widgets::set_widget_calendars,
             default_apps::take_pending_mailto,
             default_apps::take_pending_webcal,
             default_apps::default_app_status,
@@ -581,7 +595,9 @@ pub fn run() {
             // メールやカレンダーのリンクで起動された (Windows と Linux。既定のアプリにしたとき)。
             if let Some(args) = link_args {
                 default_apps::handle_args(&handle, &args);
+                launch::handle_open_args(&handle, &args);
             }
+            widgets::register(&handle);
 
             // インストーラーを通さずに動かしているとき (開発中、Linux の AppImage) も、
             // アプリ専用の URL でこのアプリが開くようにする。

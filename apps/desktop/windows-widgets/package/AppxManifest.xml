@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ウィジェットを登録するための、ID だけのパッケージ。実行ファイルはインストール先 (外部の場所) のものを使う。
+     __VERSION__ と __PUBLISHER__ は scripts/build.ps1 が埋める。 -->
+<Package IgnorableNamespaces="uap uap3 uap10 com rescap"
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
+  <Identity Name="LunaProject.OrbitWidgets" Publisher="__PUBLISHER__" Version="__VERSION__" ProcessorArchitecture="neutral" />
+  <Properties>
+    <DisplayName>Orbit</DisplayName>
+    <PublisherDisplayName>Luna Project</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+  <Resources>
+    <Resource Language="ja-jp" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+  <Applications>
+    <Application Id="OrbitWidgets" Executable="orbit-widgets.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="Orbit" Description="Orbit のウィジェット" BackgroundColor="transparent"
+        Square150x150Logo="assets\Square150x150Logo.png" Square44x44Logo="assets\Square44x44Logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="orbit-widgets.exe" DisplayName="Orbit Widgets">
+              <com:Class Id="4bc75d92-f2ad-4102-b8a2-269eb9518000" DisplayName="Orbit Widgets" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="Orbit" Id="OrbitWidgets" PublicFolder="assets">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons>
+                  <Icon Path="assets\StoreLogo.png" />
+                </ProviderIcons>
+                <Activation>
+                  <CreateInstance ClassId="4bc75d92-f2ad-4102-b8a2-269eb9518000" />
+                </Activation>
+                <Definitions>
+                  <Definition Id="Orbit_Mail" DisplayName="メール" Description="未読の数と新着のメール" AllowMultiple="true">
+                    <Capabilities>
+                      <Capability><Size Name="small" /></Capability>
+                      <Capability><Size Name="medium" /></Capability>
+                      <Capability><Size Name="large" /></Capability>
+                    </Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="assets\mail.png" /></Icons>
+                      <Screenshots><Screenshot Path="assets\mail.png" DisplayAltText="Orbit のメールのウィジェット" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                  <Definition Id="Orbit_Agenda" DisplayName="予定" Description="今日とこれからの予定" AllowMultiple="true">
+                    <Capabilities>
+                      <Capability><Size Name="small" /></Capability>
+                      <Capability><Size Name="medium" /></Capability>
+                      <Capability><Size Name="large" /></Capability>
+                    </Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="assets\calendar.png" /></Icons>
+                      <Screenshots><Screenshot Path="assets\calendar.png" DisplayAltText="Orbit の予定のウィジェット" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <!-- IWidgetProvider をプロセスをまたいで呼ぶための橋渡し。中身は OS の部品 (00000355-…) が、
+       型の情報 (Microsoft.Windows.Widgets.winmd) から作る。 -->
+  <Extensions>
+    <Extension Category="windows.activatableClass.proxyStub">
+      <ProxyStub ClassId="00000355-0000-0000-C000-000000000046">
+        <Path>Microsoft.Windows.Widgets.winmd</Path>
+        <Interface Name="Microsoft.Windows.Widgets.Providers.IWidgetProvider" InterfaceId="5C5774CC-72A0-452D-B9ED-075C0DD25EED" />
+      </ProxyStub>
+    </Extension>
+  </Extensions>
+</Package>

@@ -27,10 +27,12 @@ import {
   invokeDesktop,
   isDesktopApp,
   listenDesktop,
+  MESSAGE_REQUESTED_EVENT,
   NOTIFICATION_ACTION_EVENT,
   notifyNewMail,
   OPEN_MESSAGE_EVENT,
   setDesktopUnreadCount,
+  TAKE_PENDING_OPEN_MESSAGE_COMMAND,
 } from "@/lib/desktop/app";
 import { isNativeApp } from "@/lib/native/app";
 import {
@@ -513,11 +515,29 @@ export function onNotificationOpen(
     };
   }
   if (isDesktopApp()) {
-    return listenDesktop<{ messageId?: unknown }>(
+    const removeOpen = listenDesktop<{ messageId?: unknown }>(
       OPEN_MESSAGE_EVENT,
       ({ messageId }) =>
         check(typeof messageId === "string" ? messageId : null),
     );
+    // ウィジェットから起動した直後の分も拾うため、イベントは合図として受け、中身は受け取りに行く。
+    let active = true;
+    const take = async () => {
+      const id = await invokeDesktop<unknown>(
+        TAKE_PENDING_OPEN_MESSAGE_COMMAND,
+      );
+      if (active && typeof id === "string") check(id);
+    };
+    const removeRequest = listenDesktop<unknown>(
+      MESSAGE_REQUESTED_EVENT,
+      () => void take(),
+    );
+    void take();
+    return () => {
+      active = false;
+      removeOpen();
+      removeRequest();
+    };
   }
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return () => {};

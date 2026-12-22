@@ -5,8 +5,18 @@ const shell = vi.hoisted(() => ({
   setWidgetCalendars: vi.fn(async (): Promise<void> => {}),
 }));
 
+const desktop = vi.hoisted(() => ({
+  active: false,
+  setWidgetCalendars: vi.fn(async () => null),
+}));
+
+vi.mock("@/lib/desktop/app", () => ({
+  isDesktopApp: () => desktop.active,
+  setDesktopWidgetCalendars: desktop.setWidgetCalendars,
+}));
+
 vi.mock("@/lib/native/app", () => ({
-  isNativeApp: () => true,
+  isNativeApp: () => !desktop.active,
   loadAppShell: async () => ({ AppShell: shell }),
 }));
 
@@ -15,7 +25,18 @@ const calendars = [{ id: "c1", visible: false, color: "#5B5BF0" }];
 describe("publishWidgetCalendars", () => {
   beforeEach(() => {
     shell.setWidgetCalendars.mockReset().mockResolvedValue(undefined);
+    desktop.active = false;
+    desktop.setWidgetCalendars.mockClear();
     forgetWidgetCalendars();
+  });
+
+  it("デスクトップ版では、アプリ側のコマンドで伝える", async () => {
+    desktop.active = true;
+    await publishWidgetCalendars(calendars);
+    await publishWidgetCalendars(calendars);
+    expect(desktop.setWidgetCalendars).toHaveBeenCalledTimes(1);
+    expect(desktop.setWidgetCalendars).toHaveBeenCalledWith(calendars);
+    expect(shell.setWidgetCalendars).not.toHaveBeenCalled();
   });
 
   it("同じ内容は 1 度だけ伝え、変わったら伝え直す", async () => {

@@ -1,0 +1,53 @@
+name: Windows widgets
+
+# Windows 11 のウィジェット (apps/desktop/windows-widgets) をビルドし、
+# 今のインストーラーで入れた Orbit に登録して呼び出せるかを確かめる。
+on:
+  push:
+    paths:
+      - apps/desktop/windows-widgets/**
+      - .github/workflows/windows-widgets.yml
+  workflow_dispatch:
+
+concurrency:
+  group: windows-widgets-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/windows-widgets
+      - run: ./apps/desktop/windows-widgets/scripts/build.ps1 -Out "$env:RUNNER_TEMP/widgets" -Version 0.1.0 -SelfSigned
+      - name: 今の Orbit のインストーラーを取得する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo ${{ github.repository }} --pattern "*x64-setup.exe" --dir "$env:RUNNER_TEMP/setup"
+      - name: 登録と呼び出しを確かめる
+        run: |
+          $setup = Get-ChildItem "$env:RUNNER_TEMP/setup/*.exe" | Select-Object -First 1
+          ./apps/desktop/windows-widgets/scripts/check.ps1 -Build "$env:RUNNER_TEMP/widgets" -Setup $setup.FullName
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: orbit-widgets-${{ matrix.os }}
+          path: ${{ runner.temp }}/widgets
+          retention-days: 14

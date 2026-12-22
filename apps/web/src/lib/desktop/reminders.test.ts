@@ -22,6 +22,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 import {
   createDesktopReminderBridge,
   listenDesktopCalendarAction,
+  listenDesktopCalendarUrl,
   listenDesktopOpenEvent,
   TAKE_PENDING_OPEN_EVENT_COMMAND,
 } from "./reminders";
@@ -116,6 +117,23 @@ describe("listenDesktopOpenEvent", () => {
     listeners.get("desktop://open-event")?.({ payload: {} });
     await flush();
     expect(opened[1]).toEqual({ eventId: null, recurrenceId: null });
+    stop();
+  });
+});
+
+describe("listenDesktopCalendarUrl", () => {
+  it("聞き始めたときと合図のたびに、開く URL を受け取りに行く", async () => {
+    invoke.mockResolvedValueOnce(null);
+    const urls: string[] = [];
+    const stop = listenDesktopCalendarUrl((url) => urls.push(url));
+    await flush();
+    expect(invoke).toHaveBeenCalledWith("take_pending_calendar_url", undefined);
+    expect(urls).toEqual([]);
+
+    invoke.mockResolvedValueOnce("jp.lunaproject.orbit.mail://calendar/new");
+    listeners.get("desktop://open-calendar-url")?.({ payload: null });
+    await flush();
+    expect(urls).toEqual(["jp.lunaproject.orbit.mail://calendar/new"]);
     stop();
   });
 });

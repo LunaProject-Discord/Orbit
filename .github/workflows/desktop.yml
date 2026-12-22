@@ -91,7 +91,9 @@ jobs:
           targets: ${{ matrix.rust-targets }}
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri
+          workspaces: |
+            apps/desktop/src-tauri
+            apps/desktop/windows-widgets
 
       - name: ビルドに必要なライブラリを入れる (Linux)
         if: runner.os == 'Linux'
@@ -107,6 +109,7 @@ jobs:
         run: |
           mkdir -p ../../web/out
           cargo test --locked
+          cargo test --locked --manifest-path ../windows-widgets/Cargo.toml
 
       # リリースの版をアプリの版にする。それ以外は package.json の版のまま。
       - name: 版を決める
@@ -164,6 +167,14 @@ jobs:
             echo "APPLE_PASSWORD=$PASSWORD"
             echo "APPLE_TEAM_ID=$TEAM_ID"
           } >> "$GITHUB_ENV"
+
+      # Windows 11 のウィジェット。証明書があれば、登録用のパッケージにも署名する。
+      - name: ウィジェットを作る (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          ./apps/desktop/windows-widgets/scripts/build.ps1 -Out apps/desktop/windows-widgets/dist -Version $version
 
       # シークレットの有無に合わせた設定 (自動更新、署名) を作り、ビルドに重ねる。
       - name: ビルドの設定を作る
