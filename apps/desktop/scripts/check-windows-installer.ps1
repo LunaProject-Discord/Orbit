@@ -213,6 +213,7 @@ Run (Join-Path $installDir "uninstall.exe") @("/S") | Out-Null
 Wait-Uninstaller
 Check-Removed "後片付け"
 Check (-not (Get-AppxPackage $widgetPackage)) "後片付け: ウィジェットの登録が消えた"
+Get-ChildItem $installDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  残り: $($_.FullName)" }
 Check (-not (Test-Path (Join-Path $installDir "widgets"))) "後片付け: ウィジェットのファイルが消えた"
 
 # ---- 画面とログの書き出し --------------------------------------------------------------------------------

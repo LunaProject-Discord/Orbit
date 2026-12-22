@@ -627,6 +627,11 @@ Section Uninstall
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"
 
+  ; ウィジェットを登録すると、Windows もこのフォルダーにファイルを作るので、フォルダーごと消す。
+  ${If} $UpdateMode <> 1
+    RMDir /r "$INSTDIR\widgets"
+  ${EndIf}
+
   {{#each resources_ancestors}}
   RMDir /REBOOTOK "$INSTDIR\\{{this}}"
   {{/each}}
