@@ -2,9 +2,8 @@
 //! 中身は横に置いた Microsoft.Windows.Widgets.dll にある。外部の場所を使うパッケージでは、
 //! マニフェストの proxyStub の登録から DLL を見つけられないので、起動のたびに自分のプロセスへ登録する。
 use windows::core::{IUnknown, Interface, Result, GUID, HRESULT};
-use windows::Win32::System::Com::Marshal::CoRegisterPSClsid;
 use windows::Win32::System::Com::{
-    CoRegisterClassObject, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE,
+    CoRegisterClassObject, CoRegisterPSClsid, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE,
 };
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_APPLICATION_DIR,

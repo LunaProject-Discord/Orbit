@@ -15,7 +15,13 @@ function Shoot([string]$name) {
   $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-  $bitmap.Save((Join-Path $Out ("{0:D2}-{1}.png" -f $script:shot++, $name)))
+  $file = Join-Path $Out ("{0:D2}-{1}.jpg" -f $script:shot++, $name)
+  $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  # 成果物を取り出せない所からも見られるよう、記録にも残す。
+  $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+  Write-Host "IMAGE-BEGIN $name"
+  for ($i = 0; $i -lt $encoded.Length; $i += 4000) { Write-Host $encoded.Substring($i, [Math]::Min(4000, $encoded.Length - $i)) }
+  Write-Host "IMAGE-END"
 }
 function Elements([string]$label) {
   $root = [System.Windows.Automation.AutomationElement]::RootElement
