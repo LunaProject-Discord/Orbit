@@ -12,7 +12,14 @@ const shell = vi.hoisted(() => ({
 
 vi.mock("@/lib/native/app", () => ({
   isNativeApp: () => true,
-  loadAppShell: async () => ({ AppShell: shell }),
+  // 本物の AppShell と同じく、どんな名前のメソッド (then も) もあることにする。Promise の結果として
+  // そのまま返すと、終わらない Promise になる。
+  loadAppShell: async () => ({
+    AppShell: new Proxy(shell, {
+      get: (target, name) =>
+        name in target ? target[name as keyof typeof target] : () => {},
+    }),
+  }),
 }));
 
 const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";

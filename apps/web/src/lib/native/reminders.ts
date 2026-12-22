@@ -32,10 +32,13 @@ type NativeReminderShell = {
 
 const NONE: ReminderCapabilities = { schedule: "none", exact: false };
 
-async function shell(): Promise<NativeReminderShell> {
+/**
+ * AppShell は、どんな名前のメソッドも端末側へ取り次ぐ Proxy (lib/native/app.ts)。Promise の結果として
+ * そのまま返すと then を呼ばれ、いつまでも終わらない Promise になるので、オブジェクトに包んで返す。
+ */
+async function shell(): Promise<{ native: NativeReminderShell }> {
   const { AppShell } = await loadAppShell();
-  // AppShell は、どんな名前のメソッドも端末側へ取り次ぐ Proxy (lib/native/app.ts)。
-  return AppShell as unknown as NativeReminderShell;
+  return { native: AppShell as unknown as NativeReminderShell };
 }
 
 /** 端末から返った能力を確かめる。形が違えば予約できない扱い。 */
@@ -66,7 +69,7 @@ export function createNativeReminderBridge(): ReminderBridge {
     async capabilities() {
       if (!isNativeApp()) return NONE;
       try {
-        const native = await shell();
+        const { native } = await shell();
         return parseNativeCapabilities(
           await native[NATIVE_REMINDER_METHODS.capabilities](),
         );
@@ -77,7 +80,7 @@ export function createNativeReminderBridge(): ReminderBridge {
     },
     async replaceAll(items) {
       if (!isNativeApp()) return;
-      const native = await shell();
+      const { native } = await shell();
       await native[NATIVE_REMINDER_METHODS.schedule]({
         items: items.map(toNativeReminder),
       });
@@ -85,7 +88,7 @@ export function createNativeReminderBridge(): ReminderBridge {
     async clear() {
       if (!isNativeApp()) return;
       try {
-        const native = await shell();
+        const { native } = await shell();
         await native[NATIVE_REMINDER_METHODS.clear]();
       } catch {
         // 古いアプリには予約が無い。ログアウトでは Java の側 (publishSharedConfig) でも消す。
@@ -116,7 +119,7 @@ export async function takeNativeLaunchUrl(
   getLaunchUrl: () => Promise<string | undefined>,
 ): Promise<string | undefined> {
   try {
-    const native = await shell();
+    const { native } = await shell();
     const result = await native[TAKE_LAUNCH_CALENDAR_URL_METHOD]();
     if (result && typeof result === "object" && "url" in result) {
       const url = (result as { url: unknown }).url;
