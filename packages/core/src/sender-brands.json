@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 3,
+  "revision": 4,
   "brands": [
     {
       "label": "Amazon",
@@ -363,6 +363,15 @@
       "names": ["マイナビ", "マイナビ2028"],
       "domains": ["mynavi.jp"],
       "match": "exact"
+    },
+    {
+      "label": "松井証券",
+      "names": ["松井証券"],
+      "domains": ["matsui.co.jp"],
+      "sources": [
+        "https://support.matsui.co.jp/faq/show/53681?site_domain=faq",
+        "https://www.matsui.co.jp/news/scam-alert.html"
+      ]
     }
   ]
 }
