@@ -30,6 +30,7 @@ import {
   openCalendarOffline,
 } from "@/lib/calendar/offline";
 import {
+  openCalendarDate,
   openCalendarEvent,
   openNewCalendarEvent,
   toCalendarEventTarget,
@@ -490,6 +491,8 @@ export class CalendarNotificationRuntime {
               );
             } else if (message.type === "new-event") {
               openNewCalendarEvent();
+            } else if (message.type === "open-date") {
+              openCalendarDate(message);
             } else {
               openCalendarEvent(null);
             }

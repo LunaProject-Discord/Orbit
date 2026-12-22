@@ -34,6 +34,11 @@ final class WidgetViews {
         RemoteViews build(int heightDp);
     }
 
+    /** 置いてある大きさ (dp) に合わせた描き方。 */
+    interface ExactLayout {
+        RemoteViews build(int widthDp, int heightDp);
+    }
+
     /** 並べる 1 行。click は押したときの違い (無ければ押せない)。 */
     static final class Item {
 
@@ -55,6 +60,12 @@ final class WidgetViews {
     static final int REQUEST_MAIL_ROW = 0x57490003;
     static final int REQUEST_CALENDAR = 0x57490004;
     static final int REQUEST_EVENT_ROW = 0x57490005;
+    static final int REQUEST_NEXT_LINK = 0x57490006;
+    static final int REQUEST_NEXT_MAP = 0x57490007;
+    static final int REQUEST_CHOOSE_FOLDER = 0x5749000B;
+
+    /** 置いてある大きさごとに作る数の上限 (ウィジェットの更新で送れる量に限りがある)。 */
+    private static final int MAX_EXACT_SIZES = 4;
 
     private static final int DEFAULT_WIDTH_DP = 250;
     private static final int DEFAULT_HEIGHT_DP = 110;
@@ -73,6 +84,38 @@ final class WidgetViews {
             }
             return new RemoteViews(views);
         }
+        SizeF size = currentSize(context, options);
+        Layout chosen = null;
+        for (Map.Entry<SizeF, Layout> entry : sizes.entrySet()) {
+            boolean fits = entry.getKey().getWidth() <= size.getWidth() && entry.getKey().getHeight() <= size.getHeight();
+            if (chosen == null || fits) chosen = entry.getValue();
+        }
+        return chosen.build((int) size.getHeight());
+    }
+
+    /**
+     * 置いてある大きさちょうどに作る。Android 12 以降はホームのアプリが伝えた大きさ (縦向きと横向きなど) の
+     * 分だけ作って渡し、それより前は今の大きさで作る。大きさが変われば onAppWidgetOptionsChanged で作り直す。
+     */
+    static RemoteViews exact(Context context, Bundle options, ExactLayout layout) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            List<SizeF> sizes = options == null
+                ? null
+                : options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES);
+            if (sizes != null && !sizes.isEmpty()) {
+                Map<SizeF, RemoteViews> views = new LinkedHashMap<>();
+                for (SizeF size : sizes.subList(0, Math.min(MAX_EXACT_SIZES, sizes.size()))) {
+                    views.put(size, layout.build((int) size.getWidth(), (int) size.getHeight()));
+                }
+                return new RemoteViews(views);
+            }
+        }
+        SizeF size = currentSize(context, options);
+        return layout.build((int) size.getWidth(), (int) size.getHeight());
+    }
+
+    /** 今の向きでの大きさ (dp)。 */
+    private static SizeF currentSize(Context context, Bundle options) {
         // 縦向きでは幅が最小・高さが最大、横向きではその逆になる。
         boolean landscape =
             context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
@@ -86,12 +129,7 @@ final class WidgetViews {
             landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,
             DEFAULT_HEIGHT_DP
         );
-        Layout chosen = null;
-        for (Map.Entry<SizeF, Layout> entry : sizes.entrySet()) {
-            boolean fits = entry.getKey().getWidth() <= width && entry.getKey().getHeight() <= height;
-            if (chosen == null || fits) chosen = entry.getValue();
-        }
-        return chosen.build(height);
+        return new SizeF(width, height);
     }
 
     private static int size(Bundle options, String key, int fallback) {
@@ -103,9 +141,13 @@ final class WidgetViews {
     // 状態の文
     // -----------------------------------------------------------------------
 
-    /** 内容の代わりに出す文 (ログインしていない、まだ取得していないなど)。内容を出せるなら null。 */
     static String message(Context context, WidgetKind kind, JSONObject data) {
-        WidgetStore.Status status = WidgetStore.status(context, kind);
+        return message(context, kind.key, data);
+    }
+
+    /** 内容の代わりに出す文 (ログインしていない、まだ取得していないなど)。内容を出せるなら null。 */
+    static String message(Context context, String key, JSONObject data) {
+        WidgetStore.Status status = WidgetStore.status(context, key);
         if (!SharedConfig.load(context).usable() || status == WidgetStore.Status.UNAUTHORIZED) {
             return context.getString(R.string.widget_signed_out);
         }
@@ -113,6 +155,8 @@ final class WidgetViews {
         switch (status) {
             case UNSUPPORTED:
                 return context.getString(R.string.widget_unsupported);
+            case MISSING:
+                return context.getString(R.string.widget_source_missing);
             case FAILED:
                 return context.getString(R.string.widget_failed);
             default:
@@ -120,15 +164,30 @@ final class WidgetViews {
         }
     }
 
-    /** 直前の取得に失敗していれば、いつの内容かを下に出す。 */
+    /** 待つかやり直せば内容を出せるか (ログインやサーバーの更新が要るなら false)。 */
+    static boolean mayLoad(Context context, String key) {
+        WidgetStore.Status status = WidgetStore.status(context, key);
+        return (
+            SharedConfig.load(context).usable() &&
+            status != WidgetStore.Status.UNAUTHORIZED &&
+            status != WidgetStore.Status.UNSUPPORTED
+        );
+    }
+
     static void setStatus(Context context, RemoteViews views, WidgetKind kind, WidgetDates dates, boolean hasData, long now) {
-        WidgetStore.Status status = WidgetStore.status(context, kind);
+        setStatus(context, views, kind.key, dates, hasData, now);
+    }
+
+    /** 直前の取得に失敗していれば、いつの内容かを下に出す。出したら true。 */
+    static boolean setStatus(Context context, RemoteViews views, String key, WidgetDates dates, boolean hasData, long now) {
+        WidgetStore.Status status = WidgetStore.status(context, key);
         boolean stale = hasData && (status == WidgetStore.Status.FAILED || status == WidgetStore.Status.UNSUPPORTED);
         views.setViewVisibility(R.id.widget_status, stale ? View.VISIBLE : View.GONE);
         if (stale) {
-            String at = dates.list(WidgetStore.updatedAt(context, kind), now);
+            String at = dates.list(WidgetStore.updatedAt(context, key), now);
             views.setTextViewText(R.id.widget_status, context.getString(R.string.widget_stale, at));
         }
+        return stale;
     }
 
     // -----------------------------------------------------------------------
@@ -204,6 +263,11 @@ final class WidgetViews {
     // 押したときに開く先
     // -----------------------------------------------------------------------
 
+    /** ウィジェットごとに中身の違う PendingIntent の番号 (同じ番号だと、あとから描いた方の中身で上書きされる)。 */
+    static int requestFor(int requestCode, int widgetId) {
+        return requestCode + (widgetId << 16);
+    }
+
     static PendingIntent activity(Context context, int requestCode, Intent intent) {
         return PendingIntent.getActivity(
             context,
@@ -225,10 +289,12 @@ final class WidgetViews {
 
     /**
      * メールを開くときの extras。新着メールの通知を押したときと同じ形で、画面が messageId のメールを開く
-     * (MailNotifications.base)。messageId が空なら受信トレイを開く。
+     * (MailNotifications.base)。messageId が空なら一覧だけを開く。path は開くフォルダの画面の URL
+     * (サーバーの応答の source.path) で、null なら全アカウントの受信トレイ。
      */
-    static Intent mailExtras(Intent intent, String messageId) {
-        return intent.putExtra("google.message_id", "widget:" + messageId).putExtra("messageId", messageId);
+    static Intent mailExtras(Intent intent, String messageId, String path) {
+        intent.putExtra("google.message_id", "widget:" + messageId).putExtra("messageId", messageId);
+        return path == null ? intent : intent.putExtra("path", path);
     }
 
     // -----------------------------------------------------------------------

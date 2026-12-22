@@ -5,6 +5,11 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
+  type HolidayRegion,
+  holidayIcsUrl,
+  holidayRegion,
+} from "@orbit/core/holiday-regions";
+import {
   accounts,
   calendars,
   createDb,
@@ -14,10 +19,11 @@ import {
   mailboxes,
   messageMailboxes,
   messages,
+  unifiedFolders,
   userSettings,
   users,
 } from "@orbit/db";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import pg from "pg";
@@ -78,6 +84,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
   let db: Database;
   let app: Hono<AppEnv>;
   let otherApp: Hono<AppEnv>;
+  let appFor: (id: string) => Hono<AppEnv>;
   let userId: string;
   let accountId: string;
   let inboxId: string;
@@ -133,7 +140,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
     const idOf = (email: string) =>
       rows.find((row) => row.email === email)?.id as string;
     userId = idOf("owner@example.com");
-    const build = (id: string) => {
+    appFor = (id: string) => {
       const target = new Hono<AppEnv>();
       target.use(async (c, next) => {
         c.set("user", { id, email: "u@example.com", name: "u" });
@@ -142,8 +149,8 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
       target.route("/widgets", widgetRoutes({ db }));
       return target;
     };
-    app = build(userId);
-    otherApp = build(idOf("other@example.com"));
+    app = appFor(userId);
+    otherApp = appFor(idOf("other@example.com"));
 
     const [account] = await db
       .insert(accounts)
@@ -244,6 +251,165 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
     expect(other.body).toMatchObject({ unreadCount: 0, messages: [] });
   });
 
+  it("選んだフォルダの未読数とメールを、見出しと一緒に返す", async () => {
+    const [sent, clients] = await db
+      .insert(mailboxes)
+      .values([
+        { accountId, path: "Sent", name: "Sent", specialUse: "sent" },
+        { accountId, path: "Archive/取引先", name: "取引先" },
+      ])
+      .returning({ id: mailboxes.id });
+    const sentId = sent?.id as string;
+    const clientsId = clients?.id as string;
+    await db
+      .update(mailboxes)
+      .set({ parentId: archiveId })
+      .where(eq(mailboxes.id, clientsId));
+    const reply = await addMessage(
+      {
+        subject: "返事",
+        from: [{ address: "me@example.com" }],
+        to: [{ name: "三浦 里奈", address: "miura@example.com" }],
+        receivedAt: new Date("2026-12-22T03:00:00Z"),
+        flagged: true,
+        seen: true,
+      },
+      sentId,
+    );
+    const starred = await addMessage(
+      {
+        subject: "契約書",
+        from: [{ address: "law@example.com" }],
+        receivedAt: new Date("2026-12-20T03:00:00Z"),
+        flagged: true,
+        seen: false,
+      },
+      clientsId,
+    );
+    const [folder] = await db
+      .insert(unifiedFolders)
+      .values({
+        userId,
+        name: "取引先まとめ",
+        scope: { all: false, roles: [], mailboxIds: [clientsId] },
+        filters: {
+          version: 2,
+          root: { type: "group", match: "all", children: [] },
+        },
+      })
+      .returning({ id: unifiedFolders.id });
+    const folderId = folder?.id as string;
+    const idsOf = (body: { messages: { id: string }[] }) =>
+      body.messages.map((message) => message.id);
+
+    const mailbox = await get(`/mail?source=mailbox:${sentId}`);
+    expect(mailbox.body).toMatchObject({
+      source: {
+        key: `mailbox:${sentId}`,
+        title: "送信済み",
+        account: "me@example.com",
+        role: "sent",
+        path: `/mail/accounts/${accountId}/folders/${sentId}`,
+      },
+      unreadCount: 0,
+      messages: [{ id: reply, from: "三浦 里奈", seen: true }],
+    });
+
+    const stars = await get("/mail?source=starred");
+    expect(stars.body.source).toMatchObject({
+      title: "スター付き",
+      account: null,
+      path: "/mail/starred",
+    });
+    expect(stars.body.unreadCount).toBe(1);
+    expect(idsOf(stars.body)).toEqual([reply, starred]);
+
+    const unified = await get(`/mail?source=unified:${folderId}`);
+    expect(unified.body).toMatchObject({
+      source: { title: "取引先まとめ", path: `/mail/unified/${folderId}` },
+      unreadCount: 1,
+      messages: [{ id: starred, seen: false }],
+    });
+
+    const inbox = await get("/mail?source=inbox");
+    const { source, ...rest } = inbox.body;
+    expect(source).toMatchObject({
+      title: "すべての受信トレイ",
+      path: "/mail",
+    });
+    // 選んでいないウィジェットは、これまでと同じ内容 (source を付けない)。
+    expect((await get("/mail")).body).toEqual(rest);
+
+    // 消えたフォルダと、ほかの利用者のフォルダ。
+    for (const key of [`mailbox:${randomUUID()}`, `unified:${randomUUID()}`]) {
+      expect(await get(`/mail?source=${key}`)).toEqual({
+        status: 404,
+        body: { error: "source_not_found" },
+      });
+    }
+    for (const key of [`mailbox:${sentId}`, `unified:${folderId}`]) {
+      expect((await get(`/mail?source=${key}`, otherApp)).status).toBe(404);
+    }
+    expect((await get("/mail?source=drafts")).status).toBe(400);
+
+    const { body } = await get("/mail/sources");
+    expect(body.groups).toEqual([
+      {
+        category: null,
+        title: null,
+        detail: null,
+        items: [
+          {
+            key: "inbox",
+            title: "すべての受信トレイ",
+            role: "inbox",
+            depth: 0,
+          },
+          { key: "starred", title: "スター付き", role: "flagged", depth: 0 },
+          {
+            key: `unified:${folderId}`,
+            title: "取引先まとめ",
+            role: "unified",
+            depth: 0,
+          },
+        ],
+      },
+      {
+        category: null,
+        title: "me@example.com",
+        detail: null,
+        items: [
+          {
+            key: `mailbox:${inboxId}`,
+            title: "受信トレイ",
+            role: "inbox",
+            depth: 0,
+          },
+          {
+            key: `mailbox:${sentId}`,
+            title: "送信済み",
+            role: "sent",
+            depth: 0,
+          },
+          {
+            key: `mailbox:${archiveId}`,
+            title: "アーカイブ",
+            role: "archive",
+            depth: 0,
+          },
+          {
+            key: `mailbox:${clientsId}`,
+            title: "取引先",
+            role: null,
+            depth: 1,
+          },
+        ],
+      },
+    ]);
+    const other = await get("/mail/sources", otherApp);
+    expect(other.body.groups).toHaveLength(1);
+  });
+
   it("利用者の日付と時刻の書式を返す", async () => {
     const dateFormat = {
       listDate: "datetime" as const,
@@ -296,6 +462,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
           startTimeZone: "Asia/Tokyo",
           rrule: "FREQ=WEEKLY",
           location: " 会議室 ",
+          conferenceUrl: "https://meet.google.com/abc-defg-hij",
         }),
         event({
           summary: "締め切り",
@@ -303,6 +470,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
           startDate: "2026-12-23",
           endDate: "2026-12-24",
           calendarId: hidden?.id as string,
+          conferenceUrl: "javascript:alert(1)",
         }),
         event({
           summary: "断った会議",
@@ -335,6 +503,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
         calendarId,
         title: "週次",
         location: "会議室",
+        conferenceUrl: "https://meet.google.com/abc-defg-hij",
         allDay: false,
         startAt: "2026-12-22T01:00:00.000Z",
         endAt: "2026-12-22T02:00:00.000Z",
@@ -350,6 +519,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
         calendarId: hidden?.id,
         title: "締め切り",
         location: "",
+        conferenceUrl: null,
         allDay: true,
         startAt: null,
         endAt: null,
@@ -368,6 +538,85 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
     expect(
       (await get("/agenda?from=2026-12-01&to=2027-03-01&timeZone=Asia/Tokyo"))
         .status,
+    ).toBe(400);
+  });
+
+  it("月のカレンダーは 6 週まで返し、いちばん上の地域の祝日だけを休日にする", async () => {
+    const monthUser = randomUUID();
+    await db.insert(users).values({
+      id: monthUser,
+      name: "month",
+      email: `${monthUser}@example.com`,
+    });
+    const holidayUrl = (region: string) =>
+      holidayIcsUrl(holidayRegion(region) as HolidayRegion, "ja", true);
+    await db.insert(userSettings).values({
+      userId: monthUser,
+      calendarHolidays: {
+        regions: ["jp", "us"],
+        language: "ja",
+        observances: true,
+      },
+    });
+    const [jp, us] = await db
+      .insert(calendars)
+      .values(
+        ["jp", "us"].map((region, index) => ({
+          userId: monthUser,
+          source: "holidays" as const,
+          name: region,
+          url: holidayUrl(region),
+          sortOrder: index,
+        })),
+      )
+      .returning({ id: calendars.id });
+    const holiday = (
+      calendarId: string | undefined,
+      summary: string,
+      startDate: string,
+      endDate: string,
+      description: string,
+    ) => ({
+      userId: monthUser,
+      calendarId: calendarId as string,
+      uid: randomUUID(),
+      allDay: true,
+      summary,
+      startDate,
+      endDate,
+      description,
+    });
+    await db
+      .insert(events)
+      .values([
+        holiday(jp?.id, "大晦日", "2026-12-31", "2027-01-01", "行事"),
+        holiday(jp?.id, "元日", "2027-01-01", "2027-01-02", "祝日"),
+        holiday(us?.id, "クリスマス", "2026-12-25", "2026-12-26", "祝日"),
+      ]);
+    const monthApp = appFor(monthUser);
+    const { status, body } = await get(
+      "/month?from=2026-11-29&to=2027-01-10&timeZone=Asia/Tokyo",
+      monthApp,
+    );
+    expect(status).toBe(200);
+    expect(
+      body.events.map((event: { title: string; dayOff: boolean }) => [
+        event.title,
+        event.dayOff,
+      ]),
+    ).toEqual([
+      ["クリスマス", false],
+      ["大晦日", false],
+      ["元日", true],
+    ]);
+    expect(body.events[0]).not.toHaveProperty("location");
+    expect(
+      (
+        await get(
+          "/month?from=2026-11-29&to=2027-01-11&timeZone=Asia/Tokyo",
+          monthApp,
+        )
+      ).status,
     ).toBe(400);
   });
 });

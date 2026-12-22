@@ -29,9 +29,16 @@
     <string name="calendar_rsvp_failed">出欠を反映できませんでした</string>
     <!-- ホーム画面のウィジェット (Widgets.java)。 -->
     <string name="widget_mail_name">メール</string>
-    <string name="widget_mail_description">未読の数と新着メールを表示します</string>
+    <string name="widget_mail_description">選んだフォルダの未読の数と新着メールを表示します</string>
     <string name="widget_agenda_name">予定</string>
     <string name="widget_agenda_description">今日とこれからの予定を表示します</string>
+    <string name="widget_month_name">月のカレンダー</string>
+    <string name="widget_month_description">1 か月の予定をカレンダーで表示します</string>
+    <string name="widget_month_previous">前の月</string>
+    <string name="widget_month_next">次の月</string>
+    <string name="widget_month_today">今日</string>
+    <string name="widget_next_name">次の予定</string>
+    <string name="widget_next_description">次の予定と、開始までの時間を表示します</string>
     <string name="widget_inbox">受信トレイ</string>
     <string name="widget_unread">未読</string>
     <string name="widget_unread_unit">通の未読</string>
@@ -45,10 +52,26 @@
     <string name="widget_no_messages">メールはありません</string>
     <string name="widget_no_events">予定はありません</string>
     <string name="widget_no_events_today">今日の予定はありません</string>
+    <!-- 「次の予定」。残り時間の %1$s は「24:31」のような形で、端末が 1 秒ごとに書き換える。 -->
+    <string name="widget_countdown">あと %1$s</string>
+    <string name="widget_hours_later">約 %1$d 時間後</string>
+    <string name="widget_ongoing">進行中</string>
+    <string name="widget_join">会議に参加</string>
+    <string name="widget_join_short">参加</string>
+    <string name="widget_open_link">リンクを開く</string>
+    <string name="widget_open_link_short">リンク</string>
+    <string name="widget_open_map">地図</string>
     <string name="widget_signed_out">Orbit にログインしてください</string>
     <string name="widget_unsupported">サーバーの更新が必要です</string>
+    <string name="widget_source_missing">フォルダが見つかりません\n押して選び直してください</string>
     <string name="widget_failed">読み込めませんでした</string>
     <string name="widget_stale">更新できていません (最終更新: %1$s)</string>
+    <!-- 「メール」に出すフォルダを選ぶ画面 (MailWidgetConfigActivity)。 -->
+    <string name="widget_config_title">表示するフォルダ</string>
+    <string name="widget_config_selected">選択中</string>
+    <string name="widget_config_retry">もう一度読み込む</string>
+    <string name="widget_config_open_app">Orbit を開く</string>
+    <string name="widget_config_fallback">すべての受信トレイを表示</string>
     <!-- ウィジェットを選ぶ画面の見本に出す、架空のメールと予定。 -->
     <string name="widget_preview_sender_1">三浦 里奈</string>
     <string name="widget_preview_subject_1">来週の打ち合わせの日程</string>
@@ -62,5 +85,9 @@
     <string name="widget_preview_event_detail_2">13:30〜14:30 ・ みなと歯科</string>
     <string name="widget_preview_event_3">デザインレビュー</string>
     <string name="widget_preview_event_detail_3">16:00〜17:00</string>
+    <string name="widget_preview_month">2026年12月</string>
+    <string name="widget_preview_countdown">あと 24:30</string>
+    <string name="widget_preview_next_time">10:00〜11:00</string>
+    <string name="widget_preview_next_place">オンライン</string>
     <string name="widget_preview_weekday">火曜日</string>
 </resources>

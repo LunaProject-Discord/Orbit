@@ -137,21 +137,47 @@ export async function takeNativeLaunchUrl(
 export type OpenCalendarMessage = { type: "open-calendar" };
 /** 予定の作成画面を開いてほしい (ホーム画面のウィジェットの「+」)。 */
 export type NewEventMessage = { type: "new-event" };
+/** その日を開いてほしい (ホーム画面の「月のカレンダー」のウィジェット)。 */
+export type OpenDateMessage = {
+  type: "open-date";
+  view: "day" | "month";
+  date: string;
+};
+
+type NativeCalendarMessage =
+  | OpenEventMessage
+  | OpenCalendarMessage
+  | NewEventMessage
+  | OpenDateMessage;
+
+const DATE_URL_PATH = /^\/(day|month)\/(\d{4}-\d{2}-\d{2})$/;
 
 /**
  * 予定の通知やウィジェットを押したときにアプリが開く URL を読む。
  * jp.lunaproject.orbit.mail://calendar/events/<UUID>?o=<回> → 予定を開く、
  * jp.lunaproject.orbit.mail://calendar → カレンダーを開く、
- * jp.lunaproject.orbit.mail://calendar/new → 予定の作成画面を開く。それ以外 (ログインの戻りなど) は null。
+ * jp.lunaproject.orbit.mail://calendar/new → 予定の作成画面を開く、
+ * jp.lunaproject.orbit.mail://calendar/day/2026-12-22 (か month) → その日を開く。
+ * それ以外 (ログインの戻りなど) は null。
  * 予定の ID は UUID の形だけ受け付ける (設計 7.5。画面は自分の控えに無い ID を無視する)。
  */
 export function parseNativeCalendarUrl(
   url: string,
-): OpenEventMessage | OpenCalendarMessage | NewEventMessage | null {
+): NativeCalendarMessage | null {
   if (url === CALENDAR_URL || url === `${CALENDAR_URL}/`) {
     return { type: "open-calendar" };
   }
   if (url === `${CALENDAR_URL}/new`) return { type: "new-event" };
+  const day = url.startsWith(CALENDAR_URL)
+    ? DATE_URL_PATH.exec(url.slice(CALENDAR_URL.length))
+    : null;
+  if (day) {
+    return {
+      type: "open-date",
+      view: day[1] as OpenDateMessage["view"],
+      date: day[2] as string,
+    };
+  }
   if (!url.startsWith(DESKTOP_EVENT_URL_PREFIX)) return null;
   const rest = url.slice(DESKTOP_EVENT_URL_PREFIX.length);
   const query = rest.indexOf("?");
@@ -171,9 +197,7 @@ export function parseNativeCalendarUrl(
  * つなぎ込み (画面を /calendar/events/<id> へ移す) は、サービスワーカーの open-event と同じ所で行う。
  */
 export function listenNativeCalendarOpen(
-  listener: (
-    message: OpenEventMessage | OpenCalendarMessage | NewEventMessage,
-  ) => void,
+  listener: (message: NativeCalendarMessage) => void,
 ): () => void {
   if (!isNativeApp()) return () => {};
   let cancelled = false;

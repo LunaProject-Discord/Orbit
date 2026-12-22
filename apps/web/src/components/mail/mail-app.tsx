@@ -275,6 +275,7 @@ import {
   emptyRoute,
   historyMode,
   isMailPath,
+  type MailPlace,
   type MailRoute,
   NEW_COMPOSE,
   parseRoute,
@@ -1331,23 +1332,29 @@ const MailView = memo(function MailView({
   }, [countedMailboxes, host]);
   useEffect(() => (host ? undefined : () => showUnreadCount(0)), [host]);
 
-  /** 通知から開く。受信トレイに切り替えて、そのメールを表示する。 */
-  const openFromNotification = useCallback((messageId: string | null) => {
-    // 設定を開いていれば閉じる (通知で開くメールは、設定の後ろではなく前に出す)。
-    if (settingsOpenRef.current) leaveSettings(settingsBackground());
-    setSidebarOpen(false);
-    setDraftsSelected(false);
-    setSpecial(null);
-    setUnifiedId(null);
-    setSearchInput(emptySearch);
-    setSearchScreen(false);
-    setSearch(null);
-    setSelectedAccountId(null);
-    setSelectedMailboxId(null);
-    // 既読にするのは、開いた本文側が行う。
-    setSelectedMessageId(messageId);
-    setSingle(null);
-  }, []);
+  /**
+   * 通知から開く。受信トレイ (ウィジェットからは、そこで選んだフォルダ) に切り替えて、
+   * そのメールを表示する。
+   */
+  const openFromNotification = useCallback(
+    (messageId: string | null, place: MailPlace = emptyRoute) => {
+      // 設定を開いていれば閉じる (通知で開くメールは、設定の後ろではなく前に出す)。
+      if (settingsOpenRef.current) leaveSettings(settingsBackground());
+      setSidebarOpen(false);
+      setDraftsSelected(false);
+      setSpecial(place.special);
+      setUnifiedId(place.unifiedId);
+      setSearchInput(emptySearch);
+      setSearchScreen(false);
+      setSearch(null);
+      setSelectedAccountId(place.accountId);
+      setSelectedMailboxId(place.mailboxId);
+      // 既読にするのは、開いた本文側が行う。
+      setSelectedMessageId(messageId);
+      setSingle(null);
+    },
+    [],
+  );
 
   // 新着メールの通知。前回この端末で有効にしていれば、送り先を登録し直す。
   useEffect(() => {

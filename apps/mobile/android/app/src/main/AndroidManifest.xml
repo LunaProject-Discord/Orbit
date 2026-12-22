@@ -137,7 +137,7 @@
         </receiver>
 
         <!--
-            ホーム画面のウィジェット「メール」と「予定」(Widgets.java)。ホームのアプリから見えるように
+            ホーム画面のウィジェット「メール」「予定」「次の予定」「月のカレンダー」(Widgets.java)。ホームのアプリから見えるように
             exported にする。APPWIDGET_UPDATE は、Android (システム) だけが送れる。
         -->
         <receiver
@@ -151,6 +151,21 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_mail_info" />
         </receiver>
+        <!--
+            「メール」に出すフォルダを選ぶ画面。ホームのアプリが、置くときと「設定」で開く。
+            アプリの画面とは別のまとまりにして、履歴に残さない。
+        -->
+        <activity
+            android:name=".MailWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:taskAffinity=""
+            android:theme="@style/WidgetConfigTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <receiver
             android:name=".AgendaWidget"
@@ -163,6 +178,35 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_agenda_info" />
         </receiver>
+
+        <receiver
+            android:name=".NextEventWidget"
+            android:exported="true"
+            android:label="@string/widget_next_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_info" />
+        </receiver>
+
+        <receiver
+            android:name=".MonthWidget"
+            android:exported="true"
+            android:label="@string/widget_month_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month_info" />
+        </receiver>
+
+        <!-- ウィジェットの中のボタンのうち、画面を開かないもの (月のカレンダーの矢印)。 -->
+        <receiver
+            android:name=".WidgetActionReceiver"
+            android:exported="false" />
 
         <!-- ウィジェットの表示が変わる時刻 (今日の予定の終わり、0 時) の合図 (AlarmManager から)。 -->
         <receiver

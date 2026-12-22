@@ -6,6 +6,7 @@ import {
   historyMode,
   isMailPath,
   type MailRoute,
+  mailPlaceOf,
   parseRoute,
   safeReturnPath,
   sameSearch,
@@ -455,6 +456,49 @@ describe("canonicalAppUrl (古い URL の書き換え)", () => {
       "/admin",
     ]) {
       expect(canonicalAppUrl(url)).toBeNull();
+    }
+  });
+});
+
+describe("mailPlaceOf", () => {
+  const inbox = {
+    accountId: null,
+    mailboxId: null,
+    unifiedId: null,
+    special: null,
+  };
+
+  it("ウィジェットで選んだフォルダの場所を読み取る", () => {
+    expect(mailPlaceOf(`/mail/accounts/${ACCOUNT}/folders/${FOLDER}`)).toEqual({
+      ...inbox,
+      accountId: ACCOUNT,
+      mailboxId: FOLDER,
+    });
+    expect(mailPlaceOf(`/mail/unified/${FOLDER}`)).toEqual({
+      ...inbox,
+      unifiedId: FOLDER,
+    });
+    expect(mailPlaceOf("/mail/starred")).toEqual({
+      ...inbox,
+      special: "starred",
+    });
+  });
+
+  it("無いとき、一覧でない URL、ほかの画面の URL は、すべての受信トレイ", () => {
+    for (const path of [
+      undefined,
+      null,
+      1,
+      "",
+      "/mail",
+      "/mail/outgoing",
+      "/mail/drafts",
+      "/mail/unified/x",
+      `/accounts/${ACCOUNT}`,
+      "/settings",
+      "https://example.com/mail/starred",
+    ]) {
+      expect(mailPlaceOf(path)).toEqual(inbox);
     }
   });
 });
