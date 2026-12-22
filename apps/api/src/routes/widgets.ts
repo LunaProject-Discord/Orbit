@@ -151,6 +151,10 @@ async function loadMail(
 const isoTime = (value: string | null) =>
   value === null ? null : new Date(value).toISOString();
 
+/** 会議の URL。端末がそのまま開くので、Web のリンク (http / https) だけを渡す。 */
+const webUrl = (value: string | null) =>
+  value !== null && /^https?:\/\/\S+$/i.test(value) ? value : null;
+
 export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
   const app = new Hono<AppEnv>();
 
@@ -261,6 +265,7 @@ export function widgetRoutes({ db }: Pick<RouteDeps, "db">) {
           calendarId: calendar.id,
           title: event.summary?.trim() ?? "",
           location: event.location?.trim() ?? "",
+          conferenceUrl: webUrl(event.conferenceUrl),
           allDay: occurrence.allDay,
           startAt: isoTime(occurrence.startAt),
           endAt: isoTime(occurrence.endAt),

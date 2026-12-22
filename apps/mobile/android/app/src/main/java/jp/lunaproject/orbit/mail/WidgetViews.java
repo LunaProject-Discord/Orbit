@@ -55,8 +55,9 @@ final class WidgetViews {
     static final int REQUEST_MAIL_ROW = 0x57490003;
     static final int REQUEST_CALENDAR = 0x57490004;
     static final int REQUEST_EVENT_ROW = 0x57490005;
-
-    static final int REQUEST_CHOOSE_FOLDER = 0x57490006;
+    static final int REQUEST_NEXT_LINK = 0x57490006;
+    static final int REQUEST_NEXT_MAP = 0x57490007;
+    static final int REQUEST_CHOOSE_FOLDER = 0x5749000B;
 
     private static final int DEFAULT_WIDTH_DP = 250;
     private static final int DEFAULT_HEIGHT_DP = 110;

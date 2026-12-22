@@ -456,6 +456,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
           startTimeZone: "Asia/Tokyo",
           rrule: "FREQ=WEEKLY",
           location: " 会議室 ",
+          conferenceUrl: "https://meet.google.com/abc-defg-hij",
         }),
         event({
           summary: "締め切り",
@@ -463,6 +464,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
           startDate: "2026-12-23",
           endDate: "2026-12-24",
           calendarId: hidden?.id as string,
+          conferenceUrl: "javascript:alert(1)",
         }),
         event({
           summary: "断った会議",
@@ -495,6 +497,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
         calendarId,
         title: "週次",
         location: "会議室",
+        conferenceUrl: "https://meet.google.com/abc-defg-hij",
         allDay: false,
         startAt: "2026-12-22T01:00:00.000Z",
         endAt: "2026-12-22T02:00:00.000Z",
@@ -510,6 +513,7 @@ describe.skipIf(!adminUrl)("ウィジェットの API", () => {
         calendarId: hidden?.id,
         title: "締め切り",
         location: "",
+        conferenceUrl: null,
         allDay: true,
         startAt: null,
         endAt: null,
