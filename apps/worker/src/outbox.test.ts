@@ -13,6 +13,7 @@ import { GraphClient } from "./graph-client.js";
 import {
   accountsWithPendingOutbox,
   buildPendingGuard,
+  groupOutboxRows,
   processOutbox,
 } from "./outbox.js";
 import { applyGraphOperation } from "./outbox-graph.js";
@@ -398,6 +399,53 @@ describe("applyGraphOperation", () => {
   });
 });
 
+describe("groupOutboxRows", () => {
+  const flags = (id: string, payload: Record<string, unknown>) => ({
+    id,
+    kind: "set_flags",
+    payload: { targets: [target({ messageId: id })], ...payload },
+  });
+  const ids = (groups: { id: string }[][]) =>
+    groups.map((group) => group.map((row) => row.id));
+
+  it("続けて並んだ同じ内容の既読の変更を、ひとまとまりにする", () => {
+    const groups = groupOutboxRows([
+      flags("a", { seen: true }),
+      flags("b", { seen: true }),
+      flags("c", { seen: true }),
+    ]);
+    expect(ids(groups)).toEqual([["a", "b", "c"]]);
+  });
+
+  it("内容の違う変更や、ほかの操作をまたいではまとめない (順番を保つ)", () => {
+    const groups = groupOutboxRows([
+      flags("a", { seen: true }),
+      flags("b", { seen: false }),
+      flags("c", { seen: false }),
+      { id: "d", kind: "move", payload: { targets: [target()] } },
+      flags("e", { seen: false }),
+      flags("f", { seen: false, flagged: true }),
+    ]);
+    expect(ids(groups)).toEqual([["a"], ["b", "c"], ["d"], ["e"], ["f"]]);
+  });
+
+  it("対象が多すぎるときは分ける", () => {
+    const many = (id: string) => ({
+      id,
+      kind: "set_flags",
+      payload: {
+        targets: Array.from({ length: 300 }, () => target()),
+        seen: true,
+      },
+    });
+    expect(ids(groupOutboxRows([many("a"), many("b"), many("c")]))).toEqual([
+      ["a"],
+      ["b"],
+      ["c"],
+    ]);
+  });
+});
+
 const adminUrl = process.env.DATABASE_URL;
 
 describe.skipIf(!adminUrl)("メールの outbox と予定の書き戻しの切り分け", () => {
@@ -452,7 +500,7 @@ describe.skipIf(!adminUrl)("メールの outbox と予定の書き戻しの切�
       },
       () => {},
     );
-    expect(result).toEqual({ done: 1, failed: 0 });
+    expect(result).toEqual({ done: 1, failed: 0, structural: 0 });
     expect(executed).toEqual(["set_flags"]);
     const [eventAfter] = await db
       .select()
@@ -465,6 +513,92 @@ describe.skipIf(!adminUrl)("メールの outbox と予定の書き戻しの切�
       .from(outbox)
       .where(eq(outbox.id, flags?.id as string));
     expect(flagsAfter?.status).toBe("done");
+  });
+
+  it("続けて積まれた既読の変更は、1 回にまとめて反映する", async () => {
+    const account = await insertAccount(db, userId);
+    for (const uid of ["1", "2", "3"]) {
+      await insertRow(account.id, "set_flags", {
+        targets: [target({ messageId: `m${uid}`, uid })],
+        seen: true,
+      });
+    }
+    const executed: string[][] = [];
+    const result = await processOutbox(
+      db,
+      account.id,
+      async (operation) => {
+        if (operation.kind !== "set_flags") throw new Error("unexpected");
+        executed.push(operation.payload.targets.map((item) => item.uid ?? ""));
+        return { ok: true };
+      },
+      () => {},
+    );
+    expect(result).toEqual({ done: 3, failed: 0, structural: 0 });
+    expect(executed).toEqual([["1", "2", "3"]]);
+    const rows = await db
+      .select()
+      .from(outbox)
+      .where(eq(outbox.accountId, account.id));
+    expect(rows.map((row) => row.status)).toEqual(["done", "done", "done"]);
+    expect(rows.map((row) => row.attempts)).toEqual([1, 1, 1]);
+  });
+
+  it("まとめた反映を拒否されたら、1 件ずつ反映し直して失敗した操作だけを失敗にする", async () => {
+    const account = await insertAccount(db, userId);
+    for (const uid of ["1", "2", "3"]) {
+      await insertRow(account.id, "set_flags", {
+        targets: [
+          target({ messageId: `m${uid}`, uid, mailboxId: crypto.randomUUID() }),
+        ],
+        seen: true,
+      });
+    }
+    const result = await processOutbox(
+      db,
+      account.id,
+      async (operation) => {
+        if (operation.kind !== "set_flags") throw new Error("unexpected");
+        const uids = operation.payload.targets.map((item) => item.uid);
+        return uids.includes("2")
+          ? { ok: false, reason: "拒否" }
+          : { ok: true };
+      },
+      () => {},
+    );
+    expect(result).toEqual({ done: 2, failed: 1, structural: 0 });
+    const rows = await db
+      .select()
+      .from(outbox)
+      .where(eq(outbox.accountId, account.id))
+      .orderBy(outbox.createdAt, outbox.id);
+    expect(rows.map((row) => row.status)).toEqual(["done", "failed", "done"]);
+  });
+
+  it("まとめた反映の途中で接続が切れたら、どれも反映待ちに戻してやり直す", async () => {
+    const account = await insertAccount(db, userId);
+    for (const uid of ["1", "2"]) {
+      await insertRow(account.id, "set_flags", {
+        targets: [target({ messageId: `m${uid}`, uid })],
+        seen: true,
+      });
+    }
+    await expect(
+      processOutbox(
+        db,
+        account.id,
+        async () => {
+          throw new Error("接続が切れました");
+        },
+        () => {},
+      ),
+    ).rejects.toThrow("接続が切れました");
+    const rows = await db
+      .select()
+      .from(outbox)
+      .where(eq(outbox.accountId, account.id));
+    expect(rows.map((row) => row.status)).toEqual(["pending", "pending"]);
+    expect(rows.map((row) => row.attempts)).toEqual([1, 1]);
   });
 
   it("accountsWithPendingOutbox は、メールと予定の書き戻しを分けて数える", async () => {

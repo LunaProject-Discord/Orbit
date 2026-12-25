@@ -1137,7 +1137,7 @@ describe.skipIf(!adminUrl)("招待メール (imip_send)", () => {
       const { mail } = await enqueueOne();
       const execute = vi.fn(async () => ({ ok: true as const }));
       const result = await processOutbox(db, mail.id, execute, () => {});
-      expect(result).toEqual({ done: 0, failed: 0 });
+      expect(result).toEqual({ done: 0, failed: 0, structural: 0 });
       expect(execute).not.toHaveBeenCalled();
       expect((await allRows(mail.id))[0]?.status).toBe("pending");
     });

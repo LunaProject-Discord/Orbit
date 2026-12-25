@@ -294,6 +294,147 @@ export function uidNextToStore(
   return next;
 }
 
+type FlagChange = { messageId: string; flags: ReturnType<typeof flagsOf> };
+
+/** サーバーで変わっていたフラグ (既読など) を DB へ反映し、端末へ知らせる。 */
+async function applyFlagChanges(
+  db: Database,
+  account: SyncAccount,
+  changed: FlagChange[],
+) {
+  if (changed.length === 0) return;
+  await db.transaction(async (tx) => {
+    // この端末側で既読などを変更中のメッセージは、サーバーへ反映し終えるまで
+    // 上書きしない (反映後はフラグが変わるので、次の同期で改めて届く)。
+    const guard = await loadPendingGuard(tx, account.id);
+    const applied = changed.filter(
+      (entry) => !guard.flagMessageIds.has(entry.messageId),
+    );
+    for (const { messageId, flags } of applied) {
+      await tx.update(messages).set(flags).where(eq(messages.id, messageId));
+    }
+    await recordChanges(
+      tx,
+      account.userId,
+      "message",
+      "upsert",
+      applied.map((entry) => entry.messageId),
+    );
+  });
+}
+
+/**
+ * メールの追加も削除も無いと確かめられたときの、軽い同期。確かめられて同期を終えたら true、
+ * 確かめられなければ何もせずに false を返す (呼び出し側が全件を突き合わせる)。
+ *
+ * 全件の突き合わせは、フォルダの UID をすべて取り寄せ、DB の行もすべて読むので、メールが多いほど
+ * 時間がかかる。既読を 1 通変えただけでもフォルダの変化として通知が届くので、そのたびに
+ * 全件を突き合わせると、続けて既読にしたときに反映が追いつかなくなる。
+ *
+ * - 前回の UIDNEXT 以上の UID が無ければ、追加は無い (UID は増える一方)。
+ * - そのうえで件数が DB と同じなら、削除も無い。
+ * - フラグは、前回の変更番号より後に変わった分だけを取り寄せる (CONDSTORE)。
+ */
+async function syncUnchangedMailbox(
+  db: Database,
+  client: ImapFlow,
+  account: SyncAccount,
+  mailbox: typeof mailboxes.$inferSelect,
+): Promise<boolean> {
+  const remote = client.mailbox;
+  if (!remote) return false;
+  if (
+    mailbox.lastSyncedAt === null ||
+    mailbox.uidNext === null ||
+    mailbox.highestModseq === null ||
+    mailbox.uidValidity !== remote.uidValidity ||
+    remote.noModseq ||
+    remote.highestModseq === undefined ||
+    remote.exists === 0
+  ) {
+    return false;
+  }
+  // 新しく届いたメールが無いか。「*」はいちばん大きい UID を指すので、新着が無くても
+  // 最後の 1 通が返ることがある。前回の UIDNEXT 以上のものだけを新着とみなす。
+  const uidNext = Number(mailbox.uidNext);
+  for await (const message of client.fetch(
+    `${uidNext}:*`,
+    { uid: true },
+    { uid: true },
+  )) {
+    if (message.uid >= uidNext) return false;
+  }
+  const [counted] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(messageMailboxes)
+    .where(
+      and(
+        eq(messageMailboxes.mailboxId, mailbox.id),
+        isNotNull(messageMailboxes.uid),
+      ),
+    );
+  // 件数は、直前の命令の応答までにサーバーが知らせてきた最新の値。
+  if (!client.mailbox || client.mailbox.exists !== (counted?.total ?? 0)) {
+    return false;
+  }
+
+  const fetched = new Map<number, ReturnType<typeof flagsOf>>();
+  let highestModseq = remote.highestModseq;
+  for await (const message of client.fetch(
+    "1:*",
+    { uid: true, flags: true },
+    { uid: true, changedSince: mailbox.highestModseq },
+  )) {
+    if (message.modseq !== undefined && message.modseq > highestModseq) {
+      highestModseq = message.modseq;
+    }
+    if (message.flags) fetched.set(message.uid, flagsOf(message.flags));
+  }
+  const changed: FlagChange[] = [];
+  for (const uids of chunk([...fetched.keys()], 500)) {
+    const rows = await db
+      .select({
+        uid: messageMailboxes.uid,
+        messageId: messages.id,
+        seen: messages.seen,
+        flagged: messages.flagged,
+        answered: messages.answered,
+        draft: messages.draft,
+      })
+      .from(messageMailboxes)
+      .innerJoin(messages, eq(messages.id, messageMailboxes.messageId))
+      .where(
+        and(
+          eq(messageMailboxes.mailboxId, mailbox.id),
+          inArray(
+            messageMailboxes.uid,
+            uids.map((uid) => BigInt(uid)),
+          ),
+        ),
+      );
+    for (const row of rows) {
+      const flags = fetched.get(Number(row.uid));
+      if (
+        flags &&
+        (row.seen !== flags.seen ||
+          row.flagged !== flags.flagged ||
+          row.answered !== flags.answered ||
+          row.draft !== flags.draft)
+      ) {
+        changed.push({ messageId: row.messageId, flags });
+      }
+    }
+  }
+  await applyFlagChanges(db, account, changed);
+
+  await db
+    .update(mailboxes)
+    .set({ highestModseq, lastSyncedAt: new Date() })
+    .where(eq(mailboxes.id, mailbox.id));
+  await dropStalePending(db, account, mailbox.id);
+  return true;
+}
+
 /**
  * 選択中のフォルダ (呼び出し側がロックを持っていること) を DB と突き合わせる。
  * UID の一覧を比べて追加と削除を求め、フラグは CONDSTORE があれば差分だけ取る。
@@ -343,6 +484,11 @@ export async function syncMailbox(
       .update(mailboxes)
       .set(validityUpdate)
       .where(eq(mailboxes.id, mailbox.id));
+  }
+
+  // 追加も削除も無いと確かめられれば、全件を突き合わせずに、変わったフラグだけを取り込む。
+  if (await syncUnchangedMailbox(db, client, account, mailbox)) {
+    return { mailboxId: mailbox.id, added: 0, removed: 0, complete: true };
   }
 
   const local = await db
@@ -440,10 +586,7 @@ export async function syncMailbox(
   const flagsUnchanged =
     canUseModseq && remote.highestModseq === mailbox.highestModseq;
   if (localByUid.size > 0 && !flagsUnchanged) {
-    const changed: {
-      messageId: string;
-      flags: ReturnType<typeof flagsOf>;
-    }[] = [];
+    const changed: FlagChange[] = [];
     for await (const message of client.fetch(
       "1:*",
       { uid: true, flags: true },
@@ -466,29 +609,7 @@ export async function syncMailbox(
         changed.push({ messageId: row.messageId, flags });
       }
     }
-    if (changed.length > 0) {
-      await db.transaction(async (tx) => {
-        // この端末側で既読などを変更中のメッセージは、サーバーへ反映し終えるまで
-        // 上書きしない (反映後はフラグが変わるので、次の同期で改めて届く)。
-        const guard = await loadPendingGuard(tx, account.id);
-        const applied = changed.filter(
-          (entry) => !guard.flagMessageIds.has(entry.messageId),
-        );
-        for (const { messageId, flags } of applied) {
-          await tx
-            .update(messages)
-            .set(flags)
-            .where(eq(messages.id, messageId));
-        }
-        await recordChanges(
-          tx,
-          account.userId,
-          "message",
-          "upsert",
-          applied.map((entry) => entry.messageId),
-        );
-      });
-    }
+    await applyFlagChanges(db, account, changed);
   }
 
   await db
