@@ -487,6 +487,9 @@ function handleWarm(message: MessageSummary) {
 
 /** サーバーからの変更通知をまとめて反映する間隔。 */
 const EVENT_REFRESH_MS = 300;
+/** 自分の操作を送っている間、変更通知での取り直しを待たせる時間の上限と、送り終えたかを確かめる間隔。 */
+const OWN_ACTION_WAIT_MS = 5_000;
+const OWN_ACTION_POLL_MS = 150;
 
 /** メールを開いてから、前後の行の準備を始めるまでの時間 (J / K で続けて移るときは用意しない)。 */
 const WARM_NEIGHBORS_MS = 300;
@@ -887,6 +890,8 @@ const MailView = memo(function MailView({
   const [devices, setDevices] = useState(0);
   /** まだサーバーへ送れていない操作の数。 */
   const [pendingActions, setPendingActions] = useState(0);
+  /** まだサーバーへ送れていない操作の数 (変更通知の処理から、最新の値を読む)。 */
+  const pendingActionsRef = useRef(0);
   /** 送信待ちの操作が変わるたびに増える (未読数に送信待ちの操作を重ね直すのに使う)。 */
   const [pendingVersion, setPendingVersion] = useState(0);
   /** 作成画面で開いているメール。閉じると、内容は下書きとしてサーバーに残る。 */
@@ -1504,9 +1509,11 @@ const MailView = memo(function MailView({
     overlayRef.current = overlay;
     const queue = createActionQueue();
     queueRef.current = queue;
+    pendingActionsRef.current = queue.pending().length;
     setPendingActions(queue.pending().length);
     const unsubscribeSent = queue.onSent((action) => overlay.sent(action));
     const unsubscribeCount = queue.onChange((count) => {
+      pendingActionsRef.current = count;
       setPendingActions(count);
       setPendingVersion((version) => version + 1);
       // ほかのウィンドウにも、送信待ちの操作を知らせる。
@@ -2181,6 +2188,37 @@ const MailView = memo(function MailView({
         return;
       }
       first = false;
+      // 自分の操作 (既読など) をまだサーバーへ送っている間は、送り終わるまで取り直しを待つ。
+      // 操作は画面に反映済みで、届く変更通知の多くは自分の操作の分。操作のたびに全部を取り直すと、
+      // 続けて既読にしたときに取り直しの通信が積み重なり、次の操作を送るのが遅れる。
+      if (pendingActionsRef.current > 0) {
+        waitingSince ||= Date.now();
+        if (Date.now() - waitingSince < OWN_ACTION_WAIT_MS) {
+          waitTimer ??= setInterval(() => {
+            if (
+              pendingActionsRef.current > 0 &&
+              Date.now() - waitingSince < OWN_ACTION_WAIT_MS
+            ) {
+              return;
+            }
+            if (waitTimer) clearInterval(waitTimer);
+            waitTimer = null;
+            // 続けて操作している間も、この間隔では取り直す (新着を出すため)。
+            waitingSince = pendingActionsRef.current > 0 ? Date.now() : 0;
+            refresh();
+          }, OWN_ACTION_POLL_MS);
+          return;
+        }
+        // 送れないまま (オフラインなど) 長く残っているときは、待たせない。
+      } else {
+        waitingSince = 0;
+      }
+      refresh();
+    };
+    /** 自分の操作を送り終えるのを待ち始めた時刻 (待っていなければ 0) と、その見張り。 */
+    let waitingSince = 0;
+    let waitTimer: ReturnType<typeof setInterval> | null = null;
+    const refresh = () => {
       // 表示中の一覧は、待たずにすぐ取り直す (新着の通知と同時に一覧へ出す)。画面を隠している間は
       // タイマーが遅らされるので、タイマーを待つと反映が遅れる。続けて届いた分は下でまとめる。
       if (Date.now() - listAt >= EVENT_REFRESH_MS) refreshList();
@@ -2213,6 +2251,7 @@ const MailView = memo(function MailView({
     return () => {
       unsubscribe();
       if (timer) clearTimeout(timer);
+      if (waitTimer) clearInterval(waitTimer);
     };
   }, [
     loadAccounts,

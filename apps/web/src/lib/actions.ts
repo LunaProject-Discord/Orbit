@@ -5,6 +5,7 @@ import {
   NetworkError,
   sendMessageAction,
 } from "@/lib/api";
+import { randomUuid } from "@/lib/uuid";
 
 /**
  * メッセージへの操作 (既読、スター、移動、削除) の送信待ちキュー。
@@ -24,6 +25,14 @@ const MIN_DELAY = 2_000;
 const MAX_DELAY = 60_000;
 /** 端末に残す操作の上限。超えた分は古いものから捨てる。 */
 const MAX_PENDING = 500;
+/** 1 回にまとめて送る対象 (メール) の数の上限。サーバーが 1 回に受け付ける数と同じ。 */
+const MAX_BATCH_IDS = 100;
+
+/** 既読・スターの変更の内容。同じ内容の操作どうしは、1 回にまとめて送れる。 */
+function flagSignature(action: MessageAction): string | null {
+  if (action.action !== "set_flags") return null;
+  return JSON.stringify([action.seen ?? null, action.flagged ?? null]);
+}
 
 /**
  * まだサーバーへ送れていない操作を、取得した一覧に重ねる。
@@ -181,26 +190,50 @@ export function createActionQueue(
     for (const listener of changeListeners) listener(count);
   };
 
+  /** まとめて送ってサーバーに拒否された操作。1 件ずつ送り直す。 */
+  const solo = new Set<string>();
+
   /**
    * 次に送る操作。待たせている操作と、それと同じメールを対象にする後ろの操作は飛ばす
    * (同じメールへの操作は、行った順に送る)。
+   *
+   * 既読・スターの変更は、後ろに続く同じ内容の操作も一緒に返す (1 回にまとめて送る)。
+   * 続けてたくさん既読にすると、1 件ずつ送っていては通信の往復の分だけ待ちが積み上がる。
+   * 間に挟まった別の操作と同じメールを対象にするものは、順番が変わるのでまとめない。
    */
-  const next = (): MessageAction | undefined => {
+  const next = (): MessageAction[] => {
     const waiting = new Set<string>();
+    const batch: MessageAction[] = [];
+    let signature: string | null = null;
+    let size = 0;
     for (const item of items) {
-      if (
+      const blocked =
         held.has(item.idempotencyKey) ||
-        item.messageIds.some((id) => waiting.has(id))
-      ) {
-        for (const id of item.messageIds) waiting.add(id);
+        item.messageIds.some((id) => waiting.has(id));
+      if (!blocked && batch.length === 0) {
+        batch.push(item);
+        signature = solo.has(item.idempotencyKey) ? null : flagSignature(item);
+        size = item.messageIds.length;
+        if (signature === null) return batch;
         continue;
       }
-      return item;
+      if (
+        !blocked &&
+        signature !== null &&
+        !solo.has(item.idempotencyKey) &&
+        flagSignature(item) === signature &&
+        size + item.messageIds.length <= MAX_BATCH_IDS
+      ) {
+        batch.push(item);
+        size += item.messageIds.length;
+        continue;
+      }
+      for (const id of item.messageIds) waiting.add(id);
     }
-    return undefined;
+    return batch;
   };
   /** いまサーバーへ送っている操作。 */
-  let sending: string | null = null;
+  const sending = new Set<string>();
 
   const flush = async () => {
     if (flushing || stopped) return;
@@ -209,16 +242,32 @@ export function createActionQueue(
     timer = null;
     try {
       for (;;) {
-        const action = next();
-        if (!action || stopped) return;
+        const batch = next();
+        const [first] = batch;
+        if (!first || stopped) return;
+        const keys = new Set(batch.map((item) => item.idempotencyKey));
+        // まとめた操作には新しい ID を付ける。応答を受け取れずに送り直すと二重に届くことがあるが、
+        // 既読・スターを同じ値にするだけなので、結果は変わらない。
+        const action: MessageAction =
+          batch.length === 1
+            ? first
+            : {
+                ...first,
+                idempotencyKey: randomUuid(),
+                messageIds: [
+                  ...new Set(batch.flatMap((item) => item.messageIds)),
+                ],
+              };
         try {
-          sending = action.idempotencyKey;
+          for (const key of keys) sending.add(key);
           await send(action);
-          for (const listener of sentListeners) {
-            try {
-              listener(action);
-            } catch {
-              // 受け取る側の失敗で、送れた操作を送り直さない。
+          for (const item of batch) {
+            for (const listener of sentListeners) {
+              try {
+                listener(item);
+              } catch {
+                // 受け取る側の失敗で、送れた操作を送り直さない。
+              }
             }
           }
         } catch (error) {
@@ -233,17 +282,23 @@ export function createActionQueue(
           }
           // ログアウトした場合は、次にログインしたときに送り直す。
           if (error instanceof ApiError && error.status === 401) return;
+          if (batch.length > 1) {
+            // どの操作が拒否されたのか分からないので、1 件ずつ送り直して確かめる。
+            for (const key of keys) solo.add(key);
+            continue;
+          }
           // サーバーに拒否された (対象が無いなど)。送り直しても通らないので捨てる。
-          for (const listener of listeners) listener(action);
+          for (const listener of listeners) listener(first);
+        } finally {
+          sending.clear();
         }
         delay = MIN_DELAY;
-        items = items.filter(
-          (item) => item.idempotencyKey !== action.idempotencyKey,
-        );
+        items = items.filter((item) => !keys.has(item.idempotencyKey));
+        for (const key of keys) solo.delete(key);
         save();
       }
     } finally {
-      sending = null;
+      sending.clear();
       flushing = false;
     }
   };
@@ -269,7 +324,7 @@ export function createActionQueue(
       void flush();
     },
     cancel(idempotencyKey) {
-      if (sending === idempotencyKey) return false;
+      if (sending.has(idempotencyKey)) return false;
       if (!items.some((item) => item.idempotencyKey === idempotencyKey)) {
         return false;
       }
