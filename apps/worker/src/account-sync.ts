@@ -924,8 +924,10 @@ export class AccountSync {
           },
           (message) => this.log(message),
         );
-        // 移動先のフォルダなど、受信トレイ以外にも変化がある。
-        if (outbox.done > 0 || outbox.failed > 0) this.foldersDue = true;
+        // 移動先のフォルダなど、受信トレイ以外にも変化がある。既読やスターだけなら、DB には
+        // 受け付けたときに反映済みなので、全フォルダの確認を急がない (既読を 1 通ずつ続けると、
+        // そのたびに全フォルダを確認することになり、メールやフォルダが多いほど反映が遅れる)。
+        if (outbox.structural > 0 || outbox.failed > 0) this.foldersDue = true;
         await this.syncDrafts(client);
 
         await this.syncInbox(client);

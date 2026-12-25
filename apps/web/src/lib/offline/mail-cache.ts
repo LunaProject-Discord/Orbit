@@ -414,9 +414,7 @@ export class MailCache {
     const ids = new Set(action.messageIds);
     const ops: WriteOp[] = [];
 
-    const rows = (await this.store.list<MessageSummary>("rows")).filter((row) =>
-      row.threadMessageIds.some((id) => ids.has(id)),
-    );
+    const rows = await this.rowsTouching(ids);
     const after = new Map(
       applyActions(rows, [action]).map((row) => [rowKey(row), row]),
     );
@@ -446,7 +444,11 @@ export class MailCache {
           }
         }
       }
+      // 会話の控えのキーは「一覧の行の ID | フォルダの ID」。対象のメールと、それを含む行の分だけを
+      // 読む (控えは使うほど増えるので、全部を 1 件ずつ読むと既読のたびに時間がかかる)。
+      const heads = new Set([...ids, ...rows.map((row) => row.id)]);
       for (const key of await this.store.keys("threads")) {
+        if (!heads.has(key.slice(0, key.indexOf("|")))) continue;
         const thread = await this.store.get<ThreadMessage[]>("threads", key);
         if (!thread?.some((message) => ids.has(message.id))) continue;
         ops.push({
@@ -460,6 +462,27 @@ export class MailCache {
       }
     }
     await this.store.write(ops);
+  }
+
+  /**
+   * 対象のメールを含む一覧の行。行のキーは「フォルダの ID | 行の ID」なので、まずキーだけを見て、
+   * 対象のメールが行そのもの (会話の先頭) になっている行を読む。一覧から操作したときは必ず
+   * これで見つかる。見つからないとき (開いた会話の中の 1 通だけを操作したときなど) だけ、
+   * 行を全部読んで探す。行の控えは一覧を見るほど増えるので、毎回全部を読むと操作のたびに遅くなる。
+   */
+  private async rowsTouching(
+    ids: ReadonlySet<string>,
+  ): Promise<MessageSummary[]> {
+    const rows: MessageSummary[] = [];
+    for (const key of await this.store.keys("rows")) {
+      if (!ids.has(key.slice(key.indexOf("|") + 1))) continue;
+      const row = await this.store.get<MessageSummary>("rows", key);
+      if (row) rows.push(row);
+    }
+    if (rows.length > 0) return rows;
+    return (await this.store.list<MessageSummary>("rows")).filter((row) =>
+      row.threadMessageIds.some((id) => ids.has(id)),
+    );
   }
 
   // -------------------------------------------------------------------------

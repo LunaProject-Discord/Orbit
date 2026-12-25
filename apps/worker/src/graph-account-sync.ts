@@ -730,9 +730,10 @@ export class GraphAccountSync {
       if (draftSync.saved > 0) {
         this.log(`下書きを ${draftSync.saved} 件、Microsoft へ保存しました`);
       }
-      // 置いた控えを、下書きフォルダの同期で取り込む。
+      // 置いた控えを、下書きフォルダの同期で取り込む。既読やスターだけの操作では、
+      // 他のフォルダの確認を急がない (受け付けたときに DB へ反映済み)。
       const operated =
-        outbox.done > 0 || outbox.failed > 0 || draftSync.saved > 0;
+        outbox.structural > 0 || outbox.failed > 0 || draftSync.saved > 0;
 
       const present = Date.now() < this.presentUntil;
       const pushActive =

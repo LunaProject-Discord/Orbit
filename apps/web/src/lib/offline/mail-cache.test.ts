@@ -234,6 +234,80 @@ describe("MailCache の操作の反映", () => {
   });
 });
 
+describe("MailCache の操作の反映 (控えが多いとき)", () => {
+  /** 読み書きの回数を数える保存先。 */
+  class CountingStore extends MemoryStore {
+    gets = 0;
+    lists = 0;
+    override get<T>(table: Parameters<MemoryStore["get"]>[0], key: string) {
+      this.gets++;
+      return super.get<T>(table, key);
+    }
+    override list<T>(
+      table: Parameters<MemoryStore["list"]>[0],
+      prefix?: string,
+    ) {
+      this.lists++;
+      return super.list<T>(table, prefix);
+    }
+  }
+
+  it("一覧から既読にしたとき、関係の無い行や会話の控えは読まない", async () => {
+    const store = new CountingStore();
+    const cache = new MailCache(store);
+    await cache.saveMailboxes([mailbox("inbox", "inbox")]);
+    const rows = Array.from({ length: 300 }, (_, i) => row(`m${i}`, 1));
+    await cache.savePage(inbox, null, { messages: rows, nextCursor: null });
+    for (const item of rows) {
+      await cache.saveThread(item.id, "inbox", [
+        { ...detail(item.id, 1), mailboxIds: ["inbox"] },
+      ]);
+    }
+    store.gets = 0;
+    store.lists = 0;
+
+    await cache.applyAction({
+      idempotencyKey: "1",
+      messageIds: ["m7"],
+      action: "set_flags",
+      seen: true,
+    });
+    // 行 1 件、本文と検索用の本文、会話 1 件だけ。
+    expect(store.gets).toBeLessThanOrEqual(4);
+    expect(store.lists).toBe(0);
+    const page = await cache.loadPage(inbox, null, 500);
+    expect(
+      page?.messages.filter((message) => message.seen).map((m) => m.id),
+    ).toEqual(["m7"]);
+    expect((await cache.loadThread("m7", "inbox"))?.[0]?.seen).toBe(true);
+    expect((await cache.loadThread("m8", "inbox"))?.[0]?.seen).toBe(false);
+  });
+
+  it("会話の先頭でない 1 通だけを操作したときも、その行と会話に反映する", async () => {
+    const cache = new MailCache(new MemoryStore());
+    await cache.saveMailboxes([mailbox("inbox", "inbox")]);
+    await cache.savePage(inbox, null, {
+      messages: [row("b", 2, { threadCount: 2, threadMessageIds: ["b", "a"] })],
+      nextCursor: null,
+    });
+    await cache.saveThread("b", "inbox", [
+      { ...detail("b", 2), mailboxIds: ["inbox"] },
+      { ...detail("a", 1), mailboxIds: ["inbox"] },
+    ]);
+
+    await cache.applyAction({
+      idempotencyKey: "1",
+      messageIds: ["a"],
+      action: "set_flags",
+      flagged: true,
+    });
+    const page = await cache.loadPage(inbox, null, 50);
+    expect(page?.messages[0]?.flagged).toBe(true);
+    const thread = await cache.loadThread("b", "inbox");
+    expect(thread?.map((message) => message.flagged)).toEqual([false, true]);
+  });
+});
+
 describe("MailCache の会話", () => {
   it("会話を保存していなければ、一覧の行と本文から組み立てる", async () => {
     const cache = new MailCache(new MemoryStore());

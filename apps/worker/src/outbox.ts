@@ -44,18 +44,69 @@ function toOperation(row: OutboxRow): OutboxOperation | null {
   return { kind: row.kind, payload: row.payload } as OutboxOperation;
 }
 
+/** 1 回にまとめて反映する対象 (メール) の数の上限。 */
+const MAX_BATCH_TARGETS = 500;
+
+/** 既読・スターの変更の内容。同じ内容の操作どうしは、1 回にまとめて反映できる。 */
+type QueuedRow = { kind: string; payload: Record<string, unknown> };
+
+function flagSignature(row: QueuedRow): string | null {
+  if (row.kind !== "set_flags") return null;
+  const { seen, flagged, answered } = row.payload as {
+    seen?: boolean;
+    flagged?: boolean;
+    answered?: boolean;
+  };
+  return JSON.stringify([seen ?? null, flagged ?? null, answered ?? null]);
+}
+
+function targetsOf(row: QueuedRow): OutboxTarget[] {
+  return (row.payload.targets ?? []) as OutboxTarget[];
+}
+
+/**
+ * 受け付けた順のまま、続けて並んだ同じ内容の既読・スターの変更をひとまとまりにする。
+ * メールを 1 通ずつ続けて既読にすると操作が 1 通ごとに積まれるが、メールサーバーへは
+ * 1 回の命令で送れる (1 通ごとに送ると、数が多いほど反映に時間がかかる)。
+ */
+export function groupOutboxRows<T extends QueuedRow>(rows: T[]): T[][] {
+  const groups: T[][] = [];
+  let signature: string | null = null;
+  let size = 0;
+  for (const row of rows) {
+    const next = flagSignature(row);
+    const count = targetsOf(row).length;
+    const last = groups.at(-1);
+    if (
+      last &&
+      next !== null &&
+      next === signature &&
+      size + count <= MAX_BATCH_TARGETS
+    ) {
+      last.push(row);
+      size += count;
+    } else {
+      groups.push([row]);
+      size = count;
+    }
+    signature = next;
+  }
+  return groups;
+}
+
 /**
  * アカウントの送信待ちキューを、受け付けた順にプロバイダへ反映する。
  * 一時的な失敗では例外を投げて止まり (順番を保つため後続も実行しない)、
  * 呼び出し側の再接続のあとで続きからやり直す。
- * 戻り値は失敗として確定した件数。
+ * 戻り値の done は反映できた件数、failed は失敗として確定した件数、
+ * structural は反映できたうち、メールの場所やフォルダを変えた操作 (既読・スター以外) の件数。
  */
 export async function processOutbox(
   db: Database,
   accountId: string,
   execute: OutboxExecutor,
   log: (message: string) => void,
-): Promise<{ done: number; failed: number }> {
+): Promise<{ done: number; failed: number; structural: number }> {
   const rows = await db
     .select()
     .from(outbox)
@@ -72,8 +123,10 @@ export async function processOutbox(
     .orderBy(asc(outbox.createdAt), asc(outbox.id));
   let done = 0;
   let failed = 0;
+  let structural = 0;
 
-  for (const row of rows) {
+  /** 操作 1 件を反映する。 */
+  const processRow = async (row: OutboxRow) => {
     const operation = toOperation(row);
     let result: OutboxResult;
     if (!operation) {
@@ -104,7 +157,8 @@ export async function processOutbox(
         .set({ status: "done", lastError: null })
         .where(eq(outbox.id, row.id));
       done++;
-      continue;
+      if (row.kind !== "set_flags") structural++;
+      return;
     }
     failed++;
     log(`操作 (${row.kind}) を反映できませんでした: ${result.reason}`);
@@ -118,11 +172,7 @@ export async function processOutbox(
       // 先に DB へ反映した内容を取り消す。対象のフォルダを次の同期で
       // 全件突き合わせることで、サーバーの実際の状態に戻す。
       const mailboxIds = [
-        ...new Set(
-          ((row.payload.targets ?? []) as OutboxTarget[]).map(
-            (target) => target.mailboxId,
-          ),
-        ),
+        ...new Set(targetsOf(row).map((target) => target.mailboxId)),
       ];
       if (mailboxIds.length > 0) {
         await tx
@@ -150,13 +200,7 @@ export async function processOutbox(
             tx,
             { id: accountId, userId: account.userId },
             destination.mailboxId,
-            [
-              ...new Set(
-                ((row.payload.targets ?? []) as OutboxTarget[]).map(
-                  (target) => target.messageId,
-                ),
-              ),
-            ],
+            [...new Set(targetsOf(row).map((target) => target.messageId))],
           );
         }
       }
@@ -166,6 +210,49 @@ export async function processOutbox(
         ]);
       }
     });
+  };
+
+  /**
+   * 同じ内容の既読・スターの変更をまとめて 1 回で反映する。反映できたら true。
+   * サーバーに拒否されたときと、やり直しの上限に達した操作があるときは false を返し、
+   * 呼び出し側が 1 件ずつ反映し直す (どの操作が失敗したかを、操作ごとに確かめるため)。
+   */
+  const processGroup = async (group: OutboxRow[]): Promise<boolean> => {
+    const first = group[0];
+    if (!first) return true;
+    if (group.some((row) => row.attempts + 1 >= MAX_ATTEMPTS)) return false;
+    const operation = {
+      kind: "set_flags",
+      payload: { ...first.payload, targets: group.flatMap(targetsOf) },
+    } as OutboxOperation;
+    const ids = group.map((row) => row.id);
+    await db
+      .update(outbox)
+      .set({ status: "processing", attempts: sql`${outbox.attempts} + 1` })
+      .where(inArray(outbox.id, ids));
+    let result: OutboxResult;
+    try {
+      result = await execute(operation);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await db
+        .update(outbox)
+        .set({ status: "pending", lastError: reason })
+        .where(inArray(outbox.id, ids));
+      throw error;
+    }
+    if (!result.ok) return false;
+    await db
+      .update(outbox)
+      .set({ status: "done", lastError: null })
+      .where(inArray(outbox.id, ids));
+    done += group.length;
+    return true;
+  };
+
+  for (const group of groupOutboxRows(rows)) {
+    if (group.length > 1 && (await processGroup(group))) continue;
+    for (const row of group) await processRow(row);
   }
 
   // 反映済みの記録と、やり直されないまま残った失敗の記録は、期間を過ぎたら消す
@@ -180,7 +267,7 @@ export async function processOutbox(
       lt(outbox.updatedAt, new Date(Date.now() - KEEP_DONE_MS)),
     ),
   );
-  return { done, failed };
+  return { done, failed, structural };
 }
 
 /**
