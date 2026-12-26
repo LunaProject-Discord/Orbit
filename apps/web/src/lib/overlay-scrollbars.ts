@@ -81,6 +81,28 @@ function captionHeight(): number {
   );
 }
 
+/**
+ * スクロール領域の上端・下端に sticky で留めた枠 (作成画面の見出しとツールバーなど) に付ける属性。
+ * 値は "top" か "bottom"。縦のバーは、この枠の分を除いて、その内側だけに出す。
+ */
+export const SCROLLBAR_CLIP_ATTRIBUTE = "data-scrollbar-clip";
+
+/** container の上端・下端で、sticky の枠 (SCROLLBAR_CLIP_ATTRIBUTE) が覆っている高さ (px)。 */
+function stickyClip(container: HTMLElement): { top: number; bottom: number } {
+  const rect = container.getBoundingClientRect();
+  let top = 0;
+  let bottom = 0;
+  for (const child of container.children) {
+    const side = child.getAttribute(SCROLLBAR_CLIP_ATTRIBUTE);
+    if (!side) continue;
+    const box = child.getBoundingClientRect();
+    if (side === "top") top = Math.max(top, box.bottom - rect.top);
+    else if (side === "bottom")
+      bottom = Math.max(bottom, rect.bottom - box.top);
+  }
+  return { top: Math.max(0, top), bottom: Math.max(0, bottom) };
+}
+
 /** CSS の px の値を、画面の画素 (拡大率 ratio) の境目に合わせる。 */
 export function snapToPixel(value: number, ratio: number): number {
   return Math.round(value * ratio) / ratio;
@@ -248,20 +270,28 @@ export function installOverlayScrollbars(): () => void {
     let bar = entry[axis];
     const vertical = axis === "y";
     const viewport = vertical ? container.clientHeight : container.clientWidth;
-    // 縦のバーは、タイトルバーにかかる分を除いて、その下から始める。
-    const clip = vertical
-      ? Math.min(
-          Math.max(0, captionHeight() - container.getBoundingClientRect().top),
-          viewport / 2,
-        )
-      : 0;
+    // 縦のバーは、タイトルバーや sticky の枠 (見出し・ツールバー) にかかる分を除く。
+    let clip = 0;
+    let clipEnd = 0;
+    if (vertical) {
+      const sticky = stickyClip(container);
+      clip = Math.max(
+        sticky.top,
+        captionHeight() - container.getBoundingClientRect().top,
+        0,
+      );
+      clipEnd = sticky.bottom;
+      const limit = viewport / 2;
+      clip = Math.min(clip, limit);
+      clipEnd = Math.min(clipEnd, limit);
+    }
     const metrics =
       wanted && scrollsOn(getComputedStyle(container), axis)
         ? thumbMetrics(
             viewport,
             vertical ? container.scrollHeight : container.scrollWidth,
             vertical ? container.scrollTop : container.scrollLeft,
-            viewport - clip - TRACK_INSET * 2,
+            viewport - clip - clipEnd - TRACK_INSET * 2,
           )
         : null;
     if (!metrics) {
@@ -287,7 +317,7 @@ export function installOverlayScrollbars(): () => void {
     if (vertical) {
       style.left = px(left + container.clientWidth);
       style.top = px(top + clip);
-      style.height = px(viewport - clip);
+      style.height = px(viewport - clip - clipEnd);
       thumb.height = px(metrics.size);
       thumb.transform = `translateY(${px(TRACK_INSET + metrics.start)})`;
     } else {
