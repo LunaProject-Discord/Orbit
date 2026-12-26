@@ -3828,6 +3828,7 @@ const MailView = memo(function MailView({
         {/* 作成画面の見出し。会話を読み進めても、メールを表示する部分の上端に出し続ける。 */}
         <div
           ref={setComposeHeaderSlot}
+          data-scrollbar-clip="top"
           className="sticky top-0 z-10 shrink-0 bg-background"
         />
         <div className="shrink-0">
@@ -3880,6 +3881,7 @@ const MailView = memo(function MailView({
         {/* 書式バーと送信のツールバー。会話を読み進めても、メールを表示する部分の下端に出し続ける。 */}
         <div
           ref={setComposeToolbarSlot}
+          data-scrollbar-clip="bottom"
           className="sticky bottom-0 z-10 mt-auto flex shrink-0 flex-col bg-background"
         />
       </>
